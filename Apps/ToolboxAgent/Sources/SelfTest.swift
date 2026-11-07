@@ -247,14 +247,35 @@ enum SelfTest {
 
     @MainActor
     private static func renderAlarmEditorPreview() {
+        let store = AlarmStore(loadsFromDisk: false)
+        store.fillSamplesForPreview()
+
+        var scheduled = store.sortedAlarms.first ?? Alarm()
+        scheduled.mode = .scheduled
+        scheduled.repeatWeekdays = [2, 3, 4, 5, 6]
+        scheduled.background = AlarmBackground(kind: .gradient, topHex: "FF9A7B", bottomHex: "F0568C")
+        scheduled.soundMode = .periodic
+        scheduled.soundPreset = "Glass"
+        renderAlarmEditor(sample: scheduled, height: 516, expandPresets: false, name: "preview-alarm-editor.png")
+
+        var countdown = store.sortedAlarms.last ?? Alarm()
+        countdown.mode = .countdown
+        countdown.countdownSeconds = 300
+        countdown.background = AlarmBackground(kind: .gradient, topHex: "6FB8FF", bottomHex: "8B5CF6")
+        countdown.soundPreset = "Ping"
+        renderAlarmEditor(sample: countdown, height: 1240, expandPresets: true, name: "preview-alarm-editor-long.png")
+    }
+
+    @MainActor
+    private static func renderAlarmEditor(
+        sample: Alarm,
+        height: CGFloat,
+        expandPresets: Bool,
+        name: String
+    ) {
         let theme = ThemeTokens.tokens(for: .liquid)
         let store = AlarmStore(loadsFromDisk: false)
         store.fillSamplesForPreview()
-        var sample = store.sortedAlarms.first ?? Alarm()
-        sample.mode = .scheduled
-        sample.repeatWeekdays = [2, 3, 4, 5, 6]
-        sample.background = AlarmBackground(kind: .gradient, topHex: "FF9A7B", bottomHex: "F0568C")
-        sample.soundMode = .periodic
 
         let panelContent = VStack(spacing: 0) {
             HStack(spacing: 10) {
@@ -280,7 +301,8 @@ enum SelfTest {
                 store: store,
                 theme: theme,
                 previewEditing: true,
-                previewAlarm: sample
+                previewAlarm: sample,
+                previewExpandPresets: expandPresets
             )
 
             HairlineDivider(theme: theme)
@@ -296,7 +318,7 @@ enum SelfTest {
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
         }
-        .frame(width: 376, height: 516)
+        .frame(width: 376, height: height)
         .background(SimulatedGlassBackground(theme: theme, tint: Color.white.opacity(0.18)))
         .clipShape(RoundedRectangle(cornerRadius: theme.cornerRadius, style: .continuous))
         .overlay(
@@ -309,9 +331,9 @@ enum SelfTest {
             panelContent
                 .shadow(color: .black.opacity(0.24), radius: 18, y: 9)
         }
-        .frame(width: 432, height: 572)
+        .frame(width: 432, height: height + 56)
 
-        writePNG(content, name: "preview-alarm-editor.png", size: CGSize(width: 432, height: 572))
+        writePNG(content, name: name, size: CGSize(width: 432, height: height + 56))
     }
 
     @MainActor

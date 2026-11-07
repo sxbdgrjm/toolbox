@@ -180,11 +180,23 @@ final class AlarmSoundPlayer {
     private var periodicTimer: Timer?
     private var systemSound: NSSound?
 
+    /// 自定义音频优先；否则用预设系统音；最后兜底 Glass。
+    private func resolvedPath(for alarm: Alarm) -> String? {
+        if let path = alarm.soundPath, FileManager.default.fileExists(atPath: path) {
+            return path
+        }
+        if let preset = alarm.soundPreset {
+            let path = "/System/Library/Sounds/\(preset).aiff"
+            if FileManager.default.fileExists(atPath: path) { return path }
+        }
+        let fallback = "/System/Library/Sounds/Glass.aiff"
+        return FileManager.default.fileExists(atPath: fallback) ? fallback : nil
+    }
+
     func start(for alarm: Alarm) {
         stop()
 
-        if let path = alarm.soundPath,
-           FileManager.default.fileExists(atPath: path),
+        if let path = resolvedPath(for: alarm),
            let audio = try? AVAudioPlayer(contentsOf: URL(fileURLWithPath: path)) {
             player = audio
             audio.prepareToPlay()
@@ -258,6 +270,9 @@ final class AlarmPopupController {
         close(animated: false, notify: false)
         closing = false
 
+        // 先出声再建窗口：避免 SwiftUI 首次渲染拖慢「试响」
+        soundPlayer.start(for: alarm)
+
         let config = AlarmPopupConfiguration(
             title: alarm.title,
             content: alarm.content,
@@ -304,12 +319,13 @@ final class AlarmPopupController {
         window = panel
 
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.38
+            context.duration = 0.30
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             panel.animator().setFrameOrigin(target)
         }
 
-        soundPlayer.start(for: alarm)
+        // 弹窗自动收起的计时与提示音完全独立：
+        // 提示音按自己的循环/周期节奏播放；这里到点收起弹窗时再停止提示音。
         scheduleAutoDismiss(seconds: alarm.popupDuration)
     }
 
@@ -335,7 +351,7 @@ final class AlarmPopupController {
             let screenFrame = screen?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
             let out = NSPoint(x: screenFrame.maxX + 24, y: panel.frame.origin.y)
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.28
+                context.duration = 0.22
                 context.timingFunction = CAMediaTimingFunction(name: .easeIn)
                 panel.animator().setFrameOrigin(out)
             } completionHandler: {

@@ -15,6 +15,7 @@ struct AlarmView: View {
     @State private var editorIsNew = false
 
     private let alarmTint = Color(hex: 0xF97316)
+    private let previewExpandPresets: Bool
 
     init(
         store: AlarmStore,
@@ -23,13 +24,15 @@ struct AlarmView: View {
         onHideForPicker: @escaping () -> Void = {},
         onShow: @escaping () -> Void = {},
         previewEditing: Bool = false,
-        previewAlarm: Alarm? = nil
+        previewAlarm: Alarm? = nil,
+        previewExpandPresets: Bool = false
     ) {
         _store = ObservedObject(wrappedValue: store)
         self.theme = theme
         self.onNotify = onNotify
         self.onHideForPicker = onHideForPicker
         self.onShow = onShow
+        self.previewExpandPresets = previewExpandPresets
         if previewEditing {
             _editorAlarm = State(initialValue: previewAlarm ?? Alarm())
             _editorIsNew = State(initialValue: true)
@@ -45,6 +48,7 @@ struct AlarmView: View {
                 onHideForPicker: onHideForPicker,
                 onShow: onShow,
                 onNotify: onNotify,
+                previewExpandPresets: previewExpandPresets,
                 onSave: { saved in
                     if editorIsNew {
                         store.add(saved)
@@ -199,11 +203,13 @@ private struct AlarmRowView: View {
 
 struct AlarmEditorView: View {
     @State private var alarm: Alarm
+    @State private var presetsExpanded = false
     let isNew: Bool
     let theme: ThemeTokens
     var onHideForPicker: () -> Void
     var onShow: () -> Void
     var onNotify: (String) -> Void
+    var previewExpandPresets: Bool = false
     var onSave: (Alarm) -> Void
     var onDelete: (Alarm) -> Void
     var onCancel: () -> Void
@@ -215,6 +221,7 @@ struct AlarmEditorView: View {
         onHideForPicker: @escaping () -> Void,
         onShow: @escaping () -> Void,
         onNotify: @escaping (String) -> Void,
+        previewExpandPresets: Bool = false,
         onSave: @escaping (Alarm) -> Void,
         onDelete: @escaping (Alarm) -> Void,
         onCancel: @escaping () -> Void
@@ -225,6 +232,8 @@ struct AlarmEditorView: View {
         self.onHideForPicker = onHideForPicker
         self.onShow = onShow
         self.onNotify = onNotify
+        self.previewExpandPresets = previewExpandPresets
+        _presetsExpanded = State(initialValue: previewExpandPresets)
         self.onSave = onSave
         self.onDelete = onDelete
         self.onCancel = onCancel
@@ -236,6 +245,7 @@ struct AlarmEditorView: View {
             HairlineDivider(theme: theme)
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
+                    previewCard
                     modeCard
                     timeCard
                     contentCard
@@ -289,20 +299,23 @@ struct AlarmEditorView: View {
     private var timeCard: some View {
         card("时间", symbol: "clock") {
             if alarm.mode == .countdown {
-                stepperRow("时", value: countdownHours, range: 0...23, unit: "小时")
-                stepperRow("分", value: countdownMinutes, range: 0...59, unit: "分")
-                stepperRow("秒", value: countdownSeconds, range: 0...59, unit: "秒")
-                Text("共 \(max(alarm.countdownSeconds, 0)) 秒")
-                    .font(.system(size: 9, design: .monospaced))
+                stepperInputRow("时", value: countdownHours, range: 0...23, unit: "小时")
+                stepperInputRow("分", value: countdownMinutes, range: 0...59, unit: "分")
+                stepperInputRow("秒", value: countdownSeconds, range: 0...59, unit: "秒")
+                Text("共 \(max(alarm.countdownSeconds, 0)) 秒 · 可直接输入数字")
+                    .font(.system(size: 9, design: theme.fontDesign))
                     .foregroundStyle(theme.tertiaryText)
             } else {
                 DatePicker(
                     "",
                     selection: $alarm.scheduledDate,
-                    displayedComponents: [.date, .hourAndMinute]
+                    displayedComponents: [.date]
                 )
                 .labelsHidden()
                 .datePickerStyle(.compact)
+
+                stepperInputRow("时", value: scheduledHour, range: 0...23, unit: "点")
+                stepperInputRow("分", value: scheduledMinute, range: 0...59, unit: "分")
 
                 Text("重复")
                     .font(.system(size: 10, weight: .medium, design: theme.fontDesign))
@@ -407,13 +420,39 @@ struct AlarmEditorView: View {
 
     private var soundCard: some View {
         card("提示音与停留", symbol: "speaker.wave.2") {
+            // 预设提示音：折叠起来，默认收起
+            DisclosureGroup(isExpanded: $presetsExpanded) {
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 4),
+                    spacing: 5
+                ) {
+                    ForEach(Alarm.soundPresets, id: \.self) { preset in
+                        presetChip(preset)
+                    }
+                }
+                .padding(.top, 6)
+            } label: {
+                HStack(spacing: 6) {
+                    Text("预设提示音")
+                        .font(.system(size: 10, weight: .medium, design: theme.fontDesign))
+                        .foregroundStyle(theme.primaryText)
+                    Spacer(minLength: 4)
+                    Text(currentSoundName)
+                        .font(.system(size: 9.5, design: theme.fontDesign))
+                        .foregroundStyle(theme.tertiaryText)
+                        .lineLimit(1)
+                }
+            }
+            .tint(theme.accent)
+
+            // 自定义音频（优先级高于预设）
             HStack(spacing: 6) {
-                Text(alarm.soundPath.map { ($0 as NSString).lastPathComponent } ?? "默认系统提示音（Glass）")
+                Text(customSoundName)
                     .font(.system(size: 9.5, design: theme.fontDesign))
                     .foregroundStyle(theme.secondaryText)
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                PillButton(title: "选择音频", theme: theme, systemImage: "folder") {
+                PillButton(title: "自定义音频", theme: theme, systemImage: "folder") {
                     pickAudio { alarm.soundPath = $0 }
                 }
                 if alarm.soundPath != nil {
@@ -438,14 +477,75 @@ struct AlarmEditorView: View {
                 ), range: 1...120, unit: "秒响一次")
             }
 
+            // 弹窗自动收起与提示音独立：收起到点会停止提示音
             stepperRow("停留", value: Binding(
                 get: { max(alarm.popupDuration, 3) },
                 set: { alarm.popupDuration = $0 }
-            ), range: 3...600, unit: "秒后自动收起")
+            ), range: 3...600, unit: "秒后收起并停声")
         }
     }
 
     // MARK: 底部
+
+    private var previewCard: some View {
+        card("弹窗预览", symbol: "rectangle.on.rectangle") {
+            AlarmPopupPreview(
+                alarm: alarm,
+                theme: theme,
+                accentHex: hexString(from: theme.accent)
+            )
+            .frame(maxWidth: .infinity, alignment: .center)
+
+            HStack(spacing: 6) {
+                Text("实际尺寸 368×168 · 按比例预览")
+                    .font(.system(size: 9, design: theme.fontDesign))
+                    .foregroundStyle(theme.tertiaryText)
+                Spacer(minLength: 4)
+                PillButton(title: "试响", theme: theme, systemImage: "bell.badge") {
+                    AlarmCenter.shared.testFire(preparedAlarm())
+                }
+            }
+        }
+    }
+
+    private var currentSoundName: String {
+        if alarm.soundPath != nil {
+            return (alarm.soundPath! as NSString).lastPathComponent
+        }
+        return alarm.soundPreset ?? "Glass（默认）"
+    }
+
+    private var customSoundName: String {
+        if let path = alarm.soundPath {
+            return "自定义：\((path as NSString).lastPathComponent)"
+        }
+        return "未选择自定义音频（使用预设）"
+    }
+
+    private func presetChip(_ name: String) -> some View {
+        let selected = alarm.soundPath == nil && (alarm.soundPreset ?? "Glass") == name
+        return Button {
+            alarm.soundPreset = name
+            alarm.soundPath = nil
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "speaker.wave.2.fill")
+                    .font(.system(size: 7.5))
+                Text(name)
+                    .font(.system(size: 9, weight: .medium, design: theme.fontDesign))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(selected ? Color.white : theme.secondaryText)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 4.5)
+            .background(
+                Capsule().fill(selected ? AnyShapeStyle(theme.accentFill) : AnyShapeStyle(theme.chipBackground))
+            )
+        }
+        .buttonStyle(.plain)
+        .help("使用预设提示音 \(name)")
+    }
 
     private var footerRow: some View {
         HStack(spacing: 8) {
@@ -519,6 +619,79 @@ struct AlarmEditorView: View {
             .controlSize(.small)
             Spacer(minLength: 0)
         }
+    }
+
+    /// 数字输入 + 步进按钮：既可以直接敲数字，也可以用按钮微调。
+    private func stepperInputRow(
+        _ label: String,
+        value: Binding<Int>,
+        range: ClosedRange<Int>,
+        unit: String
+    ) -> some View {
+        let clamped = clamping(value, to: range)
+        return HStack(spacing: 6) {
+            Text(label)
+                .font(.system(size: 10, weight: .medium, design: theme.fontDesign))
+                .foregroundStyle(theme.secondaryText)
+                .frame(width: 22, alignment: .leading)
+
+            TextField("0", value: clamped, format: .number)
+                .textFieldStyle(.plain)
+                .font(.system(size: 11.5, design: .monospaced))
+                .foregroundStyle(theme.primaryText)
+                .multilineTextAlignment(.trailing)
+                .frame(width: 40)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(theme.fieldFill)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(theme.cardBorder, lineWidth: 0.5)
+                )
+
+            Stepper("", value: clamped, in: range)
+                .labelsHidden()
+                .controlSize(.mini)
+
+            Text(unit)
+                .font(.system(size: 9.5, design: theme.fontDesign))
+                .foregroundStyle(theme.tertiaryText)
+
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func clamping(_ binding: Binding<Int>, to range: ClosedRange<Int>) -> Binding<Int> {
+        Binding(
+            get: { min(max(binding.wrappedValue, range.lowerBound), range.upperBound) },
+            set: { binding.wrappedValue = min(max($0, range.lowerBound), range.upperBound) }
+        )
+    }
+
+    private var scheduledHour: Binding<Int> {
+        Binding(
+            get: { Calendar.current.component(.hour, from: alarm.scheduledDate) },
+            set: { alarm.scheduledDate = replacingTime(of: alarm.scheduledDate, hour: $0) }
+        )
+    }
+
+    private var scheduledMinute: Binding<Int> {
+        Binding(
+            get: { Calendar.current.component(.minute, from: alarm.scheduledDate) },
+            set: { alarm.scheduledDate = replacingTime(of: alarm.scheduledDate, minute: $0) }
+        )
+    }
+
+    private func replacingTime(of date: Date, hour: Int? = nil, minute: Int? = nil) -> Date {
+        let calendar = Calendar.current
+        var components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
+        if let hour { components.hour = hour }
+        if let minute { components.minute = minute }
+        components.second = 0
+        return calendar.date(from: components) ?? date
     }
 
     private func weekdayChip(_ weekday: Int) -> some View {
@@ -676,5 +849,31 @@ struct AlarmEditorView: View {
             }
             onShow()
         }
+    }
+}
+
+
+// MARK: - 编辑页里的弹窗预览
+
+private struct AlarmPopupPreview: View {
+    let alarm: Alarm
+    let theme: ThemeTokens
+    let accentHex: String
+
+    var body: some View {
+        let config = AlarmPopupConfiguration(
+            title: alarm.title.isEmpty ? "闹钟" : alarm.title,
+            content: alarm.content,
+            background: alarm.background,
+            mainImagePath: alarm.mainImagePath,
+            accentHex: accentHex
+        )
+
+        AlarmPopupView(config: config, onClose: {})
+            .frame(width: 368, height: 168)
+            .scaleEffect(0.78)
+            .frame(width: 287, height: 131)
+            .allowsHitTesting(false)
+            .shadow(color: .black.opacity(0.16), radius: 8, x: 0, y: 3)
     }
 }

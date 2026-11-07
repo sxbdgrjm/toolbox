@@ -78,6 +78,12 @@ enum AlarmWeekday {
     }
 }
 
+extension Alarm {
+    static let soundPresets: [String] = [
+        "Glass", "Ping", "Pop", "Tink", "Funk", "Hero", "Bottle", "Submarine",
+    ]
+}
+
 struct Alarm: Identifiable, Codable, Equatable {
     var id: UUID = UUID()
     var title: String = "闹钟"
@@ -93,6 +99,8 @@ struct Alarm: Identifiable, Codable, Equatable {
     var background: AlarmBackground = AlarmBackground()
     var mainImagePath: String?
     var soundPath: String?
+    /// 预设提示音名称（/System/Library/Sounds/<name>.aiff）；为空时用 Glass。
+    var soundPreset: String?
     var soundMode: AlarmSoundMode = .once
     var periodicInterval: Int = 5
     var popupDuration: Int = 12
