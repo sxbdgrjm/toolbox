@@ -264,57 +264,66 @@ struct SettingsThemePreviewCard: View {
     }
 
     var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 10) {
-                panelMock
+        VStack(alignment: .leading, spacing: 10) {
+            panelMock
 
-                HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(kind.displayName)
-                            .font(.system(size: 12.5, weight: .semibold, design: titleDesign))
-                        Text(kind.tagline)
-                            .font(.system(size: 9.5, design: titleDesign))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                    selectionIndicator
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(kind.displayName)
+                        .font(.system(size: 12.5, weight: .semibold, design: titleDesign))
+                    Text(kind.tagline)
+                        .font(.system(size: 9.5, design: titleDesign))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
-                .padding(.horizontal, 2)
+                Spacer(minLength: 0)
+                selectionIndicator
             }
-            .padding(9)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(isDark ? Color.white.opacity(0.055) : Color.white.opacity(0.90))
-                    .shadow(color: Color.black.opacity(isDark ? 0.28 : 0.05), radius: 8, x: 0, y: 3)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(
-                        selected
-                            ? accent
-                            : Color.primary.opacity(isDark ? 0.12 : 0.08),
-                        lineWidth: selected ? 2 : 1
-                    )
-            )
-            .shadow(
-                color: selected
-                    ? accent.opacity(0.12)
-                    : Color.black.opacity(hover ? (isDark ? 0.30 : 0.09) : 0),
-                radius: hover && !selected ? 10 : 8,
-                x: 0,
-                y: hover && !selected ? 4 : 3
-            )
-            .scaleEffect(hover && !selected ? 1.01 : 1)
-            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.horizontal, 2)
         }
-        .buttonStyle(.plain)
-        .onHover { hover = $0 }
-        // 选中态不做交叉淡入，避免切换主题时两张卡同时「像被选中」、边框重影
+        .padding(9)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(isDark ? Color.white.opacity(0.055) : Color.white.opacity(0.90))
+                .shadow(color: Color.black.opacity(isDark ? 0.28 : 0.05), radius: 8, x: 0, y: 3)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(
+                    selected
+                        ? accent
+                        : Color.primary.opacity(isDark ? 0.12 : 0.08),
+                    lineWidth: selected ? 2 : 1
+                )
+        )
+        // 选中卡不再加外发光，避免和 2pt 边框一起被看成「双重高亮」
+        .shadow(
+            color: selected
+                ? Color.clear
+                : Color.black.opacity(hover ? (isDark ? 0.30 : 0.09) : 0),
+            radius: hover && !selected ? 10 : 8,
+            x: 0,
+            y: hover && !selected ? 4 : 3
+        )
+        .scaleEffect(hover && !selected ? 1.01 : 1)
+        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        // 用 tap 手势而不是 Button：macOS 的按钮焦点环会和选中边框叠成「双重高亮」
+        .onTapGesture { action() }
+        .onHover { inside in
+            hover = inside
+            if inside {
+                NSCursor.pointingHand.set()
+            } else {
+                NSCursor.arrow.set()
+            }
+        }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: hover)
         .help("切换到\(kind.displayName)主题")
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
         .accessibilityLabel(kind.displayName)
         .accessibilityValue(selected ? "已选择" : "")
+        .accessibilityAction { action() }
     }
 
     // 悬浮窗迷你预览：迷你标题栏 + 2×2 模块磁贴
