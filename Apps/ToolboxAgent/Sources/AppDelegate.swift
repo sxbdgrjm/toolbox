@@ -5,8 +5,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var panelController: PanelController!
     private let hotKey = HotKeyManager()
+    /// 禁止 App Nap：常驻 Agent 需要及时响应设置页通知与闹钟计时。
+    private var backgroundActivity: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        backgroundActivity = ProcessInfo.processInfo.beginActivity(
+            options: [
+                .userInitiatedAllowingIdleSystemSleep,
+                .suddenTerminationDisabled,
+                .automaticTerminationDisabled,
+            ],
+            reason: "Toolbox 常驻悬浮窗 / 闹钟调度"
+        )
         panelController = PanelController()
         setupStatusItem()
         registerHotKey()

@@ -27,6 +27,12 @@ final class MainAppDelegate: NSObject, NSApplicationDelegate {
             exit(ok ? 0 : 1)
         }
 
+        if CommandLine.arguments.contains("--test-toggle-panel") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                PanelLauncher.togglePanel()
+            }
+        }
+
         DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name(SharedKeys.showSettingsNotification),
             object: nil,
@@ -684,10 +690,7 @@ struct SettingsView: View {
                         symbol: visibility.visible ? "eye.slash.fill" : "eye.fill",
                         tint: accent
                     ) {
-                        DistributedNotificationCenter.default().post(
-                            name: Notification.Name(SharedKeys.togglePanelNotification),
-                            object: nil
-                        )
+                        PanelLauncher.togglePanel()
                     }
                 }
 

@@ -1,0 +1,59 @@
+import AppKit
+import Foundation
+
+/// 设置页的「显示 / 关闭悬浮窗」：Agent 在跑就发通知；没跑就先把它拉起来再显示。
+enum PanelLauncher {
+    static let agentBundleID = "local.toolbox.agent"
+
+    static var isAgentRunning: Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: agentBundleID).isEmpty
+    }
+
+    static func togglePanel() {
+        if isAgentRunning {
+            post(SharedKeys.togglePanelNotification)
+            return
+        }
+
+        // Agent 没运行：从同目录 / /Applications / build 里找到并启动，再让它显示面板
+        launchAgent { success in
+            guard success else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                post(SharedKeys.showPanelNotification)
+            }
+        }
+    }
+
+    private static func post(_ name: String) {
+        DistributedNotificationCenter.default().post(
+            name: Notification.Name(name),
+            object: nil
+        )
+    }
+
+    private static func launchAgent(completion: @escaping (Bool) -> Void) {
+        let candidates = [
+            Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("ToolboxAgent.app"),
+            URL(fileURLWithPath: "/Applications/ToolboxAgent.app"),
+            URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+                .appendingPathComponent("build/ToolboxAgent.app"),
+        ]
+
+        guard let url = candidates.first(where: { FileManager.default.fileExists(atPath: $0.path) }) else {
+            NSLog("PanelLauncher: ToolboxAgent.app not found")
+            completion(false)
+            return
+        }
+
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = false
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { app, error in
+            if let error {
+                NSLog("PanelLauncher launch failed: \(error)")
+                completion(false)
+                return
+            }
+            completion(app != nil)
+        }
+    }
+}
