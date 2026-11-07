@@ -414,7 +414,17 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 6) {
                     ForEach(CustomThemeConfig.presets) { preset in
-                        presetChip(preset)
+                        SettingsPresetChip(
+                            name: preset.name,
+                            topHex: preset.config.topHex,
+                            bottomHex: preset.config.bottomHex,
+                            usesGradient: preset.config.usesGradient,
+                            selected: customConfig == preset.config,
+                            accent: accent
+                        ) {
+                            customConfig = preset.config
+                            persistCustom()
+                        }
                     }
                     Spacer(minLength: 0)
                 }
@@ -468,41 +478,6 @@ struct SettingsView: View {
                 }
             }
         }
-    }
-
-    private func presetChip(_ preset: CustomThemeConfig.Preset) -> some View {
-        let selected = customConfig == preset.config
-        return Button {
-            customConfig = preset.config
-            persistCustom()
-        } label: {
-            HStack(spacing: 5) {
-                Circle()
-                    .fill(
-                        preset.config.usesGradient
-                            ? LinearGradient(
-                                colors: [Color(hexString: preset.config.topHex), Color(hexString: preset.config.bottomHex)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                            : LinearGradient(colors: [Color(hexString: preset.config.topHex), Color(hexString: preset.config.topHex)], startPoint: .top, endPoint: .bottom)
-                    )
-                    .frame(width: 9, height: 9)
-                Text(preset.name)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(selected ? Color.primary : .secondary)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(
-                Capsule().fill(selected ? accent.opacity(0.16) : palette.fieldFill)
-            )
-            .overlay(
-                Capsule().strokeBorder(selected ? accent.opacity(0.45) : palette.fieldStroke, lineWidth: 0.75)
-            )
-        }
-        .buttonStyle(.plain)
-        .help("应用「\(preset.name)」预设")
     }
 
     private var gradientBinding: Binding<Bool> {

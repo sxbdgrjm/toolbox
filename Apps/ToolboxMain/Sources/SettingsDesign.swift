@@ -174,43 +174,116 @@ struct SettingsAccentSwatch: View {
     var body: some View {
         let color = Color(hexString: hex)
 
-        Button(action: action) {
-            ZStack {
-                Circle()
-                    .strokeBorder(selected ? color : Color.clear, lineWidth: 1.5)
-                    .frame(width: 32, height: 32)
+        ZStack {
+            Circle()
+                .strokeBorder(selected ? color : Color.clear, lineWidth: 1.5)
+                .frame(width: 32, height: 32)
 
-                Circle()
-                    .fill(color)
-                    .frame(width: 25, height: 25)
-                    .overlay(
-                        Circle().fill(
-                            LinearGradient(
-                                colors: [Color.white.opacity(0.30), Color.white.opacity(0.02)],
-                                startPoint: .topLeading,
-                                endPoint: .center
-                            )
+            Circle()
+                .fill(color)
+                .frame(width: 25, height: 25)
+                .overlay(
+                    Circle().fill(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.30), Color.white.opacity(0.02)],
+                            startPoint: .topLeading,
+                            endPoint: .center
                         )
                     )
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.26), lineWidth: 0.75))
-                    .shadow(color: color.opacity(selected ? 0.35 : 0.18), radius: selected ? 5 : 2, x: 0, y: 1)
+                )
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.26), lineWidth: 0.75))
+                .shadow(color: color.opacity(selected ? 0.35 : 0.18), radius: selected ? 5 : 2, x: 0, y: 1)
 
-                if selected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .heavy))
-                        .foregroundStyle(SettingsContrast.foreground(on: color))
-                        .shadow(color: .black.opacity(0.28), radius: 1, x: 0, y: 0.5)
-                }
+            if selected {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 11, weight: .heavy))
+                    .foregroundStyle(SettingsContrast.foreground(on: color))
+                    .shadow(color: .black.opacity(0.28), radius: 1, x: 0, y: 0.5)
             }
-            .frame(width: 34, height: 34)
-            .scaleEffect(hover ? 1.10 : 1)
         }
-        .buttonStyle(.plain)
-        .onHover { hover = $0 }
+        .frame(width: 34, height: 34)
+        .scaleEffect(hover ? 1.10 : 1)
+        .contentShape(Circle())
+        // 用 tap 手势而非 Button，避免 macOS 焦点环叠在选中圈外形成「双圈」
+        .onTapGesture { action() }
+        .onHover { inside in
+            hover = inside
+            if inside {
+                NSCursor.pointingHand.set()
+            } else {
+                NSCursor.arrow.set()
+            }
+        }
         .animation(.easeOut(duration: 0.14), value: hover)
         .help(name)
+        .accessibilityElement()
+        .accessibilityAddTraits(.isButton)
         .accessibilityLabel(name)
         .accessibilityValue(selected ? "已选择" : "")
+        .accessibilityAction { action() }
+    }
+}
+
+// MARK: - 自定义主题预设胶囊
+
+struct SettingsPresetChip: View {
+    let name: String
+    let topHex: String
+    let bottomHex: String
+    let usesGradient: Bool
+    let selected: Bool
+    let accent: Color
+    let action: () -> Void
+
+    @State private var hover = false
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Circle()
+                .fill(
+                    usesGradient
+                        ? LinearGradient(
+                            colors: [Color(hexString: topHex), Color(hexString: bottomHex)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                        : LinearGradient(
+                            colors: [Color(hexString: topHex), Color(hexString: topHex)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                )
+                .frame(width: 9, height: 9)
+            Text(name)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(selected ? Color.primary : .secondary)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(
+            Capsule().fill(selected ? accent.opacity(0.16) : Color.primary.opacity(0.06))
+        )
+        .overlay(
+            Capsule().strokeBorder(selected ? accent.opacity(0.45) : Color.primary.opacity(0.08), lineWidth: 0.75)
+        )
+        .scaleEffect(hover ? 1.02 : 1)
+        .contentShape(Capsule())
+        .onTapGesture { action() }
+        .onHover { inside in
+            hover = inside
+            if inside {
+                NSCursor.pointingHand.set()
+            } else {
+                NSCursor.arrow.set()
+            }
+        }
+        .animation(.easeOut(duration: 0.12), value: hover)
+        .help("应用「\(name)」预设")
+        .accessibilityElement()
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(name)
+        .accessibilityValue(selected ? "已选择" : "")
+        .accessibilityAction { action() }
     }
 }
 
