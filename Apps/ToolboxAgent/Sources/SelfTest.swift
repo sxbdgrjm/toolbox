@@ -1,0 +1,335 @@
+import AppKit
+import SwiftUI
+
+/// 无 GUI 冒烟测试：验证面板、主题、热键、权限查询，并离屏渲染预览图。
+enum SelfTest {
+    @MainActor
+    static func run() -> Bool {
+        var passed = true
+
+        let theme = ThemeTokens.tokens(for: .liquid)
+        let size = theme.panelSize
+        let panel = FloatingPanel(contentRect: NSRect(origin: .zero, size: size))
+        let model = PanelModel()
+        let actions = PanelActions()
+        let hosting = NSHostingView(
+            rootView: PanelView(model: model, store: PasteStore(),
+                launcherStore: LauncherStore(), actions: actions)
+        )
+        hosting.frame = NSRect(origin: .zero, size: size)
+        panel.contentView = hosting
+        panel.setContentSize(size)
+
+        print("[selftest] panel.canBecomeKey = \(panel.canBecomeKey) (文本输入需要，点击才成为 key)")
+        print("[selftest] panel.level = \(panel.level.rawValue)")
+        print("[selftest] panel.size = \(panel.frame.size)")
+
+        let manager = HotKeyManager()
+        let status = manager.register(keyCode: 49, carbonModifiers: HotKeyManager.commandShift)
+        print("[selftest] hotkey register status = \(status)")
+        manager.unregister()
+
+        print("[selftest] accessibility trusted = \(Permissions.isAccessibilityTrusted)")
+        print("[selftest] templates = \(PasteStore().templates.count)")
+        print("[selftest] themes = \(ThemeKind.allCases.map(\.displayName).joined(separator: ", "))")
+        print("[selftest] liquid glass support = \(LiquidGlassSupport.isAvailable)")
+
+        hosting.layoutSubtreeIfNeeded()
+        print("[selftest] hosting size = \(hosting.frame.size)")
+        if hosting.frame.size != size { passed = false }
+
+        renderPreviews()
+        return passed
+    }
+
+    @MainActor
+    private static func renderPreviews() {
+        // 首页：三套主题 + 深色 + 加高
+        renderPreview(theme: .flat, name: "preview-flat.png")
+        renderPreview(theme: .liquid, name: "preview-liquid.png")
+        renderPreview(theme: .liquid, name: "preview-liquid-dark.png", dark: true)
+        renderPreview(theme: .liquid, name: "preview-liquid-tall.png", height: 560)
+        renderPreview(theme: .custom, name: "preview-custom.png")
+
+        // 管理态
+        renderPreview(theme: .flat, name: "preview-manage-flat.png", managing: true)
+
+        // 四个模块详情：三套主题
+        for kind in ThemeKind.allCases {
+            for module in ModuleKind.allCases {
+                renderPreview(
+                    theme: kind,
+                    name: "preview-\(module.rawValue)-\(kind.rawValue).png",
+                    module: module
+                )
+            }
+        }
+
+        // 悬浮球
+        renderBallPreview(theme: .liquid, name: "preview-ball.png", shadow: true)
+        renderBallPreview(theme: .custom, name: "preview-ball-custom.png", shadow: true)
+
+        renderMarkdownPreview()
+
+        // 旧文件名兼容（README / 已有脚本可能引用）
+        renderPreview(theme: .flat, name: "preview-apple.png")
+        renderPreview(theme: .custom, name: "preview-anime.png")
+        renderPreview(theme: .flat, name: "preview-apple-dark.png", dark: true)
+    }
+
+    @MainActor
+    private static func previewStores() -> (PasteStore, LauncherStore) {
+        let paste = PasteStore()
+        if paste.templates.isEmpty {
+            paste.templates = TextTemplate.seeds
+        }
+        let launcher = LauncherStore()
+        if launcher.entries.isEmpty {
+            launcher.entries = [
+                LauncherEntry(name: "Google", target: "https://www.google.com"),
+                LauncherEntry(name: "GitHub", target: "https://github.com"),
+                LauncherEntry(name: "YouTube", target: "https://www.youtube.com"),
+            ]
+        }
+        return (paste, launcher)
+    }
+
+    @MainActor
+    private static func renderPreview(
+        theme kind: ThemeKind,
+        name: String,
+        module: ModuleKind? = nil,
+        managing: Bool = false,
+        dark: Bool = false,
+        height: CGFloat? = nil,
+        custom: CustomThemeConfig = .default
+    ) {
+        let theme = ThemeTokens.tokens(
+            for: kind,
+            custom: custom,
+            panelHeight: height
+        )
+        let model = PanelModel()
+        model.themeKind = kind
+        model.customConfig = custom
+        model.panelHeight = height
+        model.accessibilityGranted = true
+        model.isCollapsed = false
+        model.activeModule = module
+        model.isManagingModules = managing
+
+        let (paste, launcher) = previewStores()
+        let content = ZStack {
+            PreviewWallpaper(dark: dark)
+            PanelView(
+                model: model,
+                store: paste,
+                launcherStore: launcher,
+                actions: PanelActions(),
+                solidBackground: false,
+                isPreview: true
+            )
+            .frame(width: theme.panelSize.width, height: theme.panelSize.height)
+            .clipShape(RoundedRectangle(cornerRadius: theme.cornerRadius, style: .continuous))
+            .shadow(color: .black.opacity(dark ? 0.45 : 0.24), radius: 18, y: 9)
+        }
+        .frame(width: theme.panelSize.width + 56, height: theme.panelSize.height + 56)
+        .environment(\.colorScheme, dark ? .dark : .light)
+
+        writePNG(
+            content,
+            name: name,
+            size: CGSize(width: theme.panelSize.width + 56, height: theme.panelSize.height + 56)
+        )
+    }
+
+    @MainActor
+    private static func renderMarkdownPreview() {
+        let theme = ThemeTokens.tokens(for: .liquid)
+        let sample = """
+        ## 文本模板怎么用
+
+        选中 **常用片段** 后一键粘贴，支持 `⌘⇧Space` 唤出。
+
+        - 支持 **加粗**、*斜体*、`行内代码`
+        - 列表与引用
+        - [链接](https://example.com)
+
+        1. 第一步：配置 API
+        2. 第二步：发送消息
+
+        ```swift
+        let answer = 42
+        print("hello")
+        ```
+
+        > 回复由模型生成，请自行核对。
+        """
+
+        let content = ZStack {
+            PreviewWallpaper(dark: false)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 7) {
+                    IconTile(symbol: "sparkles", tint: Color(hex: 0x8B5CF6), theme: theme, size: 20)
+                    Text("Markdown 渲染")
+                        .font(.system(size: 11, weight: .semibold, design: theme.fontDesign))
+                        .foregroundStyle(theme.primaryText)
+                    Spacer(minLength: 0)
+                }
+                MarkdownView(text: sample, theme: theme, fontSize: 11.5)
+            }
+            .padding(12)
+            .frame(width: 336)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(theme.cardFill)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(theme.cardBorder, lineWidth: theme.cardBorderWidth)
+            )
+            .shadow(color: theme.cardShadow, radius: 8, x: 0, y: 4)
+        }
+        .frame(width: 420, height: 560)
+
+        writePNG(content, name: "preview-markdown.png", size: CGSize(width: 420, height: 560))
+    }
+
+    @MainActor
+    private static func renderBallPreview(theme kind: ThemeKind, name: String, shadow: Bool) {
+        let theme = ThemeTokens.tokens(for: kind)
+        let ball = ZStack {
+            PreviewWallpaper(dark: false)
+                .frame(width: 140, height: 140)
+            BallView(theme: theme, actions: PanelActions())
+                .shadow(
+                    color: shadow ? theme.accentShadow.opacity(0.8) : .clear,
+                    radius: shadow ? 12 : 0,
+                    y: shadow ? 6 : 0
+                )
+        }
+        .frame(width: 140, height: 140)
+
+        writePNG(ball, name: name, size: CGSize(width: 140, height: 140))
+    }
+
+    /// 预览壁纸：模拟桌面，让玻璃 / 半透明效果能看出来。
+    struct PreviewWallpaper: View {
+        let dark: Bool
+
+        var body: some View {
+            ZStack {
+                LinearGradient(
+                    colors: dark
+                        ? [Color(hex: 0x171C28), Color(hex: 0x2A1F38), Color(hex: 0x1B2A33)]
+                        : [Color(hex: 0x8FC8FF), Color(hex: 0xFFB9D6), Color(hex: 0xB7A6FF)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                Circle()
+                    .fill(Color(hex: 0xFF8FB6, opacity: dark ? 0.22 : 0.34))
+                    .frame(width: 380, height: 380)
+                    .blur(radius: 110)
+                    .offset(x: -170, y: -200)
+                Circle()
+                    .fill(Color(hex: 0x6EC8FF, opacity: dark ? 0.18 : 0.28))
+                    .frame(width: 340, height: 340)
+                    .blur(radius: 100)
+                    .offset(x: 180, y: 30)
+                Circle()
+                    .fill(Color(hex: 0xFFE6A8, opacity: dark ? 0.12 : 0.22))
+                    .frame(width: 280, height: 280)
+                    .blur(radius: 100)
+                    .offset(x: 60, y: 240)
+            }
+        }
+    }
+
+    // MARK: - 离屏渲染
+
+    /// 用真实 NSWindow + NSHostingView 离屏渲染：TextField / ScrollView / 材质都能正确出图
+    /// （ImageRenderer 会把 TextField 画成黄色占位块）。
+    @MainActor
+    private static func snapshot<Content: View>(_ content: Content, size: CGSize) -> NSImage? {
+        let hosting = NSHostingView(rootView: content)
+        hosting.frame = NSRect(origin: .zero, size: size)
+
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.contentView = hosting
+
+        window.orderFrontRegardless()
+        hosting.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.06))
+        window.displayIfNeeded()
+
+        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else {
+            window.orderOut(nil)
+            return nil
+        }
+        hosting.cacheDisplay(in: hosting.bounds, to: rep)
+        window.orderOut(nil)
+        window.contentView = nil
+
+        let image = NSImage(size: size)
+        rep.size = size
+        image.addRepresentation(rep)
+        return image
+    }
+
+    @MainActor
+    private static func writeImage(_ image: NSImage, name: String) {
+        guard
+            let tiff = image.tiffRepresentation,
+            let bitmap = NSBitmapImageRep(data: tiff),
+            let png = bitmap.representation(using: .png, properties: [:])
+        else {
+            print("[selftest] WARN: preview encode failed for \(name)")
+            return
+        }
+        let url = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent(name)
+        do {
+            try png.write(to: url)
+            print("[selftest] preview written: \(url.lastPathComponent) \(bitmap.pixelsWide)x\(bitmap.pixelsHigh)")
+        } catch {
+            print("[selftest] WARN: preview write failed: \(error)")
+        }
+    }
+
+    @MainActor
+    private static func writePNG<Content: View>(_ content: Content, name: String, size: CGSize) {
+        if let image = snapshot(content, size: size) {
+            writeImage(image, name: name)
+            return
+        }
+
+        let renderer = ImageRenderer(content: content)
+        renderer.scale = 2
+        guard
+            let image = renderer.nsImage,
+            let tiff = image.tiffRepresentation,
+            let bitmap = NSBitmapImageRep(data: tiff),
+            let png = bitmap.representation(using: .png, properties: [:])
+        else {
+            print("[selftest] WARN: preview render failed for \(name)")
+            return
+        }
+        let url = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent(name)
+        do {
+            try png.write(to: url)
+            print("[selftest] preview written: \(url.lastPathComponent)")
+        } catch {
+            print("[selftest] WARN: preview write failed: \(error)")
+        }
+    }
+}

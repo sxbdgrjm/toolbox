@@ -1,0 +1,51 @@
+name: Toolbox
+
+options:
+  bundleIdPrefix: local.toolbox
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: NO
+    ENABLE_APP_SANDBOX: NO
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: NO
+    ALWAYS_SEARCH_USER_PATHS: NO
+    CLANG_ENABLE_MODULES: YES
+
+targets:
+  ToolboxAgent:
+    type: application
+    platform: macOS
+    sources:
+      - path: Apps/ToolboxAgent/Sources
+      - path: Apps/Shared
+    settings:
+      base:
+        PRODUCT_NAME: ToolboxAgent
+        PRODUCT_BUNDLE_IDENTIFIER: local.toolbox.agent
+        INFOPLIST_FILE: Apps/ToolboxAgent/Info.plist
+        OTHER_LDFLAGS: "-framework Carbon -framework ApplicationServices"
+    scheme:
+      gatherCoverageData: false
+
+  ToolboxMain:
+    type: application
+    platform: macOS
+    sources:
+      - path: Apps/ToolboxMain/Sources
+      - path: Apps/Shared
+    settings:
+      base:
+        PRODUCT_NAME: ToolboxMain
+        PRODUCT_BUNDLE_IDENTIFIER: local.toolbox.main
+        INFOPLIST_FILE: Apps/ToolboxMain/Info.plist
+    scheme:
+      gatherCoverageData: false

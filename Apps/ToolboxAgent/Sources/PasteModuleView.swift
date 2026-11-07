@@ -1,0 +1,275 @@
+import AppKit
+import SwiftUI
+
+struct PasteModuleView: View {
+    @ObservedObject var store: PasteStore
+    let theme: ThemeTokens
+    var onPaste: (String) -> Void
+    var onNotify: (String) -> Void
+
+    @State private var editorTitle = ""
+    @State private var editorText = ""
+    @State private var editingID: UUID?
+    @State private var expandedID: UUID?
+
+    @FocusState private var titleFocused: Bool
+    @FocusState private var contentFocused: Bool
+
+    private let pasteTint = Color(hex: 0xF0568C)
+
+    private var canSave: Bool {
+        !editorText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            editor
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+
+            listHeader
+                .padding(.horizontal, 16)
+                .padding(.top, 11)
+                .padding(.bottom, 6)
+
+            templateList
+        }
+    }
+
+    // MARK: 新建 / 编辑
+
+    private var editor: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                TextField("标题（可留空，取首行）", text: $editorTitle)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 11.5, weight: .medium, design: theme.fontDesign))
+                    .foregroundStyle(theme.primaryText)
+                    .focused($titleFocused)
+
+                if editingID != nil {
+                    TagChip(text: "编辑中", theme: theme, tint: pasteTint)
+                }
+
+                Spacer(minLength: 0)
+            }
+
+            TextField("输入文本，点「保存」加入模板", text: $editorText, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(.system(size: 11.5, design: .monospaced))
+                .foregroundStyle(theme.primaryText)
+                .lineLimit(1...3)
+                .focused($contentFocused)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 8)
+                .frame(height: 48, alignment: .topLeading)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(theme.fieldFill)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(
+                            contentFocused ? theme.accent.opacity(0.55) : theme.cardBorder,
+                            lineWidth: contentFocused ? 1 : 0.5
+                        )
+                )
+            .animation(.easeOut(duration: 0.15), value: contentFocused)
+
+            HStack(spacing: 8) {
+                Text(editingID == nil ? "新建模板" : "编辑模板")
+                    .font(.system(size: 10, design: theme.fontDesign))
+                    .foregroundStyle(theme.tertiaryText)
+
+                Spacer(minLength: 0)
+
+                if editingID != nil {
+                    PillButton(title: "取消", theme: theme) { resetEditor() }
+                }
+                PillButton(
+                    title: editingID == nil ? "保存" : "更新",
+                    theme: theme,
+                    systemImage: "tray.and.arrow.down",
+                    prominent: true,
+                    enabled: canSave
+                ) {
+                    save()
+                }
+            }
+        }
+        .padding(11)
+        .cardSurface(theme, interactive: false)
+    }
+
+    // MARK: 列表头
+
+    private var listHeader: some View {
+        HStack(spacing: 6) {
+            SectionHeader(title: "我的模板", theme: theme, systemImage: "tray.full")
+            Spacer(minLength: 0)
+            Text("\(store.templates.count)")
+                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(theme.tertiaryText)
+        }
+    }
+
+    // MARK: 模板列表
+
+    private var templateList: some View {
+        ScrollView {
+            LazyVStack(spacing: 8) {
+                if store.templates.isEmpty {
+                    emptyState
+                } else {
+                    ForEach(store.templates) { template in
+                        TemplateRowView(
+                            template: template,
+                            theme: theme,
+                            tint: pasteTint,
+                            expanded: expandedID == template.id,
+                            onPaste: { onPaste(template.content) },
+                            onCopy: { copy(template.content) },
+                            onEdit: { startEdit(template) },
+                            onDelete: { delete(template) },
+                            onToggle: { toggleExpand(template) }
+                        )
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 12)
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 7) {
+            IconTile(symbol: "doc.text", tint: pasteTint, theme: theme, size: 40)
+                .padding(.bottom, 2)
+            Text("还没有模板")
+                .font(.system(size: 12, weight: .semibold, design: theme.fontDesign))
+                .foregroundStyle(theme.secondaryText)
+            Text("把常用文本存在这里，点「粘贴」一键发到当前输入框。")
+                .font(.system(size: 10, design: theme.fontDesign))
+                .foregroundStyle(theme.tertiaryText)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 230)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 30)
+    }
+
+    // MARK: 操作
+
+    private func save() {
+        guard canSave else { return }
+        if let editingID {
+            store.update(id: editingID, title: editorTitle, content: editorText)
+            onNotify("已更新模板")
+        } else {
+            store.add(title: editorTitle, content: editorText)
+            onNotify("已保存模板")
+        }
+        resetEditor()
+    }
+
+    private func startEdit(_ template: TextTemplate) {
+        editorTitle = template.title
+        editorText = template.content
+        editingID = template.id
+        titleFocused = true
+    }
+
+    private func delete(_ template: TextTemplate) {
+        store.delete(id: template.id)
+        if editingID == template.id { resetEditor() }
+        onNotify("已删除模板")
+    }
+
+    private func copy(_ text: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        onNotify("已复制到剪贴板")
+    }
+
+    private func toggleExpand(_ template: TextTemplate) {
+        withAnimation(.easeOut(duration: 0.15)) {
+            expandedID = expandedID == template.id ? nil : template.id
+        }
+    }
+
+    private func resetEditor() {
+        editorTitle = ""
+        editorText = ""
+        editingID = nil
+        titleFocused = false
+        contentFocused = false
+    }
+}
+
+// MARK: - 模板行
+
+private struct TemplateRowView: View {
+    let template: TextTemplate
+    let theme: ThemeTokens
+    let tint: Color
+    let expanded: Bool
+    let onPaste: () -> Void
+    let onCopy: () -> Void
+    let onEdit: () -> Void
+    let onDelete: () -> Void
+    let onToggle: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                IconTile(symbol: "doc.text.fill", tint: tint, theme: theme, size: 26)
+
+                Text(template.title)
+                    .font(.system(size: 12.5, weight: .semibold, design: theme.fontDesign))
+                    .foregroundStyle(theme.primaryText)
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                HStack(spacing: 2) {
+                    IconActionButton(symbol: "pencil", theme: theme, size: 22, help: "编辑", action: onEdit)
+                    IconActionButton(symbol: "doc.on.doc", theme: theme, size: 22, help: "复制", action: onCopy)
+                    IconActionButton(symbol: "trash", theme: theme, size: 22, help: "删除", action: onDelete)
+                }
+                .opacity(hovering ? 1 : 0)
+                .allowsHitTesting(hovering)
+                .animation(.easeOut(duration: 0.14), value: hovering)
+
+                PillButton(title: "粘贴", theme: theme, prominent: true, help: "直接粘贴到当前输入框", action: onPaste)
+            }
+
+            Text(template.content)
+                .font(.system(size: 10.5, design: .monospaced))
+                .foregroundStyle(theme.secondaryText)
+                .textSelection(.enabled)
+                .lineLimit(expanded ? nil : 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            HStack(spacing: 4) {
+                Spacer()
+                Button(action: onToggle) {
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundStyle(theme.tertiaryText)
+                        .frame(width: 18, height: 14)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(expanded ? "收起" : "展开全文")
+            }
+        }
+        .padding(10)
+        .cardSurface(theme, radius: 12)
+        .onHover { inside in
+            hovering = inside
+        }
+    }
+}

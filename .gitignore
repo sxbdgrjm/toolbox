@@ -1,0 +1,15 @@
+# 构建产物
+.build/
+.buildtest/
+build/
+dist/
+.tools/
+.DS_Store
+
+# Xcode 用户数据
+Toolbox.xcodeproj/xcuserdata/
+Toolbox.xcodeproj/project.xcworkspace/xcuserdata/
+*.xcuserstate
+
+# 自检生成的预览图（仓库里保留 docs/assets 版本）
+preview-*.png

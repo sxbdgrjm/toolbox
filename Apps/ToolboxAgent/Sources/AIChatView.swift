@@ -1,0 +1,831 @@
+import AppKit
+import SwiftUI
+
+struct ChatMessage: Identifiable, Codable, Hashable {
+    enum Role: String, Codable {
+        case user
+        case assistant
+        case system
+    }
+
+    let id: UUID
+    let role: Role
+    var text: String
+    let date: Date
+
+    init(id: UUID = UUID(), role: Role, text: String, date: Date = Date()) {
+        self.id = id
+        self.role = role
+        self.text = text
+        self.date = date
+    }
+}
+
+struct Conversation: Identifiable, Codable, Hashable {
+    let id: UUID
+    var title: String
+    var messages: [ChatMessage]
+    var updatedAt: Date
+
+    init(id: UUID = UUID(), title: String, messages: [ChatMessage] = [], updatedAt: Date = Date()) {
+        self.id = id
+        self.title = title
+        self.messages = messages
+        self.updatedAt = updatedAt
+    }
+}
+
+/// AI 对话的本地存储：最多保留 100 条对话。
+final class AIChatStore: ObservableObject {
+    static let maxConversations = 100
+
+    @Published var conversations: [Conversation] = []
+    @Published var activeID: UUID?
+
+    private var fileURL: URL {
+        let dir = FileManager.default
+            .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Toolbox/modules/com.toolbox.ai", isDirectory: true)
+        return dir.appendingPathComponent("conversations.json")
+    }
+
+    init() {
+        load()
+        if conversations.isEmpty {
+            newConversation()
+        }
+        if activeID == nil {
+            activeID = conversations.first?.id
+        }
+    }
+
+    var active: Conversation? {
+        conversations.first { $0.id == activeID }
+    }
+
+    func load() {
+        guard let data = try? Data(contentsOf: fileURL),
+              let decoded = try? JSONDecoder().decode([Conversation].self, from: data)
+        else { return }
+        conversations = decoded
+        activeID = decoded.first?.id
+    }
+
+    func persist() {
+        do {
+            try FileManager.default.createDirectory(
+                at: fileURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            let data = try JSONEncoder().encode(conversations)
+            try data.write(to: fileURL, options: .atomic)
+        } catch {
+            NSLog("AIChatStore persist failed: \(error)")
+        }
+    }
+
+    func newConversation() {
+        let conversation = Conversation(title: "新对话")
+        conversations.insert(conversation, at: 0)
+        trimToLimit()
+        activeID = conversation.id
+        persist()
+    }
+
+    func select(_ id: UUID) {
+        activeID = id
+    }
+
+    func delete(_ id: UUID) {
+        conversations.removeAll { $0.id == id }
+        if conversations.isEmpty {
+            newConversation()
+            return
+        }
+        if activeID == id {
+            activeID = conversations.first?.id
+        }
+        persist()
+    }
+
+    func append(role: ChatMessage.Role, text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        guard let index = conversations.firstIndex(where: { $0.id == activeID }) else { return }
+
+        conversations[index].messages.append(ChatMessage(role: role, text: trimmed))
+        conversations[index].updatedAt = Date()
+        if conversations[index].title == "新对话", role == .user {
+            conversations[index].title = String(trimmed.prefix(18))
+        }
+        persist()
+    }
+
+    /// 流式回复：先插入空消息，拿到 id 后逐段更新。
+    @discardableResult
+    func beginAssistantMessage() -> UUID? {
+        guard let index = conversations.firstIndex(where: { $0.id == activeID }) else { return nil }
+        let message = ChatMessage(role: .assistant, text: "")
+        conversations[index].messages.append(message)
+        conversations[index].updatedAt = Date()
+        persist()
+        return message.id
+    }
+
+    func updateMessage(id: UUID, text: String) {
+        guard let cIndex = conversations.firstIndex(where: { $0.id == activeID }),
+              let mIndex = conversations[cIndex].messages.firstIndex(where: { $0.id == id })
+        else { return }
+        conversations[cIndex].messages[mIndex].text = text
+        conversations[cIndex].updatedAt = Date()
+    }
+
+    func removeMessage(id: UUID) {
+        guard let cIndex = conversations.firstIndex(where: { $0.id == activeID }) else { return }
+        conversations[cIndex].messages.removeAll { $0.id == id }
+        persist()
+    }
+
+    func persistNow() {
+        persist()
+    }
+
+    private func trimToLimit() {
+        guard conversations.count > Self.maxConversations else { return }
+        conversations = Array(conversations.prefix(Self.maxConversations))
+    }
+}
+
+// MARK: - AI 对话界面
+
+struct AIChatView: View {
+    let theme: ThemeTokens
+    @StateObject private var store = AIChatStore()
+
+    @State private var input = ""
+    @State private var isSending = false
+    @State private var errorText: String?
+    @State private var lastPrompt: String?
+    @State private var showSettings = false
+
+    @State private var baseURL = ""
+    @State private var model = ""
+    @State private var apiKeyInput = ""
+    @State private var reasoningLevel = "high"
+    @State private var webSearchEnabled = false
+    @State private var providerID = "deepseek"
+    @State private var testing = false
+    @State private var testResult: String?
+    @State private var testOK = false
+
+    @State private var streamingTask: Task<Void, Never>?
+    @FocusState private var inputFocused: Bool
+
+    private let aiTint = Color(hex: 0x8B5CF6)
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+
+            if showSettings {
+                settingsForm
+            } else {
+                statusLine
+                messages
+                if let errorText {
+                    errorBanner(errorText)
+                }
+                inputBar
+            }
+        }
+        .onAppear {
+            reloadSettings()
+        }
+        .onDisappear {
+            streamingTask?.cancel()
+        }
+    }
+
+    private func reloadSettings() {
+        baseURL = AIConfig.baseURL
+        model = AIConfig.model
+        reasoningLevel = AIConfig.reasoning
+        webSearchEnabled = AIConfig.webSearch
+        providerID = AIConfig.providerID
+    }
+
+    // MARK: 头部
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            PillButton(title: "新对话", theme: theme, systemImage: "plus", help: "开始一段新对话") {
+                store.newConversation()
+            }
+
+            Menu {
+                ForEach(store.conversations) { conversation in
+                    Button {
+                        store.select(conversation.id)
+                    } label: {
+                        Text(conversation.title)
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(store.active?.title ?? "对话")
+                        .font(.system(size: 10.5, design: theme.fontDesign))
+                        .foregroundStyle(theme.secondaryText)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 7.5, weight: .semibold))
+                        .foregroundStyle(theme.tertiaryText)
+                }
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .frame(maxWidth: 120, alignment: .leading)
+
+            Spacer(minLength: 4)
+
+            Text("\(store.conversations.count)/\(AIChatStore.maxConversations)")
+                .font(.system(size: 9, weight: .medium, design: .monospaced))
+                .foregroundStyle(theme.tertiaryText)
+
+            IconActionButton(
+                symbol: showSettings ? "xmark" : "gearshape",
+                theme: theme,
+                active: showSettings,
+                size: 24,
+                help: showSettings ? "返回对话" : "API 设置"
+            ) {
+                showSettings.toggle()
+            }
+
+            if !showSettings {
+                IconActionButton(symbol: "trash", theme: theme, size: 24, help: "删除当前对话") {
+                    if let id = store.activeID {
+                        store.delete(id)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 8)
+        .padding(.bottom, 5)
+    }
+
+    // MARK: 状态
+
+    private var statusLine: some View {
+        HStack(spacing: 5) {
+            if AIConfig.hasAPIKey || AIConfig.isLocalEndpoint {
+                StatusDot(color: theme.accent)
+                Text("\(AIConfig.currentProvider.name) · \(AIConfig.model) · 推理 \(AIConfig.reasoningLabel(AIConfig.reasoning)) · \(AIConfig.webSearch ? "联网开" : "未联网")")
+                    .foregroundStyle(theme.tertiaryText)
+            } else {
+                StatusDot(color: Color(hex: 0xF59E0B))
+                Text("未配置 API Key · 点右上角齿轮填写")
+                    .foregroundStyle(Color(hex: 0xE08A00))
+            }
+        }
+        .font(.system(size: 9.5, design: theme.fontDesign))
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 5)
+    }
+
+    // MARK: 设置
+
+    private var settingsForm: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionHeader(title: "API 设置", theme: theme, systemImage: "gearshape")
+
+                HStack(spacing: 6) {
+                    ForEach(AIConfig.providers) { provider in
+                        providerChip(provider)
+                    }
+                    Spacer(minLength: 0)
+                }
+
+                settingsField("API 地址", text: $baseURL, placeholder: "https://api.deepseek.com")
+                settingsField("模型", text: $model, placeholder: "deepseek-flash")
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("推理等级")
+                        .font(.system(size: 10, design: theme.fontDesign))
+                        .foregroundStyle(theme.secondaryText)
+                    Picker("", selection: $reasoningLevel) {
+                        ForEach(AIConfig.reasoningOptions, id: \.value) { option in
+                            Text(option.label).tag(option.value)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
+
+                Toggle(isOn: $webSearchEnabled) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("联网搜索")
+                            .font(.system(size: 11, weight: .medium, design: theme.fontDesign))
+                            .foregroundStyle(theme.primaryText)
+                        Text("每条消息先检索网页（仅 DeepSeek 地址支持），建议搭配「低」推理等级")
+                            .font(.system(size: 9, design: theme.fontDesign))
+                            .foregroundStyle(theme.tertiaryText)
+                    }
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+
+                SecureField("API Key（留空表示不修改）", text: $apiKeyInput)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 11.5, design: theme.fontDesign))
+                    .foregroundStyle(theme.primaryText)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(theme.fieldFill)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(theme.cardBorder, lineWidth: 0.5)
+                    )
+
+                HStack(spacing: 6) {
+                    if testing {
+                        ProgressView().controlSize(.mini)
+                    }
+                    Text(testResult ?? testPlaceholder)
+                        .font(.system(size: 9, design: theme.fontDesign))
+                        .foregroundStyle(testResult == nil ? theme.tertiaryText : (testOK ? theme.accent : Color(hex: 0xD7263D)))
+                        .lineLimit(2)
+                }
+
+                Text("Key 只存 Keychain，不写入配置文件；只有点击发送时才会发出请求。")
+                    .font(.system(size: 9, design: theme.fontDesign))
+                    .foregroundStyle(theme.tertiaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: 8) {
+                    PillButton(title: "保存", theme: theme, prominent: true) { saveSettings() }
+                    PillButton(title: "测试连接", theme: theme, enabled: !testing) { testConnection() }
+                    PillButton(title: "取消", theme: theme) { showSettings = false }
+                    Spacer(minLength: 0)
+                    Button("清空 Key") {
+                        AIConfig.clearAPIKey()
+                        testResult = "已清空 Key"
+                        testOK = false
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10, design: theme.fontDesign))
+                    .foregroundStyle(theme.tertiaryText)
+                }
+            }
+            .padding(12)
+            .cardSurface(theme, interactive: false)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 12)
+        }
+    }
+
+    private var testPlaceholder: String {
+        AIConfig.hasAPIKey ? "保存前可先测试连接" : "尚未配置 Key"
+    }
+
+    private func providerChip(_ provider: AIProviderPreset) -> some View {
+        let selected = providerID == provider.id
+        return Button {
+            providerID = provider.id
+            AIConfig.applyProvider(provider)
+            baseURL = AIConfig.baseURL
+            model = AIConfig.model
+            testResult = nil
+        } label: {
+            Text(provider.name)
+                .font(.system(size: 9.5, weight: .medium, design: theme.fontDesign))
+                .foregroundStyle(selected ? Color.white : theme.secondaryText)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(
+                    Capsule().fill(selected ? AnyShapeStyle(theme.accentFill) : AnyShapeStyle(theme.chipBackground))
+                )
+        }
+        .buttonStyle(.plain)
+        .help(provider.note)
+    }
+
+    private func settingsField(_ label: String, text: Binding<String>, placeholder: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .font(.system(size: 10, design: theme.fontDesign))
+                .foregroundStyle(theme.secondaryText)
+            TextField(placeholder, text: text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 11.5, design: theme.fontDesign))
+                .foregroundStyle(theme.primaryText)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(theme.fieldFill)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(theme.cardBorder, lineWidth: 0.5)
+                )
+        }
+    }
+
+    private func applySettings() {
+        AIConfig.baseURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        AIConfig.model = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        AIConfig.reasoning = reasoningLevel
+        AIConfig.webSearch = webSearchEnabled
+        AIConfig.providerID = providerID
+        if !apiKeyInput.isEmpty {
+            AIConfig.saveAPIKey(apiKeyInput)
+            apiKeyInput = ""
+        }
+    }
+
+    private func saveSettings() {
+        applySettings()
+        errorText = nil
+        showSettings = false
+    }
+
+    private func testConnection() {
+        guard !testing else { return }
+        applySettings()
+        testing = true
+        testResult = "正在测试…"
+        testOK = false
+
+        Task { @MainActor in
+            let result = await AIService.testConnection()
+            testing = false
+            switch result {
+            case .ok(let message):
+                testResult = message
+                testOK = true
+            case .failure(let message):
+                testResult = message
+                testOK = false
+            }
+        }
+    }
+
+    // MARK: 消息
+
+    private var messages: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 8) {
+                    ForEach(store.active?.messages ?? []) { message in
+                        if message.role == .user {
+                            userBubble(message)
+                                .id(message.id)
+                        } else {
+                            AssistantBubble(
+                                message: message,
+                                theme: theme,
+                                tint: aiTint
+                            )
+                            .id(message.id)
+                        }
+                    }
+                    if isSending, store.active?.messages.last?.role != .assistant {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.mini)
+                            Text("正在请求模型…")
+                                .font(.system(size: 9.5, design: theme.fontDesign))
+                                .foregroundStyle(theme.tertiaryText)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 4)
+                    }
+                    if (store.active?.messages.isEmpty ?? true), !isSending {
+                        emptyMessages
+                    }
+                    Color.clear
+                        .frame(height: 1)
+                        .id("bottom")
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+            }
+            .frame(maxHeight: .infinity)
+            .onAppear { scrollToBottom(proxy, animated: false) }
+            .onChange(of: store.activeID) { _, _ in scrollToBottom(proxy) }
+            .onChange(of: store.active?.messages.count ?? 0) { _, _ in scrollToBottom(proxy) }
+            .onChange(of: store.active?.messages.last?.text) { _, _ in scrollToBottom(proxy, animated: false) }
+            .onChange(of: isSending) { _, _ in scrollToBottom(proxy) }
+        }
+    }
+
+    private var emptyMessages: some View {
+        VStack(spacing: 7) {
+            IconTile(symbol: "sparkles", tint: aiTint, theme: theme, size: 38)
+                .padding(.bottom, 2)
+            Text("开始一段新对话")
+                .font(.system(size: 12, weight: .semibold, design: theme.fontDesign))
+                .foregroundStyle(theme.secondaryText)
+            Text("支持 Markdown / 代码块；手动发送，不会自动请求。")
+                .font(.system(size: 10, design: theme.fontDesign))
+                .foregroundStyle(theme.tertiaryText)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 34)
+    }
+
+    private func scrollToBottom(_ proxy: ScrollViewProxy, animated: Bool = true) {
+        DispatchQueue.main.async {
+            if animated {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    proxy.scrollTo("bottom", anchor: .bottom)
+                }
+            } else {
+                proxy.scrollTo("bottom", anchor: .bottom)
+            }
+        }
+    }
+
+    private func userBubble(_ message: ChatMessage) -> some View {
+        HStack(alignment: .bottom, spacing: 6) {
+            Spacer(minLength: 34)
+            Text(message.text)
+                .font(.system(size: 11.5, design: theme.fontDesign))
+                .foregroundStyle(Color.white)
+                .lineSpacing(2)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(theme.accentFill)
+                )
+                .shadow(color: theme.accentShadow.opacity(0.55), radius: 4, x: 0, y: 2)
+                .textSelection(.enabled)
+        }
+    }
+
+    private func errorBanner(_ text: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 9))
+            Text(text)
+                .font(.system(size: 9.5, design: theme.fontDesign))
+                .lineLimit(2)
+            Spacer(minLength: 0)
+            if lastPrompt != nil {
+                Button("重试") {
+                    retry()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(theme.accent)
+            }
+        }
+        .foregroundStyle(Color(hex: 0xD7263D))
+        .padding(.horizontal, 16)
+        .padding(.bottom, 6)
+    }
+
+    private var inputBar: some View {
+        HStack(spacing: 7) {
+            IconActionButton(
+                symbol: "globe",
+                theme: theme,
+                active: webSearchEnabled,
+                size: 28,
+                help: webSearchEnabled ? "联网搜索已开启：每条消息先检索网页" : "开启联网搜索"
+            ) {
+                webSearchEnabled.toggle()
+                AIConfig.webSearch = webSearchEnabled
+            }
+
+            TextField("输入消息…", text: $input, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(.system(size: 11.5, design: theme.fontDesign))
+                .foregroundStyle(theme.primaryText)
+                .lineLimit(1...3)
+                .focused($inputFocused)
+                .onSubmit(send)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .frame(minHeight: 32)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(theme.fieldFill)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(inputFocused ? theme.accent.opacity(0.5) : theme.cardBorder, lineWidth: inputFocused ? 1 : 0.5)
+                )
+                .animation(.easeOut(duration: 0.15), value: inputFocused)
+
+            if isSending {
+                PillButton(title: "停止", theme: theme, systemImage: "stop.fill", help: "停止生成") {
+                    stopStreaming()
+                }
+            } else {
+                PillButton(
+                    title: "发送",
+                    theme: theme,
+                    prominent: true,
+                    enabled: !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ) {
+                    send()
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
+    }
+
+    // MARK: 发送 / 流式
+
+    private func send() {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !isSending else { return }
+        store.append(role: .user, text: text)
+        input = ""
+        errorText = nil
+        startStreaming()
+    }
+
+    private func retry() {
+        guard !isSending else { return }
+        errorText = nil
+        // 丢掉上一轮的半截回复，重新生成
+        if let last = store.active?.messages.last, last.role == .assistant {
+            store.removeMessage(id: last.id)
+        }
+        startStreaming()
+    }
+
+    private func stopStreaming() {
+        streamingTask?.cancel()
+    }
+
+    private func startStreaming() {
+        guard !isSending else { return }
+        errorText = nil
+        isSending = true
+        lastPrompt = store.active?.messages.last(where: { $0.role == .user })?.text
+
+        let useWebSearch = webSearchEnabled
+        var history = (store.active?.messages ?? [])
+            .filter { !$0.text.isEmpty }
+            .map { AIMessagePayload(role: $0.role.rawValue, content: $0.text) }
+
+        streamingTask?.cancel()
+        streamingTask = Task { @MainActor in
+            var sources: [WebSearchResult] = []
+
+            if useWebSearch {
+                guard let key = AIConfig.apiKey, !key.isEmpty else {
+                    errorText = "联网搜索需要 API Key，请先到设置里填写。"
+                    isSending = false
+                    return
+                }
+                do {
+                    let query = lastPrompt ?? ""
+                    sources = try await WebSearchService.search(
+                        query,
+                        apiKey: key,
+                        baseURL: AIConfig.baseURL
+                    )
+                    if !sources.isEmpty {
+                        let context = sources.enumerated().map { index, result in
+                            let body = result.summary ?? result.snippet ?? result.content ?? ""
+                            return "[\(index + 1)] \(result.title)\n\(body)\nURL: \(result.url)"
+                        }.joined(separator: "\n\n")
+                        history.insert(
+                            AIMessagePayload(
+                                role: "system",
+                                content: "你已联网检索到以下网页资料。请优先依据这些资料回答，并在引用处用 [1][2] 标注来源；资料不足时明确说明。\n\n\(context)"
+                            ),
+                            at: 0
+                        )
+                    }
+                } catch {
+                    errorText = "联网搜索失败：\(error.localizedDescription)"
+                    isSending = false
+                    return
+                }
+            }
+
+            guard let assistantID = store.beginAssistantMessage() else {
+                isSending = false
+                return
+            }
+
+            var accumulated = ""
+            do {
+                _ = try await AIService.streamChat(history) { delta in
+                    accumulated += delta
+                    store.updateMessage(id: assistantID, text: accumulated)
+                }
+
+                if !sources.isEmpty {
+                    let footer = sources.enumerated()
+                        .map { "\n\($0.offset + 1). \($0.element.title) — \($0.element.url)" }
+                        .joined(separator: "\n")
+                    accumulated += "\n\n---\n**参考来源**\n" + footer
+                    store.updateMessage(id: assistantID, text: accumulated)
+                }
+
+                store.persistNow()
+                isSending = false
+            } catch {
+                if accumulated.isEmpty {
+                    store.removeMessage(id: assistantID)
+                } else {
+                    store.persistNow()
+                }
+                if !isCancellation(error) {
+                    errorText = error.localizedDescription
+                }
+                isSending = false
+            }
+            streamingTask = nil
+        }
+    }
+
+    private func isCancellation(_ error: Error) -> Bool {
+        if error is CancellationError { return true }
+        let ns = error as NSError
+        return ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled
+    }
+}
+
+// MARK: - 助手气泡（Markdown）
+
+private struct AssistantBubble: View {
+    let message: ChatMessage
+    let theme: ThemeTokens
+    let tint: Color
+
+    @State private var hovering = false
+    @State private var copied = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 7) {
+            IconTile(symbol: "sparkles", tint: tint, theme: theme, size: 20)
+
+            VStack(alignment: .leading, spacing: 4) {
+                if message.text.isEmpty {
+                    HStack(spacing: 5) {
+                        ProgressView().controlSize(.mini)
+                        Text("正在生成…")
+                            .font(.system(size: 10, design: theme.fontDesign))
+                            .foregroundStyle(theme.tertiaryText)
+                    }
+                } else {
+                    MarkdownView(text: message.text, theme: theme, fontSize: 11.5)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: 300, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(theme.cardFill)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(theme.cardBorder, lineWidth: theme.cardBorderWidth)
+            )
+            .overlay(alignment: .topTrailing) {
+                if hovering, !message.text.isEmpty {
+                    Button(action: copy) {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                            .font(.system(size: 8.5, weight: .semibold))
+                            .foregroundStyle(copied ? theme.accent : theme.secondaryText)
+                            .frame(width: 20, height: 20)
+                            .background(Circle().fill(theme.chipBackground))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(5)
+                    .help("复制整段回复")
+                }
+            }
+            .onHover { hovering = $0 }
+            .shadow(color: theme.cardShadow, radius: 4, x: 0, y: 2)
+
+            Spacer(minLength: 32)
+        }
+    }
+
+    private func copy() {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(message.text, forType: .string)
+        withAnimation(.easeOut(duration: 0.15)) { copied = true }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
+            withAnimation(.easeOut(duration: 0.2)) { copied = false }
+        }
+    }
+}

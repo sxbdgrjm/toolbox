@@ -1,0 +1,58 @@
+import Foundation
+import Security
+
+/// 最小 Keychain 封装：AI 的 API Key 只存这里，不写配置文件。
+/// ad-hoc 签名/无 entitlement 时 data-protection keychain 可能不可用，自动回退到默认钥匙串。
+enum Keychain {
+    private static let service = "local.toolbox.ai"
+
+    private static func baseQuery(account: String, useDataProtection: Bool) -> [String: Any] {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        if useDataProtection {
+            query[kSecUseDataProtectionKeychain as String] = true
+        }
+        return query
+    }
+
+    @discardableResult
+    static func set(_ value: String, account: String) -> Bool {
+        let data = Data(value.utf8)
+        if store(data, account: account, useDataProtection: true) { return true }
+        return store(data, account: account, useDataProtection: false)
+    }
+
+    private static func store(_ data: Data, account: String, useDataProtection: Bool) -> Bool {
+        let query = baseQuery(account: account, useDataProtection: useDataProtection)
+        SecItemDelete(query as CFDictionary)
+
+        var attributes = query
+        attributes[kSecValueData as String] = data
+        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        return SecItemAdd(attributes as CFDictionary, nil) == errSecSuccess
+    }
+
+    static func get(account: String) -> String? {
+        if let value = read(account: account, useDataProtection: true) { return value }
+        return read(account: account, useDataProtection: false)
+    }
+
+    private static func read(account: String, useDataProtection: Bool) -> String? {
+        var query = baseQuery(account: account, useDataProtection: useDataProtection)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess, let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func delete(account: String) {
+        SecItemDelete(baseQuery(account: account, useDataProtection: true) as CFDictionary)
+        SecItemDelete(baseQuery(account: account, useDataProtection: false) as CFDictionary)
+    }
+}

@@ -1,0 +1,96 @@
+import AppKit
+import SwiftUI
+
+/// 离屏渲染设置窗口预览图（`ToolboxMain --self-test`）。
+/// 用真实 NSWindow + NSHostingView 快照，保证 TextField / Picker / 材质都能正确出图。
+enum MainPreview {
+    /// 渲染期间置为 true，SettingsView 据此跳过「注册打开窗口回调」这类依赖 Scene 的动作，
+    /// 并把读写切到独立的预览 suite，避免截图污染真实设置。
+    static var isRendering = false
+    static let previewSuiteName = "local.toolbox.preview"
+
+    static var previewDefaults: UserDefaults? {
+        UserDefaults(suiteName: previewSuiteName)
+    }
+
+    @MainActor
+    static func run() -> Bool {
+        isRendering = true
+        previewDefaults?.removePersistentDomain(forName: previewSuiteName)
+        previewDefaults?.set("liquid", forKey: SharedKeys.themeKind)
+        previewDefaults?.set("0071E3", forKey: SharedKeys.accentHex)
+        previewDefaults?.set(376.0, forKey: SharedKeys.panelWidth)
+        previewDefaults?.set(428.0, forKey: SharedKeys.panelHeight)
+
+        let normal = render(name: "preview-settings.png", height: 680)
+        let long = render(name: "preview-settings-long.png", height: 1400)
+        isRendering = false
+        return normal && long
+    }
+
+    @MainActor
+    private static func render(name: String, height: CGFloat) -> Bool {
+        let size = CGSize(width: 560, height: height)
+        let content = ZStack {
+            Color(white: 0.80)
+            SettingsView(previewHeight: height)
+                .frame(width: size.width, height: size.height)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .shadow(color: .black.opacity(0.22), radius: 20, y: 10)
+        }
+        .frame(width: size.width + 56, height: size.height + 56)
+
+        return writePNG(content, name: name, size: CGSize(width: size.width + 56, height: size.height + 56))
+    }
+
+    @MainActor
+    private static func writePNG<Content: View>(_ content: Content, name: String, size: CGSize) -> Bool {
+        let hosting = NSHostingView(rootView: content)
+        hosting.frame = NSRect(origin: .zero, size: size)
+
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = false
+        window.contentView = hosting
+
+        window.orderFrontRegardless()
+        hosting.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.10))
+        window.displayIfNeeded()
+
+        defer {
+            window.orderOut(nil)
+            window.contentView = nil
+        }
+
+        guard
+            let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds),
+            let tiffData = { () -> Data? in
+                hosting.cacheDisplay(in: hosting.bounds, to: rep)
+                rep.size = size
+                return rep.representation(using: .png, properties: [:])
+            }()
+        else {
+            print("[preview] render failed for \(name)")
+            return false
+        }
+
+        let url = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent(name)
+        do {
+            try tiffData.write(to: url)
+            print("[preview] written: \(url.lastPathComponent) \(rep.pixelsWide)x\(rep.pixelsHigh)")
+            return true
+        } catch {
+            print("[preview] write failed: \(error)")
+            return false
+        }
+    }
+}

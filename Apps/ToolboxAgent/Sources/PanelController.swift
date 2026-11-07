@@ -1,0 +1,656 @@
+import AppKit
+import SwiftUI
+
+/// 悬浮面板：非激活（点击不抢前台 App 焦点）、置顶、可拖动、可拖边调整大小。
+final class FloatingPanel: NSPanel {
+    enum ResizeEdge {
+        case right
+        case bottom
+        case corner
+    }
+
+    // 由控制器注入：判断某个点是否可拖动 / 可拖边
+    var dragHitTest: ((NSPoint) -> Bool)?
+    var onDragEnded: (() -> Void)?
+    var onClick: (() -> Void)?
+    var resizeHitTest: ((NSPoint) -> ResizeEdge?)?
+    var onResizeEnded: (() -> Void)?
+
+    private var dragStartOrigin: NSPoint?
+    private var dragStartMouse: NSPoint?
+    private var isDragging = false
+    private var isResizing = false
+    private var resizeEdge: ResizeEdge?
+    private var resizeStartWidth: CGFloat = 0
+    private var resizeStartHeight: CGFloat = 0
+    private var resizeStartMouse: NSPoint = .zero
+
+    init(contentRect: NSRect) {
+        super.init(
+            contentRect: contentRect,
+            styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        isFloatingPanel = true
+        level = .statusBar
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        hidesOnDeactivate = false
+        becomesKeyOnlyIfNeeded = true
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        isReleasedWhenClosed = false
+        isMovableByWindowBackground = false
+        acceptsMouseMovedEvents = true
+        animationBehavior = .none
+    }
+
+    // 非激活面板成为 key 不会激活本 App；配合 becomesKeyOnlyIfNeeded 只在文本输入时成为 key。
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    /// 在事件层拦截拖拽 / 拖边：用全局鼠标位置移动窗口，比 SwiftUI 手势可靠。
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown:
+            if dragHitTest?(event.locationInWindow) == true {
+                dragStartOrigin = frame.origin
+                dragStartMouse = NSEvent.mouseLocation
+                isDragging = false
+            } else if let edge = resizeHitTest?(event.locationInWindow) {
+                isResizing = true
+                resizeEdge = edge
+                resizeStartWidth = frame.width
+                resizeStartHeight = frame.height
+                resizeStartMouse = NSEvent.mouseLocation
+            }
+        case .leftMouseDragged:
+            if isResizing, let edge = resizeEdge {
+                let current = NSEvent.mouseLocation
+                let dx = current.x - resizeStartMouse.x
+                let dy = current.y - resizeStartMouse.y
+
+                var newWidth = resizeStartWidth
+                var newHeight = resizeStartHeight
+                if edge == .right || edge == .corner {
+                    newWidth = min(max(resizeStartWidth + dx, 300), 640)
+                }
+                if edge == .bottom || edge == .corner {
+                    newHeight = min(max(resizeStartHeight - dy, 360), 720)
+                }
+
+                let topEdge = frame.maxY
+                let next = NSRect(
+                    x: frame.minX,
+                    y: topEdge - newHeight,
+                    width: newWidth,
+                    height: newHeight
+                )
+                setFrame(next, display: true)
+                return
+            }
+            if let startOrigin = dragStartOrigin, let startMouse = dragStartMouse {
+                let current = NSEvent.mouseLocation
+                let dx = current.x - startMouse.x
+                let dy = current.y - startMouse.y
+                if !isDragging && hypot(dx, dy) > 3 { isDragging = true }
+                if isDragging {
+                    var origin = NSPoint(x: startOrigin.x + dx, y: startOrigin.y + dy)
+                    clamp(&origin)
+                    setFrameOrigin(origin)
+                    return
+                }
+            }
+        case .leftMouseUp:
+            if isResizing {
+                isResizing = false
+                resizeEdge = nil
+                onResizeEnded?()
+                return
+            }
+            if dragStartOrigin != nil {
+                let wasDragging = isDragging
+                dragStartOrigin = nil
+                dragStartMouse = nil
+                isDragging = false
+                if wasDragging {
+                    onDragEnded?()
+                    return
+                } else {
+                    onClick?()
+                }
+            }
+        default:
+            break
+        }
+        super.sendEvent(event)
+    }
+
+    private func clamp(_ origin: inout NSPoint) {
+        guard let screen = screen ?? NSScreen.main else { return }
+        let visible = screen.visibleFrame
+        origin.x = min(max(origin.x, visible.minX), visible.maxX - frame.width)
+        origin.y = min(max(origin.y, visible.minY), visible.maxY - frame.height)
+    }
+}
+
+final class PanelController {
+    private let panel: FloatingPanel
+    private let model = PanelModel()
+    private let actions = PanelActions()
+    private let store = PasteStore()
+    private let launcherStore = LauncherStore()
+    private let frameAnimator = PanelFrameAnimator()
+    private let defaults = UserDefaults(suiteName: SharedKeys.suiteName)
+
+    private var outsideClickMonitor: Any?
+    private var permissionTimer: Timer?
+
+    init() {
+        model.themeKind = ThemeKind.load(from: defaults)
+        model.customConfig = CustomThemeConfig.load(from: defaults)
+        model.isCollapsed = defaults?.object(forKey: SharedKeys.isCollapsed) as? Bool ?? false
+        model.accentHex = defaults?.string(forKey: SharedKeys.accentHex)
+        model.panelOpacity = defaults?.object(forKey: SharedKeys.panelOpacity) as? Double ?? 1
+        model.panelRadius = (defaults?.object(forKey: SharedKeys.panelRadius) as? Double).map { CGFloat($0) }
+        model.panelHeight = (defaults?.object(forKey: SharedKeys.panelHeight) as? Double).map { CGFloat($0) }
+
+        let theme = model.theme
+        let initialSize = model.isCollapsed
+            ? CGSize(width: theme.ballSize, height: theme.ballSize)
+            : theme.panelSize
+
+        panel = FloatingPanel(contentRect: NSRect(origin: .zero, size: initialSize))
+
+        let root = PanelView(model: model, store: store, launcherStore: launcherStore, actions: actions)
+        let hosting = NSHostingView(rootView: root)
+        hosting.sizingOptions = []
+        hosting.frame = NSRect(origin: .zero, size: initialSize)
+        panel.contentView = hosting
+        panel.setContentSize(initialSize)
+
+        panel.dragHitTest = { [weak self] point in
+            guard let self else { return false }
+            if self.model.isCollapsed { return true }
+            return point.y >= self.panel.frame.height - 58
+                && point.x <= self.panel.frame.width - 140
+        }
+        panel.onDragEnded = { [weak self] in
+            self?.persistPanelPosition()
+        }
+        panel.onClick = { [weak self] in
+            guard let self else { return }
+            if self.model.isCollapsed { self.toggleForm() }
+        }
+        panel.resizeHitTest = { [weak self] point in
+            guard let self, !self.model.isCollapsed else { return nil }
+            let onRight = point.x >= self.panel.frame.width - 12
+            let onBottom = point.y <= 12
+            if onRight && onBottom { return .corner }
+            if onRight { return .right }
+            if onBottom { return .bottom }
+            return nil
+        }
+        panel.onResizeEnded = { [weak self] in
+            guard let self else { return }
+            self.model.panelHeight = self.panel.frame.height
+            self.defaults?.set(Double(self.panel.frame.height), forKey: SharedKeys.panelHeight)
+            self.persistPanelPosition()
+        }
+
+        reloadModules()
+        wireActions()
+        restorePosition()
+        model.accessibilityGranted = Permissions.isAccessibilityTrusted
+    }
+
+    // MARK: - 显示 / 隐藏
+
+    func toggleVisibility() {
+        panel.isVisible ? hide() : show()
+    }
+
+    func show() {
+        reloadAppearance()
+        if !panel.isVisible {
+            ensureOnScreen()
+            panel.orderFrontRegardless()
+        }
+        broadcastVisibility()
+        refreshMonitorsForCurrentForm()
+    }
+
+    func hide() {
+        panel.orderOut(nil)
+        panel.resignKey()
+        stopPermissionPolling()
+        removeOutsideClickMonitor()
+        broadcastVisibility()
+    }
+
+    // MARK: - 展开 / 收起
+
+    func toggleForm() {
+        if !panel.isVisible { show() }
+        guard !frameAnimator.isAnimating, !model.isTransitioning else { return }
+
+        let expanding = model.isCollapsed
+        let theme = model.theme
+        let targetSize = expanding
+            ? theme.panelSize
+            : CGSize(width: theme.ballSize, height: theme.ballSize)
+        let center = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
+
+        model.isTransitioning = true
+        if expanding { startPermissionPolling() }
+
+        frameAnimator.animate(
+            panel: panel,
+            to: targetSize,
+            center: center,
+            spring: expanding ? theme.expandSpring : theme.collapseSpring
+        ) { [weak self] in
+            guard let self else { return }
+            self.model.isCollapsed = !expanding
+            self.model.isTransitioning = false
+            if self.model.isCollapsed { self.panel.resignKey() }
+            self.ensureOnScreen()
+            self.persistState()
+            NSLog("Toolbox: form=\(self.model.isCollapsed) size=\(self.panel.frame.size)")
+            self.refreshMonitorsForCurrentForm()
+        }
+    }
+
+    // MARK: - 主题
+
+    func cycleTheme() {
+        model.themeKind = model.themeKind.next
+        model.themeKind.save(to: defaults)
+        defaults?.set(model.themeKind.rawValue, forKey: SharedKeys.themeKind)
+        panel.invalidateShadow()
+    }
+
+    func reloadAppearance() {
+        var changed = false
+        let loadedKind = ThemeKind.load(from: defaults)
+        if loadedKind != model.themeKind {
+            model.themeKind = loadedKind
+            changed = true
+        }
+
+        let loadedCustom = CustomThemeConfig.load(from: defaults)
+        if loadedCustom != model.customConfig {
+            model.customConfig = loadedCustom
+            changed = true
+        }
+
+        let accent = defaults?.string(forKey: SharedKeys.accentHex)
+        if accent != model.accentHex {
+            model.accentHex = accent
+            changed = true
+        }
+
+        let opacity = defaults?.object(forKey: SharedKeys.panelOpacity) as? Double ?? 1
+        if abs(opacity - model.panelOpacity) > 0.001 {
+            model.panelOpacity = opacity
+            changed = true
+        }
+
+        let radius = (defaults?.object(forKey: SharedKeys.panelRadius) as? Double).map { CGFloat($0) }
+        if radius != model.panelRadius {
+            model.panelRadius = radius
+            changed = true
+        }
+
+        let height = (defaults?.object(forKey: SharedKeys.panelHeight) as? Double).map { CGFloat($0) }
+        if height != model.panelHeight {
+            model.panelHeight = height
+            changed = true
+        }
+
+        if !model.isCollapsed {
+            let savedWidth = (defaults?.object(forKey: SharedKeys.panelWidth) as? Double).map { CGFloat($0) } ?? panel.frame.width
+            let clampedWidth = min(max(savedWidth, 300), 640)
+            let targetHeight = model.theme.panelSize.height
+            if abs(panel.frame.width - clampedWidth) > 1 || abs(panel.frame.height - targetHeight) > 1 {
+                var frame = panel.frame
+                let topEdge = frame.maxY
+                frame.size = NSSize(width: clampedWidth, height: targetHeight)
+                frame.origin.y = topEdge - targetHeight
+                panel.setFrame(frame, display: true)
+            }
+        }
+
+        if changed {
+            panel.invalidateShadow()
+        }
+    }
+
+    private func broadcastVisibility() {
+        defaults?.set(panel.isVisible, forKey: SharedKeys.panelVisible)
+        DistributedNotificationCenter.default().post(
+            name: Notification.Name(SharedKeys.panelVisibilityChangedNotification),
+            object: nil
+        )
+    }
+
+    // MARK: - 打开主 App
+
+    func openMainApp() {
+        appendOpenLog("openMainApp triggered")
+        // 右键菜单/状态栏菜单还在跟踪时，直接激活会被系统忽略。
+        // 先让当前事件循环结束，再统一走 NSWorkspace 打开（已运行则激活）。
+        DispatchQueue.main.async { [weak self] in
+            self?.performOpenMainApp()
+        }
+    }
+
+    private func performOpenMainApp() {
+        // 先收成球，等动画结束再激活主 App；
+        // 否则面板的 resignKey 会把刚激活的主 App 顶回后台。
+        if panel.isVisible, !model.isCollapsed {
+            toggleForm()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+                self?.launchOrActivateMainApp()
+            }
+        } else {
+            launchOrActivateMainApp()
+        }
+    }
+
+    private func launchOrActivateMainApp() {
+        let sibling = Bundle.main.bundleURL
+            .deletingLastPathComponent()
+            .appendingPathComponent("ToolboxMain.app")
+        let candidate = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "local.toolbox.main")
+            ?? sibling
+        appendOpenLog("candidate=\(candidate.path) exists=\(FileManager.default.fileExists(atPath: candidate.path))")
+
+        guard FileManager.default.fileExists(atPath: candidate.path) else {
+            presentMissingMainAppAlert()
+            return
+        }
+
+        DistributedNotificationCenter.default().post(
+            name: Notification.Name(SharedKeys.showSettingsNotification),
+            object: nil
+        )
+
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.openApplication(at: candidate, configuration: configuration) { [weak self] app, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let error {
+                    self.appendOpenLog("openApplication error=\(error)")
+                    self.presentMissingMainAppAlert()
+                    return
+                }
+                app?.activate(options: [.activateAllWindows])
+                self.appendOpenLog("opened bundle=\(app?.bundleIdentifier ?? "nil") pid=\(app?.processIdentifier ?? -1)")
+            }
+        }
+    }
+
+    private func appendOpenLog(_ text: String) {
+        let line = "[\(Date())] \(text)\n"
+        let url = URL(fileURLWithPath: "/tmp/toolbox-open.log")
+        guard let data = line.data(using: .utf8) else { return }
+        if FileManager.default.fileExists(atPath: url.path),
+           let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(data)
+            try? handle.close()
+        } else {
+            try? data.write(to: url)
+        }
+    }
+
+    private func presentMissingMainAppAlert() {
+        let alert = NSAlert()
+        alert.messageText = "未找到主 App"
+        alert.informativeText = "请先运行 build-main.sh，或从 Xcode 启动 ToolboxMain。"
+        alert.addButton(withTitle: "好")
+        alert.runModal()
+    }
+
+    // MARK: - 粘贴
+
+    private func paste(_ text: String) {
+        let granted = Permissions.isAccessibilityTrusted
+        model.accessibilityGranted = granted
+
+        let needsRecovery = panel.isKeyWindow
+        let target = NSWorkspace.shared.frontmostApplication
+        if needsRecovery {
+            panel.resignKey()
+        }
+
+        let didAutoPaste = PasteService.perform(text, activateTarget: needsRecovery ? target : nil)
+        if didAutoPaste {
+            model.statusText = "已粘贴"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { [weak self] in
+                guard let self else { return }
+                if !self.model.isCollapsed {
+                    self.toggleForm()
+                }
+            }
+        } else {
+            model.statusText = "已复制 · 授权辅助功能后可直接粘贴"
+        }
+    }
+
+    // MARK: - 调试：用真实鼠标事件验证悬浮球可拖动
+
+    func debugPrepareBallAndDrag(dx: CGFloat) {
+        if model.isCollapsed {
+            debugSimulateDrag(dx: dx)
+        } else {
+            toggleForm()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                self?.debugSimulateDrag(dx: dx)
+            }
+        }
+    }
+
+    private func debugSimulateDrag(dx: CGFloat) {
+        guard model.isCollapsed, let screen = panel.screen ?? NSScreen.main else {
+            NSLog("DEBUG drag: panel is not collapsed")
+            return
+        }
+        // CGEvent 使用左上角原点，AppKit 使用左下角，需要翻转 y。
+        let startAppKit = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
+        let start = CGPoint(x: startAppKit.x, y: screen.frame.height - startAppKit.y)
+        let before = panel.frame.origin
+        let source = CGEventSource(stateID: .combinedSessionState)
+
+        func post(_ type: CGEventType, _ point: CGPoint) {
+            guard let event = CGEvent(mouseEventSource: source, mouseType: type,
+                                      mouseCursorPosition: point, mouseButton: .left)
+            else { return }
+            event.post(tap: .cghidEventTap)
+        }
+
+        post(.leftMouseDown, start)
+        for step in 1...12 {
+            let point = CGPoint(x: start.x + dx * CGFloat(step) / 12, y: start.y)
+            post(.leftMouseDragged, point)
+            usleep(16_000)
+        }
+        post(.leftMouseUp, CGPoint(x: start.x + dx, y: start.y))
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            NSLog("DEBUG drag: before=\(before) after=\(self.panel.frame.origin) targetDX=\(dx)")
+        }
+    }
+
+    func persistPanelPosition() {
+        persistState()
+    }
+
+    private func quitEverything() {
+        NSRunningApplication
+            .runningApplications(withBundleIdentifier: "local.toolbox.main")
+            .forEach { $0.terminate() }
+        NSApp.terminate(nil)
+    }
+
+    // MARK: - 模块开关
+
+    func setModuleEnabled(_ kind: ModuleKind, _ enabled: Bool) {
+        defaults?.set(enabled, forKey: SharedKeys.moduleEnabledKey(kind.moduleID))
+        reloadModules()
+        DistributedNotificationCenter.default().post(
+            name: Notification.Name(SharedKeys.modulesChangedNotification),
+            object: nil
+        )
+    }
+
+    func reloadModules() {
+        var enabled = Set<String>()
+        for kind in ModuleKind.allCases {
+            let key = SharedKeys.moduleEnabledKey(kind.moduleID)
+            let on = defaults?.object(forKey: key) as? Bool ?? true
+            if on { enabled.insert(kind.moduleID) }
+        }
+        model.enabledModuleIDs = enabled
+        if let active = model.activeModule, !enabled.contains(active.moduleID) {
+            model.activeModule = nil
+        }
+    }
+
+    // MARK: - 位置持久化
+
+    private func restorePosition() {
+        guard let defaults, defaults.bool(forKey: SharedKeys.hasOrigin) else {
+            centerOnMainScreen()
+            return
+        }
+        let point = NSPoint(
+            x: defaults.double(forKey: SharedKeys.originX),
+            y: defaults.double(forKey: SharedKeys.originY)
+        )
+        var frame = NSRect(origin: point, size: panel.frame.size)
+        if !model.isCollapsed, defaults.double(forKey: SharedKeys.panelWidth) > 300 {
+            frame.size.width = min(max(CGFloat(defaults.double(forKey: SharedKeys.panelWidth)), 300), 640)
+        }
+        if !model.isCollapsed, defaults.object(forKey: SharedKeys.panelHeight) != nil {
+            frame.size.height = model.theme.panelSize.height
+        }
+        if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) {
+            panel.setFrame(frame, display: false)
+        } else {
+            centerOnMainScreen()
+        }
+    }
+
+    private func centerOnMainScreen() {
+        guard let screen = NSScreen.main else { return }
+        let visible = screen.visibleFrame
+        let size = panel.frame.size
+        panel.setFrameOrigin(
+            NSPoint(
+                x: visible.midX - size.width / 2,
+                y: visible.maxY - size.height - 72
+            )
+        )
+    }
+
+    private func ensureOnScreen() {
+        guard let screen = panel.screen ?? NSScreen.main else { return }
+        let visible = screen.visibleFrame
+        var frame = panel.frame
+        if frame.width > visible.width || frame.height > visible.height { return }
+        frame.origin.x = min(max(frame.minX, visible.minX), visible.maxX - frame.width)
+        frame.origin.y = min(max(frame.minY, visible.minY), visible.maxY - frame.height)
+        if frame.origin != panel.frame.origin {
+            panel.setFrame(frame, display: true)
+        }
+    }
+
+    private func persistState() {
+        model.themeKind.save(to: defaults)
+        defaults?.set(model.isCollapsed, forKey: SharedKeys.isCollapsed)
+        defaults?.set(Double(panel.frame.origin.x), forKey: SharedKeys.originX)
+        defaults?.set(Double(panel.frame.origin.y), forKey: SharedKeys.originY)
+        defaults?.set(Double(panel.frame.width), forKey: SharedKeys.panelWidth)
+        if !model.isCollapsed {
+            defaults?.set(Double(panel.frame.height), forKey: SharedKeys.panelHeight)
+        }
+        defaults?.set(true, forKey: SharedKeys.hasOrigin)
+    }
+
+    // MARK: - 监视器
+
+    private func refreshMonitorsForCurrentForm() {
+        guard panel.isVisible, !model.isCollapsed else {
+            stopPermissionPolling()
+            removeOutsideClickMonitor()
+            return
+        }
+        startPermissionPolling()
+        installOutsideClickMonitor()
+    }
+
+    private func installOutsideClickMonitor() {
+        guard outsideClickMonitor == nil else { return }
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown]
+        ) { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self,
+                      self.panel.isVisible,
+                      !self.model.isCollapsed,
+                      !self.model.isTransitioning
+                else { return }
+                if !self.panel.frame.contains(NSEvent.mouseLocation) {
+                    self.toggleForm()
+                }
+            }
+        }
+    }
+
+    private func removeOutsideClickMonitor() {
+        if let outsideClickMonitor {
+            NSEvent.removeMonitor(outsideClickMonitor)
+        }
+        outsideClickMonitor = nil
+    }
+
+    private func startPermissionPolling() {
+        permissionTimer?.invalidate()
+        permissionTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            let granted = Permissions.isAccessibilityTrusted
+            if granted != self.model.accessibilityGranted {
+                self.model.accessibilityGranted = granted
+            }
+        }
+    }
+
+    private func stopPermissionPolling() {
+        permissionTimer?.invalidate()
+        permissionTimer = nil
+    }
+
+    // MARK: - 动作接线
+
+    private func wireActions() {
+        actions.paste = { [weak self] text in self?.paste(text) }
+        actions.toggleForm = { [weak self] in self?.toggleForm() }
+        actions.cycleTheme = { [weak self] in self?.cycleTheme() }
+        actions.requestPermission = { Permissions.promptForAccessibility() }
+        actions.openMainApp = { [weak self] in self?.openMainApp() }
+        actions.hidePanel = { [weak self] in self?.hide() }
+        actions.showPanel = { [weak self] in self?.show() }
+        actions.quit = { [weak self] in self?.quitEverything() }
+        actions.becomeKey = { [weak self] in
+            guard let self, !self.model.isCollapsed else { return }
+            self.panel.makeKey()
+        }
+        actions.setModuleEnabled = { [weak self] kind, enabled in
+            self?.setModuleEnabled(kind, enabled)
+        }
+    }
+}

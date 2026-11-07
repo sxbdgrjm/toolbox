@@ -1,0 +1,55 @@
+#!/bin/bash
+# 不依赖 Xcode 工程，直接用 swiftc 编出 Agent 的 .app 并 ad-hoc 签名。
+# Xcode license 未接受时自动回退到 Command Line Tools。
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+BUILD="$ROOT/.build"
+APP="$ROOT/build/ToolboxAgent.app"
+ARCH="$(uname -m)"
+
+if xcrun --show-sdk-path >/dev/null 2>&1; then
+  SDK="$(xcrun --show-sdk-path)"
+  SWIFTC="$(xcrun --find swiftc)"
+else
+  echo "!! xcrun 不可用（Xcode license 未接受？），回退到 Command Line Tools"
+  SDK="/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk"
+  SWIFTC="/Library/Developer/CommandLineTools/usr/bin/swiftc"
+fi
+
+mkdir -p "$BUILD/tmp" "$BUILD/modulecache" \
+         "$APP/Contents/MacOS" "$APP/Contents/Resources"
+
+echo "==> 编译 Apps/ToolboxAgent + Apps/Shared (target: ${ARCH}-apple-macos14.0)"
+TMPDIR="$BUILD/tmp" \
+CLANG_MODULE_CACHE_PATH="$BUILD/modulecache" \
+"$SWIFTC" \
+  -sdk "$SDK" \
+  -target "${ARCH}-apple-macos14.0" \
+  -module-cache-path "$BUILD/modulecache" \
+  -swift-version 5 \
+  -O \
+  -framework AppKit \
+  -framework SwiftUI \
+  -framework Carbon \
+  -framework ApplicationServices \
+  -framework Security \
+  -o "$APP/Contents/MacOS/ToolboxAgent" \
+  "$ROOT"/Apps/ToolboxAgent/Sources/*.swift \
+  "$ROOT"/Apps/Shared/*.swift
+
+cp "$ROOT/Apps/ToolboxAgent/Info.plist" "$APP/Contents/Info.plist"
+cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+
+echo "==> 清理 xattr 并做 ad-hoc 签名"
+rm -rf "$APP/Contents/_CodeSignature"
+xattr -cr "$APP"
+codesign --force --sign - --timestamp=none "$APP" 2>/dev/null || {
+  echo "!! codesign 失败"
+  exit 1
+}
+
+echo ""
+echo "构建完成：$APP"
+echo "启动：$ROOT/run-agent.sh"
+echo "自检：$APP/Contents/MacOS/ToolboxAgent --self-test"

@@ -1,0 +1,93 @@
+import Combine
+import Foundation
+
+/// 一条文本模板。
+struct TextTemplate: Identifiable, Codable, Hashable {
+    let id: UUID
+    var title: String
+    var content: String
+    var createdAt: Date
+
+    init(id: UUID = UUID(), title: String, content: String, createdAt: Date = Date()) {
+        self.id = id
+        self.title = title
+        self.content = content
+        self.createdAt = createdAt
+    }
+
+    static let seeds: [TextTemplate] = [
+        TextTemplate(
+            title: "Git 提交模板",
+            content: "feat(scope): 简述改动\n\n- 变更点 1\n- 变更点 2"
+        ),
+        TextTemplate(
+            title: "常用 Shell",
+            content: "git status && git log --oneline -5"
+        ),
+    ]
+}
+
+/// 文本模板的本地持久化（JSON，原子写）。
+final class PasteStore: ObservableObject {
+    @Published var templates: [TextTemplate] = []
+
+    private var fileURL: URL {
+        let dir = FileManager.default
+            .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Toolbox/modules/com.toolbox.paste", isDirectory: true)
+        return dir.appendingPathComponent("data.json")
+    }
+
+    init() {
+        load()
+    }
+
+    func load() {
+        if let data = try? Data(contentsOf: fileURL),
+           let decoded = try? JSONDecoder().decode([TextTemplate].self, from: data) {
+            templates = decoded
+        } else {
+            templates = TextTemplate.seeds
+        }
+    }
+
+    func persist() {
+        do {
+            try FileManager.default.createDirectory(
+                at: fileURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            let data = try JSONEncoder().encode(templates)
+            try data.write(to: fileURL, options: .atomic)
+        } catch {
+            NSLog("PasteStore persist failed: \(error)")
+        }
+    }
+
+    @discardableResult
+    func add(title: String, content: String) -> TextTemplate {
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return TextTemplate(title: title, content: content) }
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let template = TextTemplate(
+            title: name.isEmpty ? String(trimmed.prefix(16)) : name,
+            content: trimmed
+        )
+        templates.insert(template, at: 0)
+        persist()
+        return template
+    }
+
+    func update(id: UUID, title: String, content: String) {
+        guard let index = templates.firstIndex(where: { $0.id == id }) else { return }
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        templates[index].title = name.isEmpty ? String(content.prefix(16)) : name
+        templates[index].content = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        persist()
+    }
+
+    func delete(id: UUID) {
+        templates.removeAll { $0.id == id }
+        persist()
+    }
+}

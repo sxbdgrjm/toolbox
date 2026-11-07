@@ -1,0 +1,170 @@
+# 悬浮工具箱（macOS）· 项目规划与可运行原型
+
+> 一个常驻桌面的模块化悬浮工具箱：按 `⌘⇧Space` 唤出，面板里装常用文本片段，点一下直接粘贴到当前输入框。
+> 支持拖动、收缩成悬浮球、弹簧展开、苹果原生 / 二次元双主题；主 App 负责设置，关掉主 App 悬浮窗照常工作。
+>
+> 技术栈：Swift 6 / SwiftUI / AppKit · 部署目标 macOS 14+ · 双进程（主 App + LSUIElement Agent）
+> 状态：**双 App 可运行（M0 竖切 + M1 形态/主题）；Xcode 工程已生成，待接受 license 后用 `xcodebuild` 验证**
+> 视觉：**2026-11-07 全量视觉重设计** —— 三层 token + 渐变玻璃卡片 + 自适应深色 + 新 App 图标（见 [06-visual-refresh.md](docs/06-visual-refresh.md)）
+> 日期：2026-11-07
+
+---
+
+## 现在就能跑
+
+```bash
+# 1) 悬浮窗 Agent（常驻，菜单栏图标）
+./build-agent.sh && ./run-agent.sh
+
+# 2) 主 App（设置窗口，普通 Dock 应用）
+./build-main.sh && ./run-main.sh
+```
+
+两个脚本都自动做 ad-hoc 签名，**不需要开发者账号**；Xcode license 未接受时会自动回退到 Command Line Tools。
+
+### 悬浮窗（Agent）能做什么
+
+| 操作 | 效果 |
+|---|---|
+| `⌘⇧Space` | 显示 / 隐藏面板 |
+| 拖标题区 / 拖悬浮球 | 移动并记忆位置 |
+| 点头部 ⤡ / 点悬浮球 | 弹簧收缩成 56×56 球 / 展开 |
+| 点面板外 | 收成悬浮球 |
+| 头部 🎨 | 苹果原生 ↔ 二次元，记忆主题 |
+| 右键悬浮球 | 展开 / 切主题 / 退出 |
+| 点条目 | 粘贴到唤起前的输入框，成功后收成球 |
+
+首次自动粘贴需在「系统设置 → 隐私与安全性 → 辅助功能」授权 `ToolboxAgent`。
+
+### 主 App（设置）能做什么
+
+- 主题切换：写入共享配置并**实时通知 Agent** 换肤
+- 模块开关（UI 就位，Agent 读取逻辑下一步接）
+- 「显示悬浮窗」按钮（通过 `DistributedNotificationCenter` 通知 Agent）
+- 辅助功能设置入口
+
+### 预览
+
+| 苹果原生 | 二次元 | 悬浮球 |
+|---|---|---|
+| ![apple](docs/assets/preview-apple.png) | ![anime](docs/assets/preview-anime.png) | ![ball](docs/assets/preview-ball.png) |
+
+| 文本模板 | 快速启动 | 计算器 |
+|---|---|---|
+| ![paste](docs/assets/preview-module-paste.png) | ![launcher](docs/assets/preview-module-launcher.png) | ![calc](docs/assets/preview-module-calculator.png) |
+
+| AI 助手 | 主 App 设置 | 深色模式 |
+|---|---|---|
+| ![ai](docs/assets/preview-module-ai.png) | ![settings](docs/assets/preview-settings.png) | ![dark](docs/assets/preview-dark.png) |
+
+---
+
+## Xcode 工程
+
+已用 `xcodegen` 生成 `Toolbox.xcodeproj`（`project.yml` 是唯一事实来源，改工程配置改它再重新生成）：
+
+```bash
+# 接受 license（只需一次，需要你的密码）
+sudo xcodebuild -license accept
+
+# 打开工程
+open Toolbox.xcodeproj
+# Schemes: ToolboxAgent / ToolboxMain，签名用 "Sign to Run Locally"（当前是 ad-hoc 配置）
+```
+
+生成命令：
+
+```bash
+.tools/xcodegen/xcodegen/bin/xcodegen generate --spec project.yml
+```
+
+结构：
+
+```
+Apps/
+├── ToolboxAgent/     # LSUIElement 常驻，悬浮面板
+│   ├── Sources/      # 面板、悬浮球、动画、粘贴、热键、自检
+│   └── Info.plist    # LSUIElement=YES
+├── ToolboxMain/      # 主 App（设置窗口）
+│   ├── Sources/      # SwiftUI 设置界面
+│   └── Info.plist
+└── Shared/           # 双 target 共享
+    ├── SharedKeys.swift   # UserDefaults suite + 通知名
+    ├── Theme.swift        # ThemeID / ThemeTokens
+    └── Permissions.swift  # 辅助功能检测
+```
+
+双 App 通信（MVP 简化版，后续换 XPC）：
+
+- 共享配置：`UserDefaults(suiteName: "local.toolbox.state")`
+- 事件：`DistributedNotificationCenter`（`local.toolbox.showPanel` / `local.toolbox.themeChanged`）
+
+> 已验证：Agent 自检通过、收缩/展开动画尺寸正确（56×56 ↔ 340×320）、主 App 设置窗口能启动（520×588）。
+> 待验证：`xcodebuild` 构建双 target（被 license 拦住，接受后即可跑）。
+
+---
+
+## 文档索引
+
+| 文档 | 内容 | 什么时候读 |
+|---|---|---|
+| [01-architecture.md](docs/01-architecture.md) | 双进程、窗口/焦点、粘贴链路、存储、安全、工程结构 | **先读** |
+| [02-plugin-protocol.md](docs/02-plugin-protocol.md) | 模块协议、Manifest、能力声明、四模块契约 | 写模块前 |
+| [03-mvp-plan.md](docs/03-mvp-plan.md) | M0~M7 里程碑、验收、测试矩阵、发布清单 | 排期与执行 |
+| [04-theme-and-motion.md](docs/04-theme-and-motion.md) | 三层 token、三套主题、弹簧动画、性能降级 | 调质感时 |
+| [05-ai-module-design.md](docs/05-ai-module-design.md) | AI 接口占位清单 + v1.1 完整设计 | 做 AI 时 |
+| [06-visual-refresh.md](docs/06-visual-refresh.md) | **2026-11-07 视觉重设计**：token 分层、主题差异、各处改动、验证方式 | 调 UI / 改美术时 |
+| [research/01-mac-native-notes.md](docs/research/01-mac-native-notes.md) | 面板焦点、粘贴、热键、常驻、Keychain 调研 | 遇坑时查 |
+| [research/02-llm-providers.md](docs/research/02-llm-providers.md) | DeepSeek / OpenAI / Anthropic / Gemini / Ollama 差异 | 接模型前 |
+| [research/03-theme-motion.md](docs/research/03-theme-motion.md) | 动效深度笔记（SDK 核对、参数、坑） | 调动画时 |
+
+---
+
+## 已拍板的核心决策
+
+1. **双进程**：`ToolboxMain`（设置，可退出）+ `ToolboxAgent`（LSUIElement 常驻，悬浮窗）。
+2. **分发**：非沙盒 + ad-hoc / Developer ID，自用优先；上架 App Store 留作 v2 评估。
+3. **面板**：`NSPanel`（`.nonactivatingPanel`）+ `orderFrontRegardless`，不抢前台焦点；自研 `CADisplayLink` 弹簧动画。
+4. **粘贴**：优先 AX 直写 → 剪贴板 + 合成 ⌘V → 仅复制；剪贴板按 `changeCount` 校验后还原。
+5. **模块协议**：`ToolboxModule` + Manifest 能力声明，未声明能力对应服务为 `nil`；MVP 静态注册。
+6. **存储**：配置/数据用版本化 JSON；缓存文件 + LRU；数据量大再上 SQLite。
+7. **密钥**：Keychain（Data Protection Keychain + access group），密钥不经 IPC。
+8. **AI**：MVP 只留接口（协议 + 设置骨架 + Keychain 通路），**不发起任何请求**；完整能力 v1.1。
+9. **主题**：三层 token + 可覆盖参数（动画速度/圆角/透明度）；当前实现 AppleFlat / AnimeFlat，Libra 待补。
+10. **主 App 不隐藏 Dock 图标**；AI 入口常驻可见、不折叠、不做隐藏开关。
+
+---
+
+## 下一步
+
+1. **接受 Xcode license**，用 `xcodebuild` 验证双 target 构建（我可以立刻跑）。
+2. **粘贴数据落盘**：`modules/com.toolbox.paste/data.json`，分区 + 增删改，替换硬编码示例。
+3. **登录项常驻**：Agent 嵌入主 App `Contents/Library/LoginItems` + `SMAppService.loginItem`。
+4. **个性化补全**：Libra 主题、透明度滑杆、动画参数、窄条形态。
+5. **AI 接口占位**：面板内入口 + 设置页骨架（零请求）。
+
+---
+
+## 待确认
+
+1. 部署目标是否只支持 macOS 26+？（建议 14+）
+2. "Libra 风格"有具体参考吗？当前按"柔和玻璃 + 低饱和 + 大圆角 + 衬线标题"解释。
+3. 悬浮窗是否需要常驻菜单栏图标？（当前有，作为应急入口）
+4. AI 每日预算与确认阈值（v1.1 实现时生效，建议 ¥5/天、¥0.10/次）。
+5. 是否需要"仅本机使用"的明确隐私说明（默认无遥测、无账号、数据本地）。
+
+---
+
+## 目录
+
+```
+old-workspace/
+├── README.md
+├── project.yml                 # xcodegen 工程定义
+├── Toolbox.xcodeproj           # 生成的 Xcode 工程
+├── Apps/                       # 双 App + 共享代码
+├── build/                      # ad-hoc 构建产物（gitignore）
+├── build-agent.sh / run-agent.sh
+├── build-main.sh  / run-main.sh
+└── docs/                       # 规划文档 + research + assets
+```

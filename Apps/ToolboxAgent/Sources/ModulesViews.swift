@@ -1,0 +1,560 @@
+import AppKit
+import SwiftUI
+
+// MARK: - 计算器（含软键盘按钮）
+
+struct CalculatorView: View {
+    let theme: ThemeTokens
+    var onBecomeKey: () -> Void = {}
+
+    @State private var expression = ""
+    @State private var result = ""
+    @FocusState private var focused: Bool
+
+    private let keys: [[String]] = [
+        ["C", "⌫", "(", ")"],
+        ["7", "8", "9", "÷"],
+        ["4", "5", "6", "×"],
+        ["1", "2", "3", "−"],
+        ["0", ".", "%", "+"],
+    ]
+
+    private let operators: Set<String> = ["÷", "×", "−", "+", "%"]
+
+    var body: some View {
+        VStack(spacing: 10) {
+            display
+
+            VStack(spacing: 6) {
+                ForEach(keys, id: \.self) { row in
+                    HStack(spacing: 6) {
+                        ForEach(row, id: \.self) { key in
+                            CalcKey(
+                                label: key,
+                                theme: theme,
+                                kind: operators.contains(key) ? .operator : .digit,
+                                action: { tap(key) }
+                            )
+                        }
+                    }
+                }
+                CalcKey(label: "=", theme: theme, kind: .equals, action: { tap("=") })
+            }
+
+            Text("支持 + − × ÷ % ( ) · 全部本地运算")
+                .font(.system(size: 9.5, design: theme.fontDesign))
+                .foregroundStyle(theme.tertiaryText)
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 10)
+        .padding(.bottom, 10)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .onAppear {
+            onBecomeKey()
+            DispatchQueue.main.async {
+                focused = true
+            }
+        }
+    }
+
+    private var display: some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            TextField("输入算式", text: $expression)
+                .textFieldStyle(.plain)
+                .font(.system(size: 14, weight: .regular, design: .monospaced))
+                .foregroundStyle(theme.primaryText)
+                .multilineTextAlignment(.trailing)
+                .focused($focused)
+                .onSubmit(evaluate)
+
+            Text(result.isEmpty ? "0" : result)
+                .font(.system(size: 24, weight: .semibold, design: .monospaced))
+                .foregroundStyle(result.isEmpty ? theme.tertiaryText.opacity(0.7) : theme.primaryText)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .lineLimit(1)
+                .minimumScaleFactor(0.55)
+                .textSelection(.enabled)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 62, alignment: .trailing)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(theme.fieldFill)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(focused ? theme.accent.opacity(0.45) : theme.cardBorder, lineWidth: focused ? 1 : 0.5)
+        )
+        .animation(.easeOut(duration: 0.15), value: focused)
+    }
+
+    private func tap(_ key: String) {
+        switch key {
+        case "C":
+            expression = ""
+            result = ""
+        case "⌫":
+            if !expression.isEmpty { expression.removeLast() }
+        case "=":
+            evaluate()
+        case "×": expression.append("×")
+        case "÷": expression.append("÷")
+        case "−": expression.append("−")
+        default:
+            expression.append(key)
+        }
+    }
+
+    private func evaluate() {
+        switch Calc.evaluate(expression) {
+        case .value(let value):
+            result = Calc.format(value)
+        case .error(let message):
+            result = message
+        }
+    }
+}
+
+private struct CalcKey: View {
+    enum Kind {
+        case digit
+        case `operator`
+        case equals
+    }
+
+    let label: String
+    let theme: ThemeTokens
+    let kind: Kind
+    let action: () -> Void
+
+    @State private var hovering = false
+
+    private var foreground: Color {
+        switch kind {
+        case .equals: return .white
+        case .operator: return theme.accent
+        case .digit: return theme.primaryText
+        }
+    }
+
+    private var background: AnyShapeStyle {
+        switch kind {
+        case .equals:
+            return theme.accentFill
+        case .operator:
+            return AnyShapeStyle(theme.accent.opacity(hovering ? 0.24 : 0.14))
+        case .digit:
+            if hovering {
+                return AnyShapeStyle(theme.accent.opacity(0.14))
+            }
+            return theme.fieldFill
+        }
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Text(label)
+                .font(.system(size: kind == .equals ? 15 : 13.5, weight: .semibold, design: .monospaced))
+                .foregroundStyle(foreground)
+                .frame(maxWidth: .infinity, minHeight: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(background)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(
+                            kind == .equals ? Color.clear : theme.cardBorder,
+                            lineWidth: 0.5
+                        )
+                )
+                .shadow(
+                    color: kind == .equals ? theme.accentShadow : Color.clear,
+                    radius: kind == .equals ? 5 : 0,
+                    x: 0,
+                    y: kind == .equals ? 2 : 0
+                )
+        }
+        .buttonStyle(.plain)
+        .animation(.easeOut(duration: 0.12), value: hovering)
+        .onHover { inside in
+            hovering = inside
+            if inside {
+                NSCursor.pointingHand.set()
+            } else {
+                NSCursor.arrow.set()
+            }
+        }
+    }
+}
+
+enum Calc {
+    enum Result {
+        case value(Double)
+        case error(String)
+    }
+
+    private enum CalcError: Error {
+        case invalid
+        case divideByZero
+    }
+
+    static func evaluate(_ input: String) -> Result {
+        let source = input
+            .replacingOccurrences(of: "×", with: "*")
+            .replacingOccurrences(of: "÷", with: "/")
+            .replacingOccurrences(of: "−", with: "-")
+
+        var index = source.startIndex
+
+        func skipWhitespace() {
+            while index < source.endIndex, source[index].isWhitespace {
+                index = source.index(after: index)
+            }
+        }
+
+        func peek() -> Character? {
+            skipWhitespace()
+            return index < source.endIndex ? source[index] : nil
+        }
+
+        func advance() {
+            index = source.index(after: index)
+        }
+
+        func number() -> Double? {
+            skipWhitespace()
+            guard index < source.endIndex else { return nil }
+            var hasDigit = false
+            var string = ""
+            while index < source.endIndex, source[index].isNumber || source[index] == "." {
+                string.append(source[index])
+                if source[index].isNumber { hasDigit = true }
+                index = source.index(after: index)
+            }
+            guard hasDigit, let value = Double(string) else { return nil }
+            return value
+        }
+
+        func primary() throws -> Double {
+            skipWhitespace()
+            guard let char = peek() else { throw CalcError.invalid }
+            if char == "(" {
+                advance()
+                let value = try expression()
+                skipWhitespace()
+                guard peek() == ")" else { throw CalcError.invalid }
+                advance()
+                return value
+            }
+            if char == "-" {
+                advance()
+                return -(try primary())
+            }
+            if char == "+" {
+                advance()
+                return try primary()
+            }
+            guard let value = number() else { throw CalcError.invalid }
+            return value
+        }
+
+        func term() throws -> Double {
+            var value = try primary()
+            while true {
+                guard let op = peek() else { break }
+                if op == "*" {
+                    advance()
+                    value *= try primary()
+                } else if op == "/" {
+                    advance()
+                    let divisor = try primary()
+                    guard divisor != 0 else { throw CalcError.divideByZero }
+                    value /= divisor
+                } else if op == "%" {
+                    advance()
+                    value = value.truncatingRemainder(dividingBy: try primary())
+                } else {
+                    break
+                }
+            }
+            return value
+        }
+
+        func expression() throws -> Double {
+            var value = try term()
+            while true {
+                guard let op = peek() else { break }
+                if op == "+" {
+                    advance()
+                    value += try term()
+                } else if op == "-" {
+                    advance()
+                    value -= try term()
+                } else {
+                    break
+                }
+            }
+            return value
+        }
+
+        do {
+            let value = try expression()
+            skipWhitespace()
+            if index != source.endIndex { return .error("无法解析") }
+            if value.isNaN { return .error("错误（如 0÷0）") }
+            if value.isInfinite { return .error("溢出 / 除 0") }
+            return .value(value)
+        } catch CalcError.divideByZero {
+            return .error("除数不能为 0")
+        } catch {
+            return .error("无法解析")
+        }
+    }
+
+    static func format(_ value: Double) -> String {
+        if value == value.rounded(), abs(value) < 1e15 {
+            return String(Int64(value))
+        }
+        return String(format: "%.8g", value)
+    }
+}
+
+// MARK: - 快速启动（可增删 + 文件选择）
+
+struct LauncherView: View {
+    @ObservedObject var store: LauncherStore
+    let theme: ThemeTokens
+    var onCollapse: () -> Void = {}
+    var onHideForPicker: () -> Void = {}
+    var onShow: () -> Void = {}
+
+    @State private var input = ""
+    @State private var message = ""
+    @FocusState private var fieldFocused: Bool
+
+    private let launcherTint = Color(hex: 0x2BB3D6)
+
+    var body: some View {
+        VStack(spacing: 0) {
+            inputRow
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+
+            HStack(spacing: 6) {
+                SectionHeader(title: "快捷方式", theme: theme, systemImage: "square.grid.2x2")
+                Spacer(minLength: 0)
+                Text("\(store.entries.count)")
+                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(theme.tertiaryText)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 11)
+            .padding(.bottom, 6)
+
+            entryList
+
+            if !message.isEmpty {
+                Text(message)
+                    .font(.system(size: 9.5, design: theme.fontDesign))
+                    .foregroundStyle(theme.tertiaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 6)
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    private var inputRow: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(theme.tertiaryText)
+
+                TextField("网址、文件或文件夹", text: $input)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 11.5, design: theme.fontDesign))
+                    .foregroundStyle(theme.primaryText)
+                    .focused($fieldFocused)
+                    .onSubmit { open(input) }
+            }
+            .padding(.horizontal, 9)
+            .frame(height: 32)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(theme.fieldFill)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(fieldFocused ? theme.accent.opacity(0.5) : theme.cardBorder, lineWidth: fieldFocused ? 1 : 0.5)
+            )
+            .animation(.easeOut(duration: 0.15), value: fieldFocused)
+
+            IconActionButton(symbol: "plus", theme: theme, size: 28, help: "添加到快捷方式") { addEntry() }
+            IconActionButton(symbol: "folder", theme: theme, size: 28, help: "选择文件或文件夹") { pickFile() }
+            PillButton(title: "打开", theme: theme, prominent: true, help: "打开输入的内容") { open(input) }
+        }
+    }
+
+    private var entryList: some View {
+        ScrollView {
+            LazyVStack(spacing: 8) {
+                if store.entries.isEmpty {
+                    emptyState
+                } else {
+                    ForEach(store.entries) { entry in
+                        LauncherRowView(
+                            entry: entry,
+                            theme: theme,
+                            tint: launcherTint,
+                            onOpen: { open(entry.target) },
+                            onDelete: {
+                                store.delete(id: entry.id)
+                                message = "已删除"
+                            }
+                        )
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 10)
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 7) {
+            IconTile(symbol: "square.grid.2x2", tint: launcherTint, theme: theme, size: 40)
+                .padding(.bottom, 2)
+            Text("还没有快捷方式")
+                .font(.system(size: 12, weight: .semibold, design: theme.fontDesign))
+                .foregroundStyle(theme.secondaryText)
+            Text("粘一个网址，或点文件夹按钮挑一个 App / 目录。")
+                .font(.system(size: 10, design: theme.fontDesign))
+                .foregroundStyle(theme.tertiaryText)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 230)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 30)
+    }
+
+    private func addEntry() {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            message = "请输入地址或路径"
+            return
+        }
+        store.add(name: derivedName(for: trimmed), target: trimmed)
+        input = ""
+        message = "已添加"
+    }
+
+    private func derivedName(for target: String) -> String {
+        if FileManager.default.fileExists(atPath: target) {
+            return URL(fileURLWithPath: target).lastPathComponent
+        }
+        if let url = URL(string: target), let host = url.host {
+            return host
+        }
+        if let url = URL(string: "https://" + target), let host = url.host {
+            return host
+        }
+        return target
+    }
+
+    private func pickFile() {
+        onHideForPicker()
+        DispatchQueue.main.async {
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = true
+            panel.canChooseDirectories = true
+            panel.allowsMultipleSelection = false
+            panel.prompt = "添加"
+            if panel.runModal() == .OK, let url = panel.url {
+                store.add(name: url.lastPathComponent, target: url.path)
+                message = "已添加"
+            }
+            onShow()
+        }
+    }
+
+    private func open(_ raw: String) {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            message = "请输入地址或路径"
+            return
+        }
+
+        var opened = false
+        if FileManager.default.fileExists(atPath: trimmed) {
+            NSWorkspace.shared.open(URL(fileURLWithPath: trimmed))
+            opened = true
+        } else if let url = URL(string: trimmed), url.scheme != nil {
+            NSWorkspace.shared.open(url)
+            opened = true
+        } else if let url = URL(string: "https://" + trimmed) {
+            NSWorkspace.shared.open(url)
+            opened = true
+        }
+
+        if opened {
+            message = "已打开"
+            onCollapse()
+        } else {
+            message = "无法识别该地址"
+        }
+    }
+}
+
+// MARK: - 快捷方式行
+
+private struct LauncherRowView: View {
+    let entry: LauncherEntry
+    let theme: ThemeTokens
+    let tint: Color
+    let onOpen: () -> Void
+    let onDelete: () -> Void
+
+    @State private var hovering = false
+
+    private var isFile: Bool { entry.target.hasPrefix("/") }
+
+    var body: some View {
+        HStack(spacing: 9) {
+            IconTile(symbol: isFile ? "folder.fill" : "globe", tint: tint, theme: theme, size: 28)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(entry.name)
+                    .font(.system(size: 12, weight: .medium, design: theme.fontDesign))
+                    .foregroundStyle(theme.primaryText)
+                    .lineLimit(1)
+                Text(entry.target)
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundStyle(theme.tertiaryText)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 4)
+
+            IconActionButton(symbol: "trash", theme: theme, size: 22, help: "删除", action: onDelete)
+                .opacity(hovering ? 1 : 0)
+                .allowsHitTesting(hovering)
+                .animation(.easeOut(duration: 0.14), value: hovering)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .cardSurface(theme, radius: 12)
+        .onHover { inside in
+            hovering = inside
+            if inside {
+                NSCursor.pointingHand.set()
+            }
+        }
+        .onTapGesture { onOpen() }
+        .help(entry.target)
+    }
+}
