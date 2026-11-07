@@ -515,43 +515,45 @@ struct ExpandedView: View {
         if visibleModules.isEmpty {
             emptyState
         } else {
-            GeometryReader { proxy in
-                let rows = rowChunks(visibleModules)
-                let spacing: CGFloat = 10
-                let available = proxy.size.height - 24
-                let rowCount = CGFloat(max(rows.count, 1))
-                let cardHeight = min(168, max(96, (available - spacing * (rowCount - 1)) / rowCount))
-
-                VStack(spacing: spacing) {
-                    ForEach(rows, id: \.first?.id) { row in
-                        HStack(spacing: spacing) {
-                            ForEach(row) { module in
-                                ModuleCardView(
-                                    module: module,
-                                    theme: theme,
-                                    isManaging: model.isManagingModules,
-                                    isEnabled: model.isModuleEnabled(module),
-                                    badge: badge(for: module),
-                                    isWide: row.count == 1
-                                ) {
-                                    if model.isManagingModules {
-                                        actions.setModuleEnabled(module, !model.isModuleEnabled(module))
-                                    } else {
-                                        withAnimation(.easeOut(duration: 0.16)) {
-                                            model.activeModule = module
-                                        }
-                                    }
+            // 卡片保持固定高度（不再压缩），模块多时内容区滚动查看
+            ScrollView {
+                LazyVGrid(
+                    columns: [
+                        GridItem(.flexible(), spacing: 10),
+                        GridItem(.flexible(), spacing: 10),
+                    ],
+                    spacing: 10
+                ) {
+                    ForEach(visibleModules) { module in
+                        ModuleCardView(
+                            module: module,
+                            theme: theme,
+                            isManaging: model.isManagingModules,
+                            isEnabled: model.isModuleEnabled(module),
+                            badge: badge(for: module)
+                        ) {
+                            if model.isManagingModules {
+                                actions.setModuleEnabled(module, !model.isModuleEnabled(module))
+                            } else {
+                                withAnimation(.easeOut(duration: 0.16)) {
+                                    model.activeModule = module
                                 }
                             }
                         }
-                        .frame(height: cardHeight)
+                        .frame(height: 138)
+                    }
+
+                    if visibleModules.count % 2 == 1 {
+                        Color.clear
+                            .frame(height: 138)
+                            .allowsHitTesting(false)
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                .padding(.horizontal, 14)
+                .padding(.top, 12)
+                .padding(.bottom, 12)
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 12)
-            .padding(.bottom, 12)
+            .scrollIndicators(.visible)
         }
     }
 
