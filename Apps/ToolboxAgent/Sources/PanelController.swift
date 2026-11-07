@@ -691,6 +691,9 @@ final class PanelController {
             guard let self, !self.model.isCollapsed else { return }
             self.panel.makeKey()
         }
+        actions.resignKey = { [weak self] in
+            self?.panel.resignKey()
+        }
         actions.setModuleEnabled = { [weak self] kind, enabled in
             self?.setModuleEnabled(kind, enabled)
         }

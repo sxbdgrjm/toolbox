@@ -383,13 +383,13 @@ struct ThemeTokens {
             ballSize: 56,
             cornerRadius: cornerRadius,
             opacity: opacity,
-            backdrop: .glass(tint: accentColor.opacity(0.12)),
+            backdrop: .glass(tint: Color.white.opacity(0.10)),
             panelTint: AnyShapeStyle(
                 LinearGradient(
                     colors: [
                         Color.adaptive(light: Color.white.opacity(0.34), dark: Color.white.opacity(0.10)),
                         Color.adaptive(light: Color.white.opacity(0.04), dark: Color.white.opacity(0.02)),
-                        accentColor.opacity(0.07),
+                        Color.adaptive(light: Color.white.opacity(0.12), dark: Color.white.opacity(0.04)),
                     ],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
@@ -532,7 +532,7 @@ struct ThemeTokens {
             hoverScale: 1.02,
             hoverBorderOpacity: 0.40,
             cardGlow: true,
-            ballSymbol: "sparkles",
+            ballSymbol: "square.grid.2x2.fill",
             fontDesign: config.font.design,
             expandSpring: Spring(duration: 0.40, bounce: 0.22),
             collapseSpring: Spring(duration: 0.32, bounce: 0.14)

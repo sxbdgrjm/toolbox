@@ -66,7 +66,8 @@ enum SelfTest {
             }
         }
 
-        // 悬浮球
+        // 收起态窗口徽标
+        renderBallPreview(theme: .flat, name: "preview-ball-flat.png", shadow: true)
         renderBallPreview(theme: .liquid, name: "preview-ball.png", shadow: true)
         renderBallPreview(theme: .custom, name: "preview-ball-custom.png", shadow: true)
 
@@ -206,7 +207,7 @@ enum SelfTest {
         let ball = ZStack {
             PreviewWallpaper(dark: false)
                 .frame(width: 140, height: 140)
-            BallView(theme: theme, actions: PanelActions())
+            BallView(theme: theme, actions: PanelActions(), isPreview: true)
                 .shadow(
                     color: shadow ? theme.accentShadow.opacity(0.8) : .clear,
                     radius: shadow ? 12 : 0,

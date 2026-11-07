@@ -113,6 +113,7 @@ final class PanelActions {
     var hidePanel: () -> Void = {}
     var showPanel: () -> Void = {}
     var becomeKey: () -> Void = {}
+    var resignKey: () -> Void = {}
     var setModuleEnabled: (ModuleKind, Bool) -> Void = { _, _ in }
     var quit: () -> Void = {}
 }

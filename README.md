@@ -1,7 +1,7 @@
 # 悬浮工具箱（macOS）· 项目规划与可运行原型
 
 > 一个常驻桌面的模块化悬浮工具箱：按 `⌘⇧Space` 唤出，面板里装常用文本片段，点一下直接粘贴到当前输入框。
-> 支持拖动、收缩成悬浮球、弹簧展开、**扁平化 / 液态玻璃 / 自定义三主题**；面板高度可自定义（拖下边缘或设置滑杆），主 App 负责设置，关掉主 App 悬浮窗照常工作。
+> 支持拖动、收缩成窗口徽标、弹簧展开、**扁平化 / 液态玻璃 / 自定义三主题**；面板高度可自定义（拖下边缘或设置滑杆），主 App 负责设置，关掉主 App 悬浮窗照常工作。
 >
 > 技术栈：Swift 6 / SwiftUI / AppKit · 部署目标 macOS 14+ · 双进程（主 App + LSUIElement Agent）
 > 状态：**双 App 可运行（M0 竖切 + M1 形态/主题）；Xcode 工程已生成，待接受 license 后用 `xcodebuild` 验证**
@@ -29,11 +29,11 @@
 | `⌘⇧Space` | 显示 / 隐藏面板 |
 | 拖标题区 / 拖悬浮球 | 移动并记忆位置 |
 | 拖右边缘 / 下边缘 | 调整面板宽度 / 高度，记住尺寸 |
-| 点头部 ⤡ / 点悬浮球 | 弹簧收缩成 56×56 球 / 展开 |
-| 点面板外 | 收成悬浮球 |
+| 点头部 ⌃ / 点窗口徽标 | 弹簧收缩成 56×56 窗口徽标 / 展开 |
+| 点面板外 | 收成窗口徽标 |
 | 头部 🎨 | 扁平化 → 液态玻璃 → 自定义 循环切换，记忆主题 |
 | 头部 🔍 / `⌘F` | 全局搜索：模块、模板、启动项、常用操作；↑↓ 选择、Enter 打开、esc 返回 |
-| 右键悬浮球 | 展开 / 切主题 / 退出 |
+| 右键窗口徽标 | 展开 / 切主题 / 退出 |
 | 点条目 | 粘贴到唤起前的输入框，成功后收成球 |
 
 首次自动粘贴需在「系统设置 → 隐私与安全性 → 辅助功能」授权 `ToolboxAgent`。
@@ -46,6 +46,7 @@
 - 强调色、模块开关、悬浮窗显隐、辅助功能入口
 - 模板 / 启动项按最近使用排序（点过就前移）
 - AI 设置：服务商预设（DeepSeek / OpenAI / Ollama / 自定义）、API 地址、模型、推理等级、联网搜索、Keychain Key、**连接测试**
+- AI 对话内可直接切换「推理等级」（胶囊菜单，立即生效）
 
 ### 预览
 
@@ -61,9 +62,9 @@
 |---|---|---|
 | ![calc](docs/assets/preview-module-calculator.png) | ![ai](docs/assets/preview-module-ai.png) | ![settings](docs/assets/preview-settings.png) |
 
-| 深色 / 加高 | Markdown 渲染细节 | 悬浮球（液态玻璃 / 自定义） |
+| 深色 / 加高 | Markdown 渲染细节 | 窗口徽标（扁平化 / 液态玻璃 / 自定义） |
 |---|---|---|
-| ![dark](docs/assets/preview-liquid-dark.png) ![tall](docs/assets/preview-liquid-tall.png) | ![markdown](docs/assets/preview-markdown.png) | ![ball](docs/assets/preview-ball.png) ![ball-custom](docs/assets/preview-ball-custom.png) |
+| ![dark](docs/assets/preview-liquid-dark.png) ![tall](docs/assets/preview-liquid-tall.png) | ![markdown](docs/assets/preview-markdown.png) | ![ball-flat](docs/assets/preview-ball-flat.png) ![ball](docs/assets/preview-ball.png) ![ball-custom](docs/assets/preview-ball-custom.png) |
 
 
 ## Xcode 工程

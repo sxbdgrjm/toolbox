@@ -232,12 +232,15 @@ struct SettingsThemePreviewCard: View {
     private var isDark: Bool { scheme == .dark }
     private var accent: Color { Color(hexString: accentHex) }
 
-    private var identity: Color {
-        switch kind {
-        case .flat: return accent
-        case .liquid: return Color(hex: 0x4FC3F7)
-        case .custom: return Color(hexString: custom.topHex)
+    /// 统一的选中色：始终用应用强调色，避免切主题时「高亮变来变去」。
+    private var identity: Color { accent }
+
+    /// 迷你窗格图标颜色：自定义主题浅底时用强调色，深底时用白色。
+    private var glyphColor: Color {
+        if kind == .custom, !ThemeTokens.isLightHex(custom.topHex) {
+            return .white
         }
+        return accent
     }
 
     private var panelRadius: CGFloat {
@@ -289,12 +292,12 @@ struct SettingsThemePreviewCard: View {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(
                         selected
-                            ? identity.opacity(0.95)
-                            : (hover ? identity.opacity(0.40) : Color.primary.opacity(isDark ? 0.12 : 0.08)),
-                        lineWidth: selected ? 1.5 : 1
+                            ? accent
+                            : (hover ? accent.opacity(0.38) : Color.primary.opacity(isDark ? 0.12 : 0.08)),
+                        lineWidth: selected ? 2 : 1
                     )
             )
-            .shadow(color: selected ? identity.opacity(0.20) : Color.clear, radius: 14, x: 0, y: 5)
+            .shadow(color: selected ? accent.opacity(0.12) : Color.clear, radius: 8, x: 0, y: 3)
             .scaleEffect(hover && !selected ? 1.012 : 1)
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
@@ -312,9 +315,8 @@ struct SettingsThemePreviewCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 5) {
                 Circle()
-                    .fill(identity)
+                    .fill(glyphColor)
                     .frame(width: 6, height: 6)
-                    .shadow(color: identity.opacity(0.60), radius: 2)
                 RoundedRectangle(cornerRadius: 1.5, style: .continuous)
                     .fill(Color.primary.opacity(0.28))
                     .frame(width: 32, height: 3)
@@ -362,7 +364,7 @@ struct SettingsThemePreviewCard: View {
             .overlay(
                 Image(systemName: symbol)
                     .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(identity)
+                    .foregroundStyle(glyphColor)
             )
     }
 
@@ -459,7 +461,7 @@ struct SettingsThemePreviewCard: View {
                 Circle()
                     .fill(
                         LinearGradient(
-                            colors: [identity, identity.opacity(0.78)],
+                            colors: [accent, accent.opacity(0.78)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
@@ -469,7 +471,7 @@ struct SettingsThemePreviewCard: View {
                     .font(.system(size: 9.5, weight: .heavy))
                     .foregroundStyle(.white)
             }
-            .shadow(color: identity.opacity(0.35), radius: 4, x: 0, y: 1)
+            .shadow(color: accent.opacity(0.35), radius: 4, x: 0, y: 1)
         } else {
             Circle()
                 .strokeBorder(Color.primary.opacity(0.16), lineWidth: 1.2)

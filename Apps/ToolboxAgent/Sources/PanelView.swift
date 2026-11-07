@@ -80,15 +80,14 @@ struct PanelView: View {
         let theme = model.theme
         GeometryReader { proxy in
             let isRound = proxy.size.width <= 80
-            let shape: AnyShape = isRound
-                ? AnyShape(Circle())
-                : AnyShape(RoundedRectangle(cornerRadius: theme.cornerRadius, style: .continuous))
+            let cornerRadius = isRound ? theme.ballSize * 0.285 : theme.cornerRadius
+            let shape: AnyShape = AnyShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
 
             ZStack {
                 backdrop(theme)
                 if !model.isTransitioning {
                     if model.isCollapsed {
-                        BallView(theme: theme, actions: actions)
+                        BallView(theme: theme, actions: actions, isPreview: isPreview)
                     } else {
                         ExpandedView(
                             model: model,
@@ -104,37 +103,20 @@ struct PanelView: View {
             .frame(width: proxy.size.width, height: proxy.size.height)
             .clipShape(shape)
             .overlay {
-                if isRound {
-                    Circle().strokeBorder(theme.borderColor, lineWidth: theme.borderWidth)
-                } else {
-                    RoundedRectangle(cornerRadius: theme.cornerRadius, style: .continuous)
-                        .strokeBorder(theme.borderColor, lineWidth: theme.borderWidth)
-                }
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(theme.borderColor, lineWidth: theme.borderWidth)
             }
             .overlay {
                 // 顶部一道玻璃高光，让面板看起来像一块有厚度的玻璃
-                if isRound {
-                    Circle()
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [theme.panelHighlight, Color.white.opacity(0)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            ),
-                            lineWidth: 1
-                        )
-                        .padding(0.5)
-                } else {
-                    RoundedRectangle(cornerRadius: theme.cornerRadius, style: .continuous)
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [theme.panelHighlight, Color.white.opacity(0)],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            ),
-                            lineWidth: 1
-                        )
-                }
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [theme.panelHighlight, Color.white.opacity(0)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 1
+                    )
             }
         }
         .animation(.easeOut(duration: 0.10), value: model.isTransitioning)
@@ -187,7 +169,7 @@ struct PanelView: View {
                 .allowsHitTesting(false)
 
                 RadialGradient(
-                    colors: [theme.accent.opacity(0.12), Color.clear],
+                    colors: [Color.adaptive(light: Color.white.opacity(0.22), dark: Color.white.opacity(0.06)), Color.clear],
                     center: .bottomTrailing,
                     startRadius: 2,
                     endRadius: 320
@@ -206,46 +188,33 @@ struct PanelView: View {
     }
 }
 
-// MARK: - 悬浮球
+// MARK: - 悬浮球（收起态：窗口徽标）
 
+/// 收起后不再是圆形球，而是一枚「小窗口徽标」：统一 2×2 窗格图标，
+/// 按主题呈现不同材质——扁平化纯色、液态玻璃玻璃质感、自定义渐变高光。
 struct BallView: View {
     let theme: ThemeTokens
     let actions: PanelActions
+    var isPreview: Bool = false
 
     @State private var hovering = false
 
+    private var size: CGFloat { theme.ballSize }
+    private var corner: CGFloat { size * 0.285 }
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: corner, style: .continuous)
+    }
+
     var body: some View {
         ZStack {
-            Circle().fill(theme.accentFill)
-            // 玻璃高光：左上一点白，右下一点暗，做出球体感
-            Circle().fill(
-                RadialGradient(
-                    colors: [Color.white.opacity(0.34), Color.white.opacity(0.02), Color.clear],
-                    center: .topLeading,
-                    startRadius: 1,
-                    endRadius: theme.ballSize * 0.85
-                )
-            )
-            Circle().fill(
-                LinearGradient(
-                    colors: [Color.clear, Color.black.opacity(0.12)],
-                    startPoint: .center,
-                    endPoint: .bottom
-                )
-            )
-            Circle()
-                .strokeBorder(Color.white.opacity(0.30), lineWidth: 0.8)
-                .padding(1)
-
-            Image(systemName: theme.ballSymbol)
-                .font(.system(size: theme.ballSize * 0.36, weight: .bold))
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.20), radius: 1, x: 0, y: 1)
-                .scaleEffect(hovering ? 1.14 : 1)
+            background
+            highlights
+            glyph
         }
-        .frame(width: theme.ballSize, height: theme.ballSize)
-        .overlay(Circle().strokeBorder(theme.borderColor, lineWidth: theme.borderWidth))
-        .contentShape(Circle())
+        .frame(width: size, height: size)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(borderColor, lineWidth: borderWidth))
+        .contentShape(shape)
         .animation(.spring(response: 0.24, dampingFraction: 0.72), value: hovering)
         .onHover { hovering = $0 }
         .contextMenu {
@@ -256,6 +225,101 @@ struct BallView: View {
             Button("退出工具箱") { actions.quit() }
         }
         .help("点击展开 · 拖动移动 · 右键更多")
+    }
+
+    // MARK: 材质
+
+    @ViewBuilder
+    private var background: some View {
+        switch theme.kind {
+        case .flat:
+            theme.accent
+        case .custom:
+            Rectangle().fill(theme.accentFill)
+        case .liquid:
+            if isPreview {
+                SimulatedGlassBackground(theme: theme, tint: Color.white.opacity(0.20))
+            } else if #available(macOS 26.0, *) {
+                LiquidGlassBackground(cornerRadius: corner, tint: Color.white.opacity(0.12))
+            } else {
+                VisualEffectBackground(material: .hudWindow)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var highlights: some View {
+        switch theme.kind {
+        case .flat:
+            // 扁平：只留一点点顶部线性高光
+            shape.fill(
+                LinearGradient(
+                    colors: [Color.white.opacity(0.16), Color.clear],
+                    startPoint: .top,
+                    endPoint: .center
+                )
+            )
+        case .liquid:
+            shape.fill(
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(0.34),
+                        Color.white.opacity(0.04),
+                        Color.black.opacity(0.06),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+            shape.fill(
+                RadialGradient(
+                    colors: [Color.white.opacity(0.30), Color.clear],
+                    center: .init(x: 0.22, y: 0.06),
+                    startRadius: 1,
+                    endRadius: size * 0.9
+                )
+            )
+        case .custom:
+            shape.fill(
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(0.34),
+                        Color.white.opacity(0.02),
+                        Color.black.opacity(0.10),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+        }
+    }
+
+    private var glyph: some View {
+        Image(systemName: theme.ballSymbol)
+            .font(.system(size: size * 0.38, weight: .bold))
+            .foregroundStyle(theme.kind == .liquid ? theme.accent : Color.white)
+            .shadow(
+                color: theme.kind == .liquid ? Color.white.opacity(0.45) : Color.black.opacity(0.28),
+                radius: 1.2,
+                x: 0,
+                y: 1
+            )
+            .scaleEffect(hovering ? 1.12 : 1)
+    }
+
+    private var borderColor: Color {
+        switch theme.kind {
+        case .flat:
+            return Color.primary.opacity(0.10)
+        case .liquid:
+            return Color.white.opacity(0.55)
+        case .custom:
+            return Color.white.opacity(0.35)
+        }
+    }
+
+    private var borderWidth: CGFloat {
+        theme.kind == .liquid ? 0.8 : 0.6
     }
 }
 
@@ -406,6 +470,7 @@ struct ExpandedView: View {
                 .transition(.opacity)
             } else if let module = model.activeModule {
                 detail(module)
+                    .onDisappear { actions.resignKey() }
                     .transition(
                         .asymmetric(
                             insertion: .opacity.combined(with: .offset(y: 8)),
@@ -435,6 +500,7 @@ struct ExpandedView: View {
             model.isSearching = false
             model.searchQuery = ""
         }
+        actions.resignKey()
     }
 
     @ViewBuilder
@@ -557,18 +623,7 @@ struct ExpandedView: View {
                 .foregroundStyle(theme.secondaryText)
                 .lineLimit(1)
             Spacer(minLength: 6)
-            if model.accessibilityGranted {
-                KeyCap(text: "⌘⇧Space", theme: theme)
-            } else {
-                PillButton(
-                    title: "去授权",
-                    theme: theme,
-                    systemImage: "hand.raised.fill",
-                    help: "打开辅助功能授权，授权后可直接粘贴"
-                ) {
-                    actions.requestPermission()
-                }
-            }
+            KeyCap(text: "⌘⇧Space", theme: theme)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)

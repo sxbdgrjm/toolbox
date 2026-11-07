@@ -277,22 +277,68 @@ struct AIChatView: View {
     // MARK: 状态
 
     private var statusLine: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 6) {
             if AIConfig.hasAPIKey || AIConfig.isLocalEndpoint {
                 StatusDot(color: theme.accent)
-                Text("\(AIConfig.currentProvider.name) · \(AIConfig.model) · 推理 \(AIConfig.reasoningLabel(AIConfig.reasoning)) · \(AIConfig.webSearch ? "联网开" : "未联网")")
+                Text(AIConfig.model)
                     .foregroundStyle(theme.tertiaryText)
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                reasoningMenu
+
+                Image(systemName: "globe")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(AIConfig.webSearch ? theme.accent : theme.tertiaryText)
+                    .help(AIConfig.webSearch ? "联网搜索已开启" : "未联网")
             } else {
                 StatusDot(color: Color(hex: 0xF59E0B))
                 Text("未配置 API Key · 点右上角齿轮填写")
                     .foregroundStyle(Color(hex: 0xE08A00))
+                Spacer(minLength: 0)
             }
         }
         .font(.system(size: 9.5, design: theme.fontDesign))
         .lineLimit(1)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)
         .padding(.bottom, 5)
+    }
+
+    /// 对话内快速切换推理等级，立即写入配置。
+    private var reasoningMenu: some View {
+        Menu {
+            ForEach(AIConfig.reasoningOptions, id: \.value) { option in
+                Button {
+                    reasoningLevel = option.value
+                    AIConfig.reasoning = option.value
+                } label: {
+                    if reasoningLevel == option.value {
+                        Label("推理 \(option.label)（当前）", systemImage: "checkmark")
+                    } else {
+                        Text("推理 \(option.label)")
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "brain.head.profile")
+                    .font(.system(size: 8.5, weight: .semibold))
+                Text("推理 \(AIConfig.reasoningLabel(reasoningLevel))")
+                    .font(.system(size: 9.5, weight: .medium, design: theme.fontDesign))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 6.5, weight: .semibold))
+            }
+            .foregroundStyle(theme.secondaryText)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2.5)
+            .background(Capsule().fill(theme.chipBackground))
+            .overlay(Capsule().strokeBorder(theme.cardBorder, lineWidth: 0.5))
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("切换推理等级")
     }
 
     // MARK: 设置
