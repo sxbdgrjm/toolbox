@@ -306,21 +306,9 @@ struct AlarmEditorView: View {
                     .font(.system(size: 9, design: theme.fontDesign))
                     .foregroundStyle(theme.tertiaryText)
             } else {
-                DatePicker(
-                    "",
-                    selection: $alarm.scheduledDate,
-                    displayedComponents: [.date]
-                )
-                .labelsHidden()
-                .datePickerStyle(.compact)
-
-                stepperInputRow("时", value: scheduledHour, range: 0...23, unit: "点")
-                stepperInputRow("分", value: scheduledMinute, range: 0...59, unit: "分")
-
                 Text("重复")
                     .font(.system(size: 10, weight: .medium, design: theme.fontDesign))
                     .foregroundStyle(theme.secondaryText)
-                    .padding(.top, 2)
 
                 HStack(spacing: 5) {
                     ForEach(AlarmWeekday.displayOrder, id: \.self) { weekday in
@@ -331,6 +319,23 @@ struct AlarmEditorView: View {
                         .font(.system(size: 9, design: theme.fontDesign))
                         .foregroundStyle(theme.tertiaryText)
                 }
+
+                if alarm.repeatWeekdays.isEmpty {
+                    DatePicker(
+                        "",
+                        selection: $alarm.scheduledDate,
+                        displayedComponents: [.date]
+                    )
+                    .labelsHidden()
+                    .datePickerStyle(.compact)
+                } else {
+                    Text("按星期循环，日期自动计算，不需要选择日期")
+                        .font(.system(size: 9, design: theme.fontDesign))
+                        .foregroundStyle(theme.tertiaryText)
+                }
+
+                stepperInputRow("时", value: scheduledHour, range: 0...23, unit: "点")
+                stepperInputRow("分", value: scheduledMinute, range: 0...59, unit: "分")
             }
         }
     }

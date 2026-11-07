@@ -257,6 +257,7 @@ enum SelfTest {
         scheduled.soundMode = .periodic
         scheduled.soundPreset = "Glass"
         renderAlarmEditor(sample: scheduled, height: 516, expandPresets: false, name: "preview-alarm-editor.png")
+        renderAlarmEditor(sample: scheduled, height: 900, expandPresets: false, name: "preview-alarm-editor-scheduled.png")
 
         var countdown = store.sortedAlarms.last ?? Alarm()
         countdown.mode = .countdown

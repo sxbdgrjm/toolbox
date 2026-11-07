@@ -263,11 +263,19 @@ final class AlarmPopupController {
     private var closing = false
     private let soundPlayer = AlarmSoundPlayer()
 
+    private var slideTimer: Timer?
+    private var slideFrom: NSPoint = .zero
+    private var slideTo: NSPoint = .zero
+    private var slideStartedAt: Date?
+    private var slideDuration: TimeInterval = 0.3
+    private var slideCompletion: (() -> Void)?
+
     var isShowing: Bool { window != nil }
     var onDismissed: (() -> Void)?
 
     func show(_ alarm: Alarm) {
         close(animated: false, notify: false)
+        stopSlide()
         closing = false
 
         // 先出声再建窗口：避免 SwiftUI 首次渲染拖慢「试响」
@@ -320,10 +328,22 @@ final class AlarmPopupController {
         window = panel
         AlarmDebug.log("show title=\(alarm.title) screen=\(screenFrame) target=\(target) level=\(panel.level.rawValue)")
 
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.30
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            panel.animator().setFrameOrigin(target)
+        // NSWindow.animationBehavior == .none 会让 animator() 动画失效，这里改用手动逐帧滑动
+        animateWindow(panel, to: target, duration: 0.30) {
+            AlarmDebug.log("frame=\(panel.frame) visible=\(panel.isVisible) alpha=\(panel.alphaValue) occlusion=\(panel.occlusionState.rawValue) level=\(panel.level.rawValue)")
+        }
+
+        // 调试：把真实弹窗窗口内容截一张图（仅 --alarm-debug 时）
+        if CommandLine.arguments.contains("--alarm-debug") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak panel] in
+                guard let panel, let view = panel.contentView,
+                      let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            if let png = rep.representation(using: .png, properties: [:]) {
+                try? png.write(to: URL(fileURLWithPath: "/tmp/toolbox-alarm-popup.png"))
+                AlarmDebug.log("snapshot written \(rep.pixelsWide)x\(rep.pixelsHigh)")
+                }
+            }
         }
 
         // 弹窗自动收起的计时与提示音完全独立：
@@ -340,6 +360,7 @@ final class AlarmPopupController {
 
         let finish: () -> Void = { [weak self] in
             guard let self else { return }
+            self.stopSlide()
             self.window?.orderOut(nil)
             self.window = nil
             self.closing = false
@@ -353,16 +374,54 @@ final class AlarmPopupController {
             let screen = panel.screen ?? NSScreen.main
             let screenFrame = screen?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
             let out = NSPoint(x: screenFrame.maxX + 24, y: panel.frame.origin.y)
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.22
-                context.timingFunction = CAMediaTimingFunction(name: .easeIn)
-                panel.animator().setFrameOrigin(out)
-            } completionHandler: {
+            animateWindow(panel, to: out, duration: 0.22) {
                 finish()
             }
         } else {
             finish()
         }
+    }
+
+    private func animateWindow(_ panel: NSPanel, to target: NSPoint, duration: TimeInterval, completion: (() -> Void)? = nil) {
+        slideTimer?.invalidate()
+        slideFrom = panel.frame.origin
+        slideTo = target
+        slideStartedAt = Date()
+        slideDuration = max(duration, 0.01)
+        slideCompletion = completion
+
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self, weak panel] _ in
+            guard let self, let panel else { return }
+            self.tickSlide(panel)
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        slideTimer = timer
+        tickSlide(panel)
+    }
+
+    private func tickSlide(_ panel: NSPanel) {
+        guard let startedAt = slideStartedAt else { return }
+        let raw = min(max(Date().timeIntervalSince(startedAt) / slideDuration, 0), 1)
+        let eased = 1 - pow(1 - raw, 3)
+        let x = slideFrom.x + (slideTo.x - slideFrom.x) * eased
+        let y = slideFrom.y + (slideTo.y - slideFrom.y) * eased
+        panel.setFrameOrigin(NSPoint(x: x, y: y))
+
+        if raw >= 1 {
+            slideTimer?.invalidate()
+            slideTimer = nil
+            slideStartedAt = nil
+            let completion = slideCompletion
+            slideCompletion = nil
+            completion?()
+        }
+    }
+
+    private func stopSlide() {
+        slideTimer?.invalidate()
+        slideTimer = nil
+        slideStartedAt = nil
+        slideCompletion = nil
     }
 
     private func scheduleAutoDismiss(seconds: Int) {
