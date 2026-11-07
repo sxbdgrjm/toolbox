@@ -487,7 +487,7 @@ struct AlarmEditorView: View {
             .labelsHidden()
 
             if alarm.soundMode == .periodic {
-                stepperRow("间隔", value: Binding(
+                stepperInputRow("间隔", value: Binding(
                     get: { max(alarm.periodicInterval, 1) },
                     set: { alarm.periodicInterval = $0 }
                 ), range: 1...120, unit: "秒响一次")
@@ -521,7 +521,7 @@ struct AlarmEditorView: View {
                 }
             }
 
-            stepperRow("停留", value: Binding(
+            stepperInputRow("停留", value: Binding(
                 get: { max(alarm.popupDuration, 3) },
                 set: { alarm.popupDuration = $0 }
             ), range: 3...600, unit: "秒后自动收起")
