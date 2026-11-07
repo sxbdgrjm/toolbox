@@ -128,8 +128,8 @@ struct CustomThemeConfig: Equatable {
 
     static let `default` = CustomThemeConfig(
         usesGradient: true,
-        topHex: "FFF4F8",
-        bottomHex: "EDE4FF",
+        topHex: "FFF6F9",
+        bottomHex: "F0E8FF",
         radius: 20,
         opacity: 1,
         font: .rounded

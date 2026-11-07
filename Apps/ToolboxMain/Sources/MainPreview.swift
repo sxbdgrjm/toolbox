@@ -16,16 +16,22 @@ enum MainPreview {
     @MainActor
     static func run() -> Bool {
         isRendering = true
+        resetPreviewDefaults(themeKind: "liquid")
+        let normal = render(name: "preview-settings.png", height: 680)
+        let long = render(name: "preview-settings-long.png", height: 1400)
+
+        resetPreviewDefaults(themeKind: "custom")
+        let custom = render(name: "preview-settings-custom.png", height: 1400)
+        isRendering = false
+        return normal && long && custom
+    }
+
+    private static func resetPreviewDefaults(themeKind: String) {
         previewDefaults?.removePersistentDomain(forName: previewSuiteName)
-        previewDefaults?.set("liquid", forKey: SharedKeys.themeKind)
+        previewDefaults?.set(themeKind, forKey: SharedKeys.themeKind)
         previewDefaults?.set("0071E3", forKey: SharedKeys.accentHex)
         previewDefaults?.set(376.0, forKey: SharedKeys.panelWidth)
         previewDefaults?.set(428.0, forKey: SharedKeys.panelHeight)
-
-        let normal = render(name: "preview-settings.png", height: 680)
-        let long = render(name: "preview-settings-long.png", height: 1400)
-        isRendering = false
-        return normal && long
     }
 
     @MainActor

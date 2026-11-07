@@ -409,7 +409,7 @@ struct SettingsView: View {
             symbol: "slider.horizontal.3",
             title: "自定义主题",
             subtitle: "预设、渐变背景、圆角、不透明度与字体",
-            tint: Color(hexString: customConfig.topHex)
+            tint: accent
         ) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 6) {

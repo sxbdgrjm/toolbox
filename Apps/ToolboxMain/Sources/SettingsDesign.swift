@@ -293,17 +293,24 @@ struct SettingsThemePreviewCard: View {
                     .strokeBorder(
                         selected
                             ? accent
-                            : (hover ? accent.opacity(0.38) : Color.primary.opacity(isDark ? 0.12 : 0.08)),
+                            : Color.primary.opacity(isDark ? 0.12 : 0.08),
                         lineWidth: selected ? 2 : 1
                     )
             )
-            .shadow(color: selected ? accent.opacity(0.12) : Color.clear, radius: 8, x: 0, y: 3)
-            .scaleEffect(hover && !selected ? 1.012 : 1)
+            .shadow(
+                color: selected
+                    ? accent.opacity(0.12)
+                    : Color.black.opacity(hover ? (isDark ? 0.30 : 0.09) : 0),
+                radius: hover && !selected ? 10 : 8,
+                x: 0,
+                y: hover && !selected ? 4 : 3
+            )
+            .scaleEffect(hover && !selected ? 1.01 : 1)
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
-        .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.82), value: selected)
+        // 选中态不做交叉淡入，避免切换主题时两张卡同时「像被选中」、边框重影
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: hover)
         .help("切换到\(kind.displayName)主题")
         .accessibilityLabel(kind.displayName)
