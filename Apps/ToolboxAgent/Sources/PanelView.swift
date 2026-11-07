@@ -553,7 +553,8 @@ struct ExpandedView: View {
                 .padding(.top, 12)
                 .padding(.bottom, 12)
             }
-            .scrollIndicators(.visible)
+            // 面板里不显示常驻滚动条（避免右侧白条），滚动本身照常可用
+            .scrollIndicators(.never)
         }
     }
 

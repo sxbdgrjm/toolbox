@@ -120,6 +120,7 @@ struct AlarmView: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 12)
             }
+            .scrollIndicators(.never)
         }
     }
 
@@ -256,6 +257,7 @@ struct AlarmEditorView: View {
                 }
                 .padding(12)
             }
+            .scrollIndicators(.never)
         }
     }
 

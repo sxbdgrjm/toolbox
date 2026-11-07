@@ -434,6 +434,7 @@ struct AIChatView: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 12)
         }
+        .scrollIndicators(.never)
     }
 
     private var testPlaceholder: String {
@@ -562,6 +563,7 @@ struct AIChatView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
             }
+            .scrollIndicators(.never)
             .frame(maxHeight: .infinity)
             .onAppear { scrollToBottom(proxy, animated: false) }
             .onChange(of: store.activeID) { _, _ in scrollToBottom(proxy) }

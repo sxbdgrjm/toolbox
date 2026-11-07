@@ -142,6 +142,7 @@ struct PasteModuleView: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 12)
         }
+        .scrollIndicators(.never)
     }
 
     private var emptyState: some View {

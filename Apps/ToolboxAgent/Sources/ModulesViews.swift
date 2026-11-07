@@ -425,6 +425,7 @@ struct LauncherView: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 10)
         }
+        .scrollIndicators(.never)
     }
 
     private var emptyState: some View {

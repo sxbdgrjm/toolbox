@@ -50,6 +50,7 @@ struct SearchView: View {
                         .padding(.horizontal, 8)
                         .padding(.bottom, 6)
                     }
+                    .scrollIndicators(.never)
                     .onChange(of: selection) { _, newValue in
                         withAnimation(.easeOut(duration: 0.1)) {
                             proxy.scrollTo(newValue, anchor: .center)
