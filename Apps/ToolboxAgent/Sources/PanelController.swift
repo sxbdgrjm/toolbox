@@ -151,11 +151,11 @@ final class PanelController {
     init() {
         model.themeKind = ThemeKind.load(from: defaults)
         model.customConfig = CustomThemeConfig.load(from: defaults)
-        model.isCollapsed = defaults?.object(forKey: SharedKeys.isCollapsed) as? Bool ?? false
+        model.isCollapsed = defaults?.boolean(forKey: SharedKeys.isCollapsed) ?? false
         model.accentHex = defaults?.string(forKey: SharedKeys.accentHex)
-        model.panelOpacity = defaults?.object(forKey: SharedKeys.panelOpacity) as? Double ?? 1
-        model.panelRadius = (defaults?.object(forKey: SharedKeys.panelRadius) as? Double).map { CGFloat($0) }
-        model.panelHeight = (defaults?.object(forKey: SharedKeys.panelHeight) as? Double).map { CGFloat($0) }
+        model.panelOpacity = defaults?.number(forKey: SharedKeys.panelOpacity) ?? 1
+        model.panelRadius = defaults?.number(forKey: SharedKeys.panelRadius).map { CGFloat($0) }
+        model.panelHeight = defaults?.number(forKey: SharedKeys.panelHeight).map { CGFloat($0) }
 
         let theme = model.theme
         let initialSize = model.isCollapsed
@@ -270,7 +270,7 @@ final class PanelController {
             ? theme.panelSize
             : CGSize(width: theme.ballSize, height: theme.ballSize)
         if expanding,
-           let savedWidth = defaults?.object(forKey: SharedKeys.panelWidth) as? Double,
+           let savedWidth = defaults?.number(forKey: SharedKeys.panelWidth),
            savedWidth >= 300 {
             targetSize.width = min(max(CGFloat(savedWidth), 300), 640)
         }
@@ -329,19 +329,19 @@ final class PanelController {
             changed = true
         }
 
-        let opacity = defaults?.object(forKey: SharedKeys.panelOpacity) as? Double ?? 1
+        let opacity = defaults?.number(forKey: SharedKeys.panelOpacity) ?? 1
         if abs(opacity - model.panelOpacity) > 0.001 {
             model.panelOpacity = opacity
             changed = true
         }
 
-        let radius = (defaults?.object(forKey: SharedKeys.panelRadius) as? Double).map { CGFloat($0) }
+        let radius = defaults?.number(forKey: SharedKeys.panelRadius).map { CGFloat($0) }
         if radius != model.panelRadius {
             model.panelRadius = radius
             changed = true
         }
 
-        let height = (defaults?.object(forKey: SharedKeys.panelHeight) as? Double).map { CGFloat($0) }
+        let height = defaults?.number(forKey: SharedKeys.panelHeight).map { CGFloat($0) }
         if height != model.panelHeight {
             model.panelHeight = height
             changed = true
@@ -349,7 +349,7 @@ final class PanelController {
 
         if !model.isCollapsed {
             var targetWidth = model.theme.panelSize.width
-            if let savedWidth = defaults?.object(forKey: SharedKeys.panelWidth) as? Double,
+            if let savedWidth = defaults?.number(forKey: SharedKeys.panelWidth),
                savedWidth >= 300 {
                 targetWidth = min(max(CGFloat(savedWidth), 300), 640)
             }
@@ -574,10 +574,10 @@ final class PanelController {
             y: defaults.double(forKey: SharedKeys.originY)
         )
         var frame = NSRect(origin: point, size: panel.frame.size)
-        if !model.isCollapsed, defaults.double(forKey: SharedKeys.panelWidth) > 300 {
-            frame.size.width = min(max(CGFloat(defaults.double(forKey: SharedKeys.panelWidth)), 300), 640)
+        if !model.isCollapsed, let savedWidth = defaults.number(forKey: SharedKeys.panelWidth), savedWidth > 300 {
+            frame.size.width = min(max(CGFloat(savedWidth), 300), 640)
         }
-        if !model.isCollapsed, defaults.object(forKey: SharedKeys.panelHeight) != nil {
+        if !model.isCollapsed, defaults.number(forKey: SharedKeys.panelHeight) != nil {
             frame.size.height = model.theme.panelSize.height
         }
         if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) {

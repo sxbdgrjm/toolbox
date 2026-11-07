@@ -42,3 +42,15 @@ enum SharedKeys {
         "module.\(moduleID).enabled"
     }
 }
+
+// MARK: - 数值读取（兼容 `defaults` 写入的整数/浮点）
+
+extension UserDefaults {
+    func number(forKey key: String) -> Double? {
+        (object(forKey: key) as? NSNumber)?.doubleValue
+    }
+
+    func boolean(forKey key: String) -> Bool? {
+        (object(forKey: key) as? NSNumber)?.boolValue
+    }
+}

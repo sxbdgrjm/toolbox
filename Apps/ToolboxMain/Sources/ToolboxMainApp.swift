@@ -944,17 +944,17 @@ struct SettingsView: View {
         if let hex = defaults?.string(forKey: SharedKeys.accentHex) {
             accentHex = hex
         }
-        if let width = defaults?.object(forKey: SharedKeys.panelWidth) as? Double,
+        if let width = defaults?.number(forKey: SharedKeys.panelWidth),
            width >= 300 {
             panelWidth = min(max(width, 300), 640)
         }
-        if let height = defaults?.object(forKey: SharedKeys.panelHeight) as? Double {
+        if let height = defaults?.number(forKey: SharedKeys.panelHeight) {
             panelHeight = min(max(height, 380), 680)
         }
-        if let opacity = defaults?.object(forKey: SharedKeys.panelOpacity) as? Double {
+        if let opacity = defaults?.number(forKey: SharedKeys.panelOpacity) {
             panelOpacity = min(max(opacity, 0.6), 1.0)
         }
-        if let radius = defaults?.object(forKey: SharedKeys.panelRadius) as? Double {
+        if let radius = defaults?.number(forKey: SharedKeys.panelRadius) {
             panelRadius = min(max(radius, 8), 28)
         }
         aiBaseURL = defaults?.string(forKey: "ai.baseURL") ?? "https://api.deepseek.com"

@@ -178,14 +178,14 @@ struct CustomThemeConfig: Equatable {
         if let raw = defaults.string(forKey: SharedKeys.customBottomHex) {
             config.bottomHex = raw
         }
-        if defaults.object(forKey: SharedKeys.customUsesGradient) != nil {
-            config.usesGradient = defaults.bool(forKey: SharedKeys.customUsesGradient)
+        if let usesGradient = defaults.boolean(forKey: SharedKeys.customUsesGradient) {
+            config.usesGradient = usesGradient
         }
-        if defaults.object(forKey: SharedKeys.customRadius) != nil {
-            config.radius = min(max(defaults.double(forKey: SharedKeys.customRadius), 8), 32)
+        if let radius = defaults.number(forKey: SharedKeys.customRadius) {
+            config.radius = min(max(radius, 8), 32)
         }
-        if defaults.object(forKey: SharedKeys.customOpacity) != nil {
-            config.opacity = min(max(defaults.double(forKey: SharedKeys.customOpacity), 0.6), 1)
+        if let opacity = defaults.number(forKey: SharedKeys.customOpacity) {
+            config.opacity = min(max(opacity, 0.6), 1)
         }
         if let raw = defaults.string(forKey: SharedKeys.customFont),
            let font = CustomFontChoice(rawValue: raw) {
