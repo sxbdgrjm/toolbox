@@ -237,9 +237,14 @@ final class PanelController {
 
         let expanding = model.isCollapsed
         let theme = model.theme
-        let targetSize = expanding
+        var targetSize = expanding
             ? theme.panelSize
             : CGSize(width: theme.ballSize, height: theme.ballSize)
+        if expanding,
+           let savedWidth = defaults?.object(forKey: SharedKeys.panelWidth) as? Double,
+           savedWidth >= 300 {
+            targetSize.width = min(max(CGFloat(savedWidth), 300), 640)
+        }
         let center = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
 
         model.isTransitioning = true
@@ -310,8 +315,12 @@ final class PanelController {
         }
 
         if !model.isCollapsed {
-            let savedWidth = (defaults?.object(forKey: SharedKeys.panelWidth) as? Double).map { CGFloat($0) } ?? panel.frame.width
-            let clampedWidth = min(max(savedWidth, 300), 640)
+            var targetWidth = model.theme.panelSize.width
+            if let savedWidth = defaults?.object(forKey: SharedKeys.panelWidth) as? Double,
+               savedWidth >= 300 {
+                targetWidth = min(max(CGFloat(savedWidth), 300), 640)
+            }
+            let clampedWidth = targetWidth
             let targetHeight = model.theme.panelSize.height
             if abs(panel.frame.width - clampedWidth) > 1 || abs(panel.frame.height - targetHeight) > 1 {
                 var frame = panel.frame
@@ -574,8 +583,8 @@ final class PanelController {
         defaults?.set(model.isCollapsed, forKey: SharedKeys.isCollapsed)
         defaults?.set(Double(panel.frame.origin.x), forKey: SharedKeys.originX)
         defaults?.set(Double(panel.frame.origin.y), forKey: SharedKeys.originY)
-        defaults?.set(Double(panel.frame.width), forKey: SharedKeys.panelWidth)
         if !model.isCollapsed {
+            defaults?.set(Double(panel.frame.width), forKey: SharedKeys.panelWidth)
             defaults?.set(Double(panel.frame.height), forKey: SharedKeys.panelHeight)
         }
         defaults?.set(true, forKey: SharedKeys.hasOrigin)
