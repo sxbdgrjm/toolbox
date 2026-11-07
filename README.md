@@ -22,6 +22,11 @@
 
 两个脚本都自动做 ad-hoc 签名，**不需要开发者账号**；Xcode license 未接受时会自动回退到 Command Line Tools。
 
+```bash
+# 可选：覆盖安装到 /Applications（不备份旧版）
+./build-agent.sh && ./build-main.sh && ./install-apps.sh
+```
+
 ### 悬浮窗（Agent）能做什么
 
 | 操作 | 效果 |
