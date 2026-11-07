@@ -146,6 +146,7 @@ final class PanelController {
 
     private var outsideClickMonitor: Any?
     private var permissionTimer: Timer?
+    private var searchKeyMonitor: Any?
 
     init() {
         model.themeKind = ThemeKind.load(from: defaults)
@@ -174,7 +175,7 @@ final class PanelController {
             guard let self else { return false }
             if self.model.isCollapsed { return true }
             return point.y >= self.panel.frame.height - 58
-                && point.x <= self.panel.frame.width - 140
+                && point.x <= self.panel.frame.width - 170
         }
         panel.onDragEnded = { [weak self] in
             self?.persistPanelPosition()
@@ -202,7 +203,33 @@ final class PanelController {
         reloadModules()
         wireActions()
         restorePosition()
+        installSearchKeyMonitor()
         model.accessibilityGranted = Permissions.isAccessibilityTrusted
+    }
+
+    /// 面板为 key 时，⌘F 打开搜索；esc 关闭。
+    private func installSearchKeyMonitor() {
+        searchKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.panel.isVisible, !self.model.isCollapsed else { return event }
+
+            let isCommandF = event.modifierFlags.contains(.command)
+                && event.charactersIgnoringModifiers?.lowercased() == "f"
+            if isCommandF {
+                if !self.model.isSearching {
+                    self.model.searchQuery = ""
+                    self.model.isSearching = true
+                    self.panel.makeKey()
+                }
+                return nil
+            }
+
+            if event.keyCode == 53, self.model.isSearching {
+                self.model.isSearching = false
+                self.model.searchQuery = ""
+                return nil
+            }
+            return event
+        }
     }
 
     // MARK: - 显示 / 隐藏
@@ -222,6 +249,8 @@ final class PanelController {
     }
 
     func hide() {
+        model.isSearching = false
+        model.searchQuery = ""
         panel.orderOut(nil)
         panel.resignKey()
         stopPermissionPolling()
@@ -259,7 +288,11 @@ final class PanelController {
             guard let self else { return }
             self.model.isCollapsed = !expanding
             self.model.isTransitioning = false
-            if self.model.isCollapsed { self.panel.resignKey() }
+            if self.model.isCollapsed {
+                self.model.isSearching = false
+                self.model.searchQuery = ""
+                self.panel.resignKey()
+            }
             self.ensureOnScreen()
             self.persistState()
             NSLog("Toolbox: form=\(self.model.isCollapsed) size=\(self.panel.frame.size)")

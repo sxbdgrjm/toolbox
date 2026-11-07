@@ -32,6 +32,7 @@
 | 点头部 ⤡ / 点悬浮球 | 弹簧收缩成 56×56 球 / 展开 |
 | 点面板外 | 收成悬浮球 |
 | 头部 🎨 | 扁平化 → 液态玻璃 → 自定义 循环切换，记忆主题 |
+| 头部 🔍 / `⌘F` | 全局搜索：模块、模板、启动项、常用操作；↑↓ 选择、Enter 打开、esc 返回 |
 | 右键悬浮球 | 展开 / 切主题 / 退出 |
 | 点条目 | 粘贴到唤起前的输入框，成功后收成球 |
 
@@ -43,6 +44,7 @@
 - 自定义主题：6 套预设 + 渐变背景双色 + 圆角 / 不透明度 / 字体
 - 面板尺寸：宽度 + **高度**滑杆（拖面板边缘也可），实时同步
 - 强调色、模块开关、悬浮窗显隐、辅助功能入口
+- 模板 / 启动项按最近使用排序（点过就前移）
 - AI 设置：服务商预设（DeepSeek / OpenAI / Ollama / 自定义）、API 地址、模型、推理等级、联网搜索、Keychain Key、**连接测试**
 
 ### 预览
@@ -51,17 +53,18 @@
 |---|---|---|
 | ![flat](docs/assets/preview-flat.png) | ![liquid](docs/assets/preview-liquid.png) | ![custom](docs/assets/preview-custom.png) |
 
-| 文本模板 | 快速启动 | 计算器 |
+| 全局搜索 | 文本模板 | 快速启动 |
 |---|---|---|
-| ![paste](docs/assets/preview-module-paste.png) | ![launcher](docs/assets/preview-module-launcher.png) | ![calc](docs/assets/preview-module-calculator.png) |
+| ![search](docs/assets/preview-search.png) | ![paste](docs/assets/preview-module-paste.png) | ![launcher](docs/assets/preview-module-launcher.png) |
 
-| AI 助手（Markdown / 流式） | 主 App 设置 | 深色 / 加高 |
+| 计算器 | AI 助手（Markdown / 流式） | 主 App 设置 |
 |---|---|---|
-| ![ai](docs/assets/preview-module-ai.png) | ![settings](docs/assets/preview-settings.png) | ![dark](docs/assets/preview-liquid-dark.png) ![tall](docs/assets/preview-liquid-tall.png) |
+| ![calc](docs/assets/preview-module-calculator.png) | ![ai](docs/assets/preview-module-ai.png) | ![settings](docs/assets/preview-settings.png) |
 
-| Markdown 渲染细节 | 悬浮球（液态玻璃） | 悬浮球（自定义） |
+| 深色 / 加高 | Markdown 渲染细节 | 悬浮球（液态玻璃 / 自定义） |
 |---|---|---|
-| ![markdown](docs/assets/preview-markdown.png) | ![ball](docs/assets/preview-ball.png) | ![ball-custom](docs/assets/preview-ball-custom.png) |
+| ![dark](docs/assets/preview-liquid-dark.png) ![tall](docs/assets/preview-liquid-tall.png) | ![markdown](docs/assets/preview-markdown.png) | ![ball](docs/assets/preview-ball.png) ![ball-custom](docs/assets/preview-ball-custom.png) |
+
 
 ## Xcode 工程
 
@@ -147,6 +150,7 @@ Apps/
 3. **登录项常驻**：Agent 嵌入主 App `Contents/Library/LoginItems` + `SMAppService.loginItem`。
 4. **个性化补全**：更多自定义主题预设、动画参数、窄条形态。
 5. **AI 能力**：✅ 已接入 Markdown 渲染、流式输出、停止/重试/复制、服务商预设与连接测试。
+6. **搜索与最近使用**：✅ 全局搜索（模块/模板/启动项/操作，键盘导航）+ 模板/启动项按最近使用排序。
 
 ---
 

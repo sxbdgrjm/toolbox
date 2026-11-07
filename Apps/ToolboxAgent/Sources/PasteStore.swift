@@ -7,12 +7,15 @@ struct TextTemplate: Identifiable, Codable, Hashable {
     var title: String
     var content: String
     var createdAt: Date
+    /// 最近使用时间：用于列表排序（旧数据为 nil）。
+    var lastUsedAt: Date?
 
-    init(id: UUID = UUID(), title: String, content: String, createdAt: Date = Date()) {
+    init(id: UUID = UUID(), title: String, content: String, createdAt: Date = Date(), lastUsedAt: Date? = nil) {
         self.id = id
         self.title = title
         self.content = content
         self.createdAt = createdAt
+        self.lastUsedAt = lastUsedAt
     }
 
     static let seeds: [TextTemplate] = [
@@ -40,6 +43,22 @@ final class PasteStore: ObservableObject {
 
     init() {
         load()
+    }
+
+    /// 最近使用的排在前面；都没用过时按创建时间倒序。
+    var sortedTemplates: [TextTemplate] {
+        templates.sorted { lhs, rhs in
+            let left = lhs.lastUsedAt ?? Date.distantPast
+            let right = rhs.lastUsedAt ?? Date.distantPast
+            if left != right { return left > right }
+            return lhs.createdAt > rhs.createdAt
+        }
+    }
+
+    func touch(id: UUID) {
+        guard let index = templates.firstIndex(where: { $0.id == id }) else { return }
+        templates[index].lastUsedAt = Date()
+        persist()
     }
 
     func load() {

@@ -283,7 +283,28 @@ struct ExpandedView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            if let module = model.activeModule {
+            if model.isSearching {
+                IconActionButton(
+                    symbol: "chevron.left",
+                    theme: theme,
+                    size: 28,
+                    help: "返回（esc）"
+                ) {
+                    closeSearch()
+                }
+
+                IconTile(symbol: "magnifyingglass", tint: theme.accent, theme: theme, size: 30)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("搜索")
+                        .font(.system(size: 14, weight: .semibold, design: theme.fontDesign))
+                        .foregroundStyle(theme.primaryText)
+                    Text("模板 · 启动项 · 模块 · 操作")
+                        .font(.system(size: 10, design: theme.fontDesign))
+                        .foregroundStyle(theme.secondaryText)
+                        .lineLimit(1)
+                }
+            } else if let module = model.activeModule {
                 IconActionButton(
                     symbol: "chevron.left",
                     theme: theme,
@@ -325,7 +346,10 @@ struct ExpandedView: View {
 
             Spacer(minLength: 6)
 
-            if model.activeModule == nil {
+            if !model.isSearching, model.activeModule == nil {
+                IconActionButton(symbol: "magnifyingglass", theme: theme, help: "搜索（⌘F）") {
+                    openSearch()
+                }
                 IconActionButton(
                     symbol: "slider.horizontal.3",
                     theme: theme,
@@ -369,7 +393,18 @@ struct ExpandedView: View {
     @ViewBuilder
     private var content: some View {
         ZStack {
-            if let module = model.activeModule {
+            if model.isSearching {
+                SearchView(
+                    model: model,
+                    store: store,
+                    launcherStore: launcherStore,
+                    theme: theme,
+                    actions: actions
+                ) {
+                    closeSearch()
+                }
+                .transition(.opacity)
+            } else if let module = model.activeModule {
                 detail(module)
                     .transition(
                         .asymmetric(
@@ -384,6 +419,22 @@ struct ExpandedView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(.easeOut(duration: 0.16), value: model.activeModule)
+        .animation(.easeOut(duration: 0.14), value: model.isSearching)
+    }
+
+    private func openSearch() {
+        model.searchQuery = ""
+        withAnimation(.easeOut(duration: 0.14)) {
+            model.isSearching = true
+        }
+        actions.becomeKey()
+    }
+
+    private func closeSearch() {
+        withAnimation(.easeOut(duration: 0.14)) {
+            model.isSearching = false
+            model.searchQuery = ""
+        }
     }
 
     @ViewBuilder
@@ -506,7 +557,18 @@ struct ExpandedView: View {
                 .foregroundStyle(theme.secondaryText)
                 .lineLimit(1)
             Spacer(minLength: 6)
-            KeyCap(text: "⌘⇧Space", theme: theme)
+            if model.accessibilityGranted {
+                KeyCap(text: "⌘⇧Space", theme: theme)
+            } else {
+                PillButton(
+                    title: "去授权",
+                    theme: theme,
+                    systemImage: "hand.raised.fill",
+                    help: "打开辅助功能授权，授权后可直接粘贴"
+                ) {
+                    actions.requestPermission()
+                }
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)

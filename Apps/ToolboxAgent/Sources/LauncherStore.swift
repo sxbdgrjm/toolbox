@@ -5,11 +5,23 @@ struct LauncherEntry: Identifiable, Codable, Hashable {
     let id: UUID
     var name: String
     var target: String
+    /// 最近打开时间：用于列表排序（旧数据为 nil）。
+    var lastUsedAt: Date?
+    /// 创建时间：新增项默认排前面（旧数据为 nil）。
+    var createdAt: Date?
 
-    init(id: UUID = UUID(), name: String, target: String) {
+    init(
+        id: UUID = UUID(),
+        name: String,
+        target: String,
+        lastUsedAt: Date? = nil,
+        createdAt: Date? = Date()
+    ) {
         self.id = id
         self.name = name
         self.target = target
+        self.lastUsedAt = lastUsedAt
+        self.createdAt = createdAt
     }
 }
 
@@ -26,6 +38,25 @@ final class LauncherStore: ObservableObject {
 
     init() {
         load()
+    }
+
+    /// 最近打开的排在前面。
+    var sortedEntries: [LauncherEntry] {
+        entries.sorted { lhs, rhs in
+            let left = lhs.lastUsedAt ?? Date.distantPast
+            let right = rhs.lastUsedAt ?? Date.distantPast
+            if left != right { return left > right }
+            let leftCreated = lhs.createdAt ?? Date.distantPast
+            let rightCreated = rhs.createdAt ?? Date.distantPast
+            if leftCreated != rightCreated { return leftCreated > rightCreated }
+            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+        }
+    }
+
+    func touch(id: UUID) {
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
+        entries[index].lastUsedAt = Date()
+        persist()
     }
 
     func load() {

@@ -50,6 +50,7 @@ enum SelfTest {
         renderPreview(theme: .liquid, name: "preview-liquid-dark.png", dark: true)
         renderPreview(theme: .liquid, name: "preview-liquid-tall.png", height: 560)
         renderPreview(theme: .custom, name: "preview-custom.png")
+        renderPreview(theme: .liquid, name: "preview-search.png", searching: true, query: "git")
 
         // 管理态
         renderPreview(theme: .flat, name: "preview-manage-flat.png", managing: true)
@@ -102,7 +103,9 @@ enum SelfTest {
         managing: Bool = false,
         dark: Bool = false,
         height: CGFloat? = nil,
-        custom: CustomThemeConfig = .default
+        custom: CustomThemeConfig = .default,
+        searching: Bool = false,
+        query: String = ""
     ) {
         let theme = ThemeTokens.tokens(
             for: kind,
@@ -117,6 +120,8 @@ enum SelfTest {
         model.isCollapsed = false
         model.activeModule = module
         model.isManagingModules = managing
+        model.isSearching = searching
+        model.searchQuery = query
 
         let (paste, launcher) = previewStores()
         let content = ZStack {

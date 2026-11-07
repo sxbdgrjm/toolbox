@@ -405,12 +405,15 @@ struct LauncherView: View {
                 if store.entries.isEmpty {
                     emptyState
                 } else {
-                    ForEach(store.entries) { entry in
+                    ForEach(store.sortedEntries) { entry in
                         LauncherRowView(
                             entry: entry,
                             theme: theme,
                             tint: launcherTint,
-                            onOpen: { open(entry.target) },
+                            onOpen: {
+                                store.touch(id: entry.id)
+                                open(entry.target)
+                            },
                             onDelete: {
                                 store.delete(id: entry.id)
                                 message = "已删除"

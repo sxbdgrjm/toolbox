@@ -82,6 +82,8 @@ final class PanelModel: ObservableObject {
     @Published var isTransitioning: Bool = false
     @Published var activeModule: ModuleKind?
     @Published var isManagingModules: Bool = false
+    @Published var isSearching: Bool = false
+    @Published var searchQuery: String = ""
 
     @Published var enabledModuleIDs: Set<String> = Set(ModuleKind.allCases.map { $0.moduleID })
 

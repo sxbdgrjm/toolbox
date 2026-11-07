@@ -121,13 +121,16 @@ struct PasteModuleView: View {
                 if store.templates.isEmpty {
                     emptyState
                 } else {
-                    ForEach(store.templates) { template in
+                    ForEach(store.sortedTemplates) { template in
                         TemplateRowView(
                             template: template,
                             theme: theme,
                             tint: pasteTint,
                             expanded: expandedID == template.id,
-                            onPaste: { onPaste(template.content) },
+                            onPaste: {
+                                store.touch(id: template.id)
+                                onPaste(template.content)
+                            },
                             onCopy: { copy(template.content) },
                             onEdit: { startEdit(template) },
                             onDelete: { delete(template) },
