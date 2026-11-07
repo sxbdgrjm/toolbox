@@ -37,7 +37,8 @@
 | 点头部 ⌃ / 点窗口徽标 | 弹簧收缩成 56×56 窗口徽标 / 展开 |
 | 点面板外 | 收成窗口徽标 |
 | 头部 🎨 | 扁平化 → 液态玻璃 → 自定义 循环切换，记忆主题 |
-| 头部 🔍 / `⌘F` | 全局搜索：模块、模板、启动项、常用操作；↑↓ 选择、Enter 打开、esc 返回 |
+| 头部 🔍 / `⌘F` | 全局搜索：模块、模板、启动项、闹钟、常用操作；↑↓ 选择、Enter 打开、esc 返回 |
+| 闹钟到点 | 右上角从屏幕外滑入弹窗（背景 / 主图 / 标题 / 内容 / 提示音 / 停留时长都可定制） |
 | 右键窗口徽标 | 展开 / 切主题 / 退出 |
 | 点条目 | 粘贴到唤起前的输入框，成功后收成球 |
 
@@ -58,6 +59,10 @@
 | 扁平化 | 液态玻璃 | 自定义 |
 |---|---|---|
 | ![flat](docs/assets/preview-flat.png) | ![liquid](docs/assets/preview-liquid.png) | ![custom](docs/assets/preview-custom.png) |
+
+| 闹钟 | 到点弹窗 | 新建 / 编辑闹钟 |
+|---|---|---|
+| ![alarm](docs/assets/preview-alarm.png) | ![alarm-popup](docs/assets/preview-alarm-popup.png) | ![alarm-editor](docs/assets/preview-alarm-editor.png) |
 
 | 全局搜索 | 文本模板 | 快速启动 |
 |---|---|---|
@@ -96,7 +101,7 @@ open Toolbox.xcodeproj
 ```
 Apps/
 ├── ToolboxAgent/     # LSUIElement 常驻，悬浮面板
-│   ├── Sources/      # 面板、悬浮球、模块页、Markdown、流式 AI、自检
+│   ├── Sources/      # 面板、窗口徽标、模块页（含闹钟）、Markdown、流式 AI、自检
 │   └── Info.plist    # LSUIElement=YES
 ├── ToolboxMain/      # 主 App（设置窗口）
 │   ├── Sources/      # SwiftUI 设置界面

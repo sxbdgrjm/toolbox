@@ -31,6 +31,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.panelController.reloadModules()
         }
 
+        // 调试：--alarm-test 3 秒后触发一次真实闹钟，验证排程 / 弹窗 / 自动收起
+        if CommandLine.arguments.contains("--alarm-test") {
+            var alarm = Alarm(
+                title: "测试闹钟",
+                content: "这是从屏幕右上角滑出的弹窗，验证排程、提示音与自动收起。",
+                mode: .countdown,
+                countdownSeconds: 3
+            )
+            alarm.background = AlarmBackground(kind: .gradient, topHex: "FF9A7B", bottomHex: "F0568C")
+            alarm.popupDuration = 6
+            alarm.soundMode = .once
+            let alarmID = alarm.id
+
+            MainActor.assumeIsolated { AlarmStore.shared.add(alarm) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10) {
+                MainActor.assumeIsolated { AlarmStore.shared.delete(id: alarmID) }
+                NSApp.terminate(nil)
+            }
+        }
+
         // 调试：--show 启动即显示面板
         // 调试：--open-settings 验证"打开设置"能否拉起主 App
         if CommandLine.arguments.contains("--open-settings") {

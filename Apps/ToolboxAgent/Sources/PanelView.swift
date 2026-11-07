@@ -72,6 +72,7 @@ struct PanelView: View {
     @ObservedObject var model: PanelModel
     @ObservedObject var store: PasteStore
     @ObservedObject var launcherStore: LauncherStore
+    @ObservedObject var alarmStore: AlarmStore = AlarmStore.shared
     let actions: PanelActions
     var solidBackground: Bool = false
     var isPreview: Bool = false
@@ -93,6 +94,7 @@ struct PanelView: View {
                             model: model,
                             store: store,
                             launcherStore: launcherStore,
+                            alarmStore: alarmStore,
                             actions: actions,
                             theme: theme,
                             isPreview: isPreview
@@ -329,6 +331,7 @@ struct ExpandedView: View {
     @ObservedObject var model: PanelModel
     @ObservedObject var store: PasteStore
     @ObservedObject var launcherStore: LauncherStore
+    @ObservedObject var alarmStore: AlarmStore = AlarmStore.shared
     let actions: PanelActions
     let theme: ThemeTokens
     var isPreview: Bool = false
@@ -528,7 +531,8 @@ struct ExpandedView: View {
                                     theme: theme,
                                     isManaging: model.isManagingModules,
                                     isEnabled: model.isModuleEnabled(module),
-                                    badge: badge(for: module)
+                                    badge: badge(for: module),
+                                    isWide: row.count == 1
                                 ) {
                                     if model.isManagingModules {
                                         actions.setModuleEnabled(module, !model.isModuleEnabled(module))
@@ -583,6 +587,9 @@ struct ExpandedView: View {
             return "\(launcherStore.entries.count) 个启动项"
         case .calculator:
             return "本地运算"
+        case .alarm:
+            let enabled = alarmStore.alarms.filter { $0.isEnabled }.count
+            return enabled == 0 ? "暂无闹钟" : "\(enabled) 个已开启"
         case .ai:
             return AIConfig.hasAPIKey ? "Key 已配置" : "待配置 Key"
         }
@@ -608,6 +615,14 @@ struct ExpandedView: View {
             )
         case .calculator:
             CalculatorView(theme: theme, onBecomeKey: actions.becomeKey)
+        case .alarm:
+            AlarmView(
+                store: alarmStore,
+                theme: theme,
+                onNotify: { model.statusText = $0 },
+                onHideForPicker: actions.hidePanel,
+                onShow: actions.showPanel
+            )
         case .ai:
             AIChatView(theme: theme)
         }
@@ -638,46 +653,19 @@ private struct ModuleCardView: View {
     let isManaging: Bool
     let isEnabled: Bool
     let badge: String
+    var isWide: Bool = false
     let action: () -> Void
 
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top, spacing: 8) {
-                    IconTile(symbol: module.symbol, tint: module.tint, theme: theme, size: 34)
-                    Spacer(minLength: 0)
-                    if isManaging {
-                        Image(systemName: isEnabled ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(isEnabled ? theme.accent : theme.tertiaryText)
-                    } else {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 9.5, weight: .bold))
-                            .foregroundStyle(theme.tertiaryText)
-                            .offset(x: hovering ? 2 : 0)
-                    }
+            Group {
+                if isWide {
+                    wideContent
+                } else {
+                    stackedContent
                 }
-
-                Spacer(minLength: 8)
-
-                Text(module.title)
-                    .font(.system(size: 13.5, weight: .semibold, design: theme.fontDesign))
-                    .foregroundStyle(theme.primaryText)
-
-                Text(module.homeSubtitle)
-                    .font(.system(size: 10, design: theme.fontDesign))
-                    .foregroundStyle(theme.secondaryText)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 2)
-
-                Spacer(minLength: 6)
-
-                Text(badge)
-                    .font(.system(size: 9.5, weight: .medium, design: theme.fontDesign))
-                    .foregroundStyle(theme.tertiaryText)
             }
             .padding(12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -689,5 +677,68 @@ private struct ModuleCardView: View {
         .animation(.easeOut(duration: 0.12), value: hovering)
         .onHover { hovering = $0 }
         .help(isManaging ? "点击开启 / 关闭该模块" : module.title)
+    }
+
+    private var stackedContent: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 8) {
+                IconTile(symbol: module.symbol, tint: module.tint, theme: theme, size: 34)
+                Spacer(minLength: 0)
+                trailingAccessory
+            }
+
+            Spacer(minLength: 8)
+
+            Text(module.title)
+                .font(.system(size: 13.5, weight: .semibold, design: theme.fontDesign))
+                .foregroundStyle(theme.primaryText)
+
+            Text(module.homeSubtitle)
+                .font(.system(size: 10, design: theme.fontDesign))
+                .foregroundStyle(theme.secondaryText)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 2)
+
+            Spacer(minLength: 6)
+
+            Text(badge)
+                .font(.system(size: 9.5, weight: .medium, design: theme.fontDesign))
+                .foregroundStyle(theme.tertiaryText)
+        }
+    }
+
+    private var wideContent: some View {
+        HStack(spacing: 10) {
+            IconTile(symbol: module.symbol, tint: module.tint, theme: theme, size: 34)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(module.title)
+                    .font(.system(size: 13.5, weight: .semibold, design: theme.fontDesign))
+                    .foregroundStyle(theme.primaryText)
+                Text(module.homeSubtitle)
+                    .font(.system(size: 10, design: theme.fontDesign))
+                    .foregroundStyle(theme.secondaryText)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            Text(badge)
+                .font(.system(size: 9.5, weight: .medium, design: theme.fontDesign))
+                .foregroundStyle(theme.tertiaryText)
+            trailingAccessory
+        }
+    }
+
+    @ViewBuilder
+    private var trailingAccessory: some View {
+        if isManaging {
+            Image(systemName: isEnabled ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(isEnabled ? theme.accent : theme.tertiaryText)
+        } else {
+            Image(systemName: "chevron.right")
+                .font(.system(size: 9.5, weight: .bold))
+                .foregroundStyle(theme.tertiaryText)
+                .offset(x: hovering ? 2 : 0)
+        }
     }
 }

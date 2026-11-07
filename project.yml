@@ -32,7 +32,7 @@ targets:
         PRODUCT_NAME: ToolboxAgent
         PRODUCT_BUNDLE_IDENTIFIER: local.toolbox.agent
         INFOPLIST_FILE: Apps/ToolboxAgent/Info.plist
-        OTHER_LDFLAGS: "-framework Carbon -framework ApplicationServices"
+        OTHER_LDFLAGS: "-framework Carbon -framework ApplicationServices -framework AVFoundation"
     scheme:
       gatherCoverageData: false
 

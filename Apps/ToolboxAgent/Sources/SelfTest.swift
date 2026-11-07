@@ -33,6 +33,11 @@ enum SelfTest {
         print("[selftest] templates = \(PasteStore().templates.count)")
         print("[selftest] themes = \(ThemeKind.allCases.map(\.displayName).joined(separator: ", "))")
         print("[selftest] liquid glass support = \(LiquidGlassSupport.isAvailable)")
+        var weeklyAlarm = Alarm(title: "test", mode: .scheduled, scheduledDate: Date().addingTimeInterval(60), repeatWeekdays: [2, 3, 4, 5, 6])
+        weeklyAlarm.isEnabled = true
+        weeklyAlarm.refreshFireDate()
+        print("[selftest] alarm weekday next fire = \(weeklyAlarm.fireDate.map { "\($0)" } ?? "nil")")
+        print("[selftest] alarm repeat text = \(AlarmWeekday.repeatText(weeklyAlarm.repeatWeekdays))")
 
         hosting.layoutSubtreeIfNeeded()
         print("[selftest] hosting size = \(hosting.frame.size)")
@@ -72,6 +77,8 @@ enum SelfTest {
         renderBallPreview(theme: .custom, name: "preview-ball-custom.png", shadow: true)
 
         renderMarkdownPreview()
+        renderAlarmPopupPreview()
+        renderAlarmEditorPreview()
 
         // 旧文件名兼容（README / 已有脚本可能引用）
         renderPreview(theme: .flat, name: "preview-apple.png")
@@ -125,12 +132,15 @@ enum SelfTest {
         model.searchQuery = query
 
         let (paste, launcher) = previewStores()
+        let alarmStore = AlarmStore(loadsFromDisk: false)
+        alarmStore.fillSamplesForPreview()
         let content = ZStack {
             PreviewWallpaper(dark: dark)
             PanelView(
                 model: model,
                 store: paste,
                 launcherStore: launcher,
+                alarmStore: alarmStore,
                 actions: PanelActions(),
                 solidBackground: false,
                 isPreview: true
@@ -199,6 +209,109 @@ enum SelfTest {
         .frame(width: 420, height: 560)
 
         writePNG(content, name: "preview-markdown.png", size: CGSize(width: 420, height: 560))
+    }
+
+    @MainActor
+    private static func renderAlarmPopupPreview() {
+        var background = AlarmBackground(kind: .gradient, topHex: "FF9A7B", bottomHex: "F0568C")
+        background.kind = .gradient
+        let config = AlarmPopupConfiguration(
+            title: "站会",
+            content: "每日站会，同步进度。打开后 12 秒自动收起。",
+            background: background,
+            mainImagePath: nil
+        )
+
+        var imageBackground = AlarmBackground(kind: .gradient, topHex: "6FB8FF", bottomHex: "8B5CF6")
+        imageBackground.kind = .gradient
+        let imageConfig = AlarmPopupConfiguration(
+            title: "喝水提醒",
+            content: "起来活动一下，顺便接杯水。",
+            background: imageBackground,
+            mainImagePath: nil
+        )
+
+        let content = ZStack {
+            PreviewWallpaper(dark: false)
+            VStack(spacing: 18) {
+                AlarmPopupView(config: config) {}
+                    .shadow(color: .black.opacity(0.30), radius: 22, y: 10)
+                AlarmPopupView(config: imageConfig) {}
+                    .shadow(color: .black.opacity(0.30), radius: 22, y: 10)
+            }
+        }
+        .frame(width: 460, height: 440)
+
+        writePNG(content, name: "preview-alarm-popup.png", size: CGSize(width: 460, height: 440))
+    }
+
+    @MainActor
+    private static func renderAlarmEditorPreview() {
+        let theme = ThemeTokens.tokens(for: .liquid)
+        let store = AlarmStore(loadsFromDisk: false)
+        store.fillSamplesForPreview()
+        var sample = store.sortedAlarms.first ?? Alarm()
+        sample.mode = .scheduled
+        sample.repeatWeekdays = [2, 3, 4, 5, 6]
+        sample.background = AlarmBackground(kind: .gradient, topHex: "FF9A7B", bottomHex: "F0568C")
+        sample.soundMode = .periodic
+
+        let panelContent = VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                IconActionButton(symbol: "chevron.left", theme: theme, size: 28, help: "返回") {}
+                IconTile(symbol: "alarm", tint: Color(hex: 0xF97316), theme: theme, size: 30)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("闹钟")
+                        .font(.system(size: 14, weight: .semibold, design: theme.fontDesign))
+                        .foregroundStyle(theme.primaryText)
+                    Text("倒计时 · 定时 · 每周循环")
+                        .font(.system(size: 10, design: theme.fontDesign))
+                        .foregroundStyle(theme.secondaryText)
+                }
+                Spacer(minLength: 0)
+                IconActionButton(symbol: "chevron.up", theme: theme, help: "收起") {}
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 56)
+
+            HairlineDivider(theme: theme)
+
+            AlarmView(
+                store: store,
+                theme: theme,
+                previewEditing: true,
+                previewAlarm: sample
+            )
+
+            HairlineDivider(theme: theme)
+
+            HStack(spacing: 7) {
+                StatusDot(color: theme.accent)
+                Text("拖动标题移动 · 点条目直接粘贴")
+                    .font(.system(size: 10.5, design: theme.fontDesign))
+                    .foregroundStyle(theme.secondaryText)
+                Spacer(minLength: 6)
+                KeyCap(text: "⌘⇧Space", theme: theme)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+        }
+        .frame(width: 376, height: 516)
+        .background(SimulatedGlassBackground(theme: theme, tint: Color.white.opacity(0.18)))
+        .clipShape(RoundedRectangle(cornerRadius: theme.cornerRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: theme.cornerRadius, style: .continuous)
+                .strokeBorder(theme.borderColor, lineWidth: theme.borderWidth)
+        )
+
+        let content = ZStack {
+            PreviewWallpaper(dark: false)
+            panelContent
+                .shadow(color: .black.opacity(0.24), radius: 18, y: 9)
+        }
+        .frame(width: 432, height: 572)
+
+        writePNG(content, name: "preview-alarm-editor.png", size: CGSize(width: 432, height: 572))
     }
 
     @MainActor

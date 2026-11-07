@@ -202,6 +202,7 @@ final class PanelController {
 
         reloadModules()
         wireActions()
+        MainActor.assumeIsolated { AlarmCenter.shared.activate() }
         restorePosition()
         installSearchKeyMonitor()
         model.accessibilityGranted = Permissions.isAccessibilityTrusted

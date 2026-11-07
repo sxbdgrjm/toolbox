@@ -34,6 +34,7 @@ CLANG_MODULE_CACHE_PATH="$BUILD/modulecache" \
   -framework Carbon \
   -framework ApplicationServices \
   -framework Security \
+  -framework AVFoundation \
   -o "$APP/Contents/MacOS/ToolboxAgent" \
   "$ROOT"/Apps/ToolboxAgent/Sources/*.swift \
   "$ROOT"/Apps/Shared/*.swift

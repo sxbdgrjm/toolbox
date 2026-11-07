@@ -1,0 +1,361 @@
+import AppKit
+import AVFoundation
+import SwiftUI
+
+// MARK: - 弹窗视图
+
+struct AlarmPopupConfiguration {
+    var title: String
+    var content: String
+    var background: AlarmBackground
+    var mainImagePath: String?
+    var accentHex: String = "F0568C"
+}
+
+struct AlarmPopupView: View {
+    let config: AlarmPopupConfiguration
+    let onClose: () -> Void
+
+    private var backgroundImage: NSImage? {
+        guard config.background.kind == .image,
+              let path = config.background.imagePath,
+              let image = NSImage(contentsOfFile: path)
+        else { return nil }
+        return image
+    }
+
+    private var mainImage: NSImage? {
+        guard let path = config.mainImagePath,
+              let image = NSImage(contentsOfFile: path)
+        else { return nil }
+        return image
+    }
+
+    private var isLightBackground: Bool {
+        switch config.background.kind {
+        case .image:
+            return false
+        case .solid:
+            return ThemeTokens.isLightHex(config.background.topHex)
+        case .gradient:
+            return ThemeTokens.isLightHex(config.background.topHex)
+                && ThemeTokens.isLightHex(config.background.bottomHex)
+        }
+    }
+
+    private var primaryText: Color {
+        isLightBackground ? Color(hex: 0x1D1D1F) : .white
+    }
+
+    private var secondaryText: Color {
+        isLightBackground ? Color(hex: 0x1D1D1F).opacity(0.68) : Color.white.opacity(0.82)
+    }
+
+    var body: some View {
+        ZStack {
+            backdrop
+
+            HStack(alignment: .center, spacing: 13) {
+                mainImageView
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .top, spacing: 8) {
+                        Text(config.title)
+                            .font(.system(size: 15.5, weight: .bold))
+                            .foregroundStyle(primaryText)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        closeButton
+                    }
+
+                    if !config.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Text(config.content)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(secondaryText)
+                            .lineSpacing(2)
+                            .lineLimit(3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            .padding(16)
+        }
+        .frame(width: 368, height: 168)
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(
+                    isLightBackground ? Color.black.opacity(0.08) : Color.white.opacity(0.30),
+                    lineWidth: 0.8
+                )
+        )
+    }
+
+    private var backdrop: some View {
+        ZStack {
+            switch config.background.kind {
+            case .gradient:
+                LinearGradient(
+                    colors: [
+                        Color(alarmHex: config.background.topHex),
+                        Color(alarmHex: config.background.bottomHex),
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            case .solid:
+                Color(alarmHex: config.background.topHex)
+            case .image:
+                if let image = backgroundImage {
+                    Image(nsImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .overlay(Color.black.opacity(0.32))
+                } else {
+                    LinearGradient(
+                        colors: [
+                            Color(alarmHex: config.background.topHex),
+                            Color(alarmHex: config.background.bottomHex),
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                }
+            }
+
+            // 顶部一点柔光，避免整块颜色太平
+            LinearGradient(
+                colors: [Color.white.opacity(0.18), Color.clear],
+                startPoint: .top,
+                endPoint: .center
+            )
+        }
+    }
+
+    private var mainImageView: some View {
+        Group {
+            if let image = mainImage {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(isLightBackground ? Color.white.opacity(0.55) : Color.white.opacity(0.16))
+                    Image(systemName: "alarm.fill")
+                        .font(.system(size: 26, weight: .semibold))
+                        .foregroundStyle(isLightBackground ? Color(alarmHex: config.accentHex) : .white)
+                }
+            }
+        }
+        .frame(width: 64, height: 64)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.35), lineWidth: 0.75)
+        )
+    }
+
+    private var closeButton: some View {
+        Button(action: onClose) {
+            Image(systemName: "xmark")
+                .font(.system(size: 9.5, weight: .bold))
+                .foregroundStyle(primaryText.opacity(0.75))
+                .frame(width: 20, height: 20)
+                .background(
+                    Circle().fill(
+                        isLightBackground ? Color.black.opacity(0.08) : Color.white.opacity(0.18)
+                    )
+                )
+        }
+        .buttonStyle(.plain)
+        .help("关闭")
+    }
+}
+
+// MARK: - 提示音
+
+final class AlarmSoundPlayer {
+    private var player: AVAudioPlayer?
+    private var periodicTimer: Timer?
+    private var systemSound: NSSound?
+
+    func start(for alarm: Alarm) {
+        stop()
+
+        if let path = alarm.soundPath,
+           FileManager.default.fileExists(atPath: path),
+           let audio = try? AVAudioPlayer(contentsOf: URL(fileURLWithPath: path)) {
+            player = audio
+            audio.prepareToPlay()
+            switch alarm.soundMode {
+            case .once:
+                audio.play()
+            case .loop:
+                audio.numberOfLoops = -1
+                audio.play()
+            case .periodic:
+                audio.play()
+                let interval = TimeInterval(max(alarm.periodicInterval, 1))
+                periodicTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak audio] _ in
+                    guard let audio else { return }
+                    audio.currentTime = 0
+                    audio.play()
+                }
+                if let timer = periodicTimer {
+                    RunLoop.main.add(timer, forMode: .common)
+                }
+            }
+            return
+        }
+
+        // 没有自定义音频时用系统音兜底
+        let sound = NSSound(named: NSSound.Name("Glass")) ?? NSSound(named: NSSound.Name("Ping"))
+        systemSound = sound
+        switch alarm.soundMode {
+        case .once:
+            sound?.play()
+        case .loop:
+            sound?.loops = true
+            sound?.play()
+        case .periodic:
+            sound?.play()
+            let interval = TimeInterval(max(alarm.periodicInterval, 1))
+            periodicTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak sound] _ in
+                sound?.play()
+            }
+            if let timer = periodicTimer {
+                RunLoop.main.add(timer, forMode: .common)
+            }
+        }
+    }
+
+    func stop() {
+        periodicTimer?.invalidate()
+        periodicTimer = nil
+        player?.stop()
+        player = nil
+        systemSound?.stop()
+        systemSound = nil
+    }
+}
+
+// MARK: - 弹窗窗口
+
+@MainActor
+final class AlarmPopupController {
+    static let shared = AlarmPopupController()
+
+    private var window: NSPanel?
+    private var dismissTimer: Timer?
+    private var closing = false
+    private let soundPlayer = AlarmSoundPlayer()
+
+    var isShowing: Bool { window != nil }
+    var onDismissed: (() -> Void)?
+
+    func show(_ alarm: Alarm) {
+        close(animated: false, notify: false)
+        closing = false
+
+        let config = AlarmPopupConfiguration(
+            title: alarm.title,
+            content: alarm.content,
+            background: alarm.background,
+            mainImagePath: alarm.mainImagePath
+        )
+
+        let size = NSSize(width: 368, height: 168)
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let screenFrame = screen?.frame ?? visible
+
+        let target = NSPoint(
+            x: visible.maxX - size.width - 18,
+            y: visible.maxY - size.height - 18
+        )
+        let start = NSPoint(x: screenFrame.maxX + 24, y: target.y)
+
+        let panel = NSPanel(
+            contentRect: NSRect(origin: start, size: size),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.level = .statusBar
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.isReleasedWhenClosed = false
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        panel.animationBehavior = .none
+
+        let hosting = NSHostingView(
+            rootView: AlarmPopupView(config: config) { [weak self] in
+                self?.close()
+            }
+        )
+        hosting.frame = NSRect(origin: .zero, size: size)
+        panel.contentView = hosting
+        panel.setFrameOrigin(start)
+        panel.orderFrontRegardless()
+
+        window = panel
+
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.38
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().setFrameOrigin(target)
+        }
+
+        soundPlayer.start(for: alarm)
+        scheduleAutoDismiss(seconds: alarm.popupDuration)
+    }
+
+    func close(animated: Bool = true, notify: Bool = true) {
+        guard let panel = window, !closing else { return }
+        closing = true
+        dismissTimer?.invalidate()
+        dismissTimer = nil
+        soundPlayer.stop()
+
+        let finish: () -> Void = { [weak self] in
+            guard let self else { return }
+            self.window?.orderOut(nil)
+            self.window = nil
+            self.closing = false
+            if notify {
+                self.onDismissed?()
+            }
+        }
+
+        if animated {
+            let screen = panel.screen ?? NSScreen.main
+            let screenFrame = screen?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+            let out = NSPoint(x: screenFrame.maxX + 24, y: panel.frame.origin.y)
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.28
+                context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                panel.animator().setFrameOrigin(out)
+            } completionHandler: {
+                finish()
+            }
+        } else {
+            finish()
+        }
+    }
+
+    private func scheduleAutoDismiss(seconds: Int) {
+        dismissTimer?.invalidate()
+        let duration = TimeInterval(min(max(seconds, 3), 600))
+        dismissTimer = Timer.scheduledTimer(withTimeInterval: duration, repeats: false) { [weak self] _ in
+            Task { @MainActor in
+                self?.close()
+            }
+        }
+        if let timer = dismissTimer {
+            RunLoop.main.add(timer, forMode: .common)
+        }
+    }
+}
