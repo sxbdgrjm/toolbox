@@ -484,6 +484,16 @@ final class PanelController {
         }
     }
 
+    /// 调试：把真实悬浮面板窗口内容截一张图，用于核对白条 / 布局。
+    func debugSnapshotPanel(to path: String) {
+        guard let view = panel.contentView,
+              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        if let png = rep.representation(using: .png, properties: [:]) {
+            try? png.write(to: URL(fileURLWithPath: path))
+        }
+    }
+
     // MARK: - 调试：用真实鼠标事件验证悬浮球可拖动
 
     func debugPrepareBallAndDrag(dx: CGFloat) {

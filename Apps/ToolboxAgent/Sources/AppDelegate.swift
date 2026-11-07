@@ -24,6 +24,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("local.toolbox.debugPanelShot"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.panelController.debugSnapshotPanel(to: "/tmp/toolbox-panel.png")
+            }
+        }
+
+        DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name("local.toolbox.debugAlarm"),
             object: nil,
             queue: .main
