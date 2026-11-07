@@ -1,11 +1,11 @@
 # 悬浮工具箱（macOS）· 项目规划与可运行原型
 
 > 一个常驻桌面的模块化悬浮工具箱：按 `⌘⇧Space` 唤出，面板里装常用文本片段，点一下直接粘贴到当前输入框。
-> 支持拖动、收缩成悬浮球、弹簧展开、苹果原生 / 二次元双主题；主 App 负责设置，关掉主 App 悬浮窗照常工作。
+> 支持拖动、收缩成悬浮球、弹簧展开、**扁平化 / 液态玻璃 / 自定义三主题**；面板高度可自定义（拖下边缘或设置滑杆），主 App 负责设置，关掉主 App 悬浮窗照常工作。
 >
 > 技术栈：Swift 6 / SwiftUI / AppKit · 部署目标 macOS 14+ · 双进程（主 App + LSUIElement Agent）
 > 状态：**双 App 可运行（M0 竖切 + M1 形态/主题）；Xcode 工程已生成，待接受 license 后用 `xcodebuild` 验证**
-> 视觉：**2026-11-07 全量视觉重设计** —— 三层 token + 渐变玻璃卡片 + 自适应深色 + 新 App 图标（见 [06-visual-refresh.md](docs/06-visual-refresh.md)）
+> 视觉：**2026-11-07 二阶段** —— 三主题（扁平化 / 液态玻璃 / 自定义）+ 高度自定义 + AI Markdown/流式输出（见 [06-visual-refresh.md](docs/06-visual-refresh.md)）
 > 日期：2026-11-07
 
 ---
@@ -28,9 +28,10 @@
 |---|---|
 | `⌘⇧Space` | 显示 / 隐藏面板 |
 | 拖标题区 / 拖悬浮球 | 移动并记忆位置 |
+| 拖右边缘 / 下边缘 | 调整面板宽度 / 高度，记住尺寸 |
 | 点头部 ⤡ / 点悬浮球 | 弹簧收缩成 56×56 球 / 展开 |
 | 点面板外 | 收成悬浮球 |
-| 头部 🎨 | 苹果原生 ↔ 二次元，记忆主题 |
+| 头部 🎨 | 扁平化 → 液态玻璃 → 自定义 循环切换，记忆主题 |
 | 右键悬浮球 | 展开 / 切主题 / 退出 |
 | 点条目 | 粘贴到唤起前的输入框，成功后收成球 |
 
@@ -38,26 +39,29 @@
 
 ### 主 App（设置）能做什么
 
-- 主题切换：写入共享配置并**实时通知 Agent** 换肤
-- 模块开关（UI 就位，Agent 读取逻辑下一步接）
-- 「显示悬浮窗」按钮（通过 `DistributedNotificationCenter` 通知 Agent）
-- 辅助功能设置入口
+- 三张主题预览卡：扁平化 / 液态玻璃 / 自定义，点击即实时换肤
+- 自定义主题：6 套预设 + 渐变背景双色 + 圆角 / 不透明度 / 字体
+- 面板尺寸：宽度 + **高度**滑杆（拖面板边缘也可），实时同步
+- 强调色、模块开关、悬浮窗显隐、辅助功能入口
+- AI 设置：服务商预设（DeepSeek / OpenAI / Ollama / 自定义）、API 地址、模型、推理等级、联网搜索、Keychain Key、**连接测试**
 
 ### 预览
 
-| 苹果原生 | 二次元 | 悬浮球 |
+| 扁平化 | 液态玻璃 | 自定义 |
 |---|---|---|
-| ![apple](docs/assets/preview-apple.png) | ![anime](docs/assets/preview-anime.png) | ![ball](docs/assets/preview-ball.png) |
+| ![flat](docs/assets/preview-flat.png) | ![liquid](docs/assets/preview-liquid.png) | ![custom](docs/assets/preview-custom.png) |
 
 | 文本模板 | 快速启动 | 计算器 |
 |---|---|---|
 | ![paste](docs/assets/preview-module-paste.png) | ![launcher](docs/assets/preview-module-launcher.png) | ![calc](docs/assets/preview-module-calculator.png) |
 
-| AI 助手 | 主 App 设置 | 深色模式 |
+| AI 助手（Markdown / 流式） | 主 App 设置 | 深色 / 加高 |
 |---|---|---|
-| ![ai](docs/assets/preview-module-ai.png) | ![settings](docs/assets/preview-settings.png) | ![dark](docs/assets/preview-dark.png) |
+| ![ai](docs/assets/preview-module-ai.png) | ![settings](docs/assets/preview-settings.png) | ![dark](docs/assets/preview-liquid-dark.png) ![tall](docs/assets/preview-liquid-tall.png) |
 
----
+| Markdown 渲染细节 | 悬浮球（液态玻璃） | 悬浮球（自定义） |
+|---|---|---|
+| ![markdown](docs/assets/preview-markdown.png) | ![ball](docs/assets/preview-ball.png) | ![ball-custom](docs/assets/preview-ball-custom.png) |
 
 ## Xcode 工程
 
@@ -83,14 +87,15 @@ open Toolbox.xcodeproj
 ```
 Apps/
 ├── ToolboxAgent/     # LSUIElement 常驻，悬浮面板
-│   ├── Sources/      # 面板、悬浮球、动画、粘贴、热键、自检
+│   ├── Sources/      # 面板、悬浮球、模块页、Markdown、流式 AI、自检
 │   └── Info.plist    # LSUIElement=YES
 ├── ToolboxMain/      # 主 App（设置窗口）
 │   ├── Sources/      # SwiftUI 设置界面
 │   └── Info.plist
 └── Shared/           # 双 target 共享
     ├── SharedKeys.swift   # UserDefaults suite + 通知名
-    ├── Theme.swift        # ThemeID / ThemeTokens
+    ├── Theme.swift        # ThemeKind / ThemeTokens / 自定义主题配置
+    ├── DesignSystem.swift # IconTile / cardSurface / PillButton 等构件
     └── Permissions.swift  # 辅助功能检测
 ```
 
@@ -130,7 +135,7 @@ Apps/
 6. **存储**：配置/数据用版本化 JSON；缓存文件 + LRU；数据量大再上 SQLite。
 7. **密钥**：Keychain（Data Protection Keychain + access group），密钥不经 IPC。
 8. **AI**：MVP 只留接口（协议 + 设置骨架 + Keychain 通路），**不发起任何请求**；完整能力 v1.1。
-9. **主题**：三层 token + 可覆盖参数（动画速度/圆角/透明度）；当前实现 AppleFlat / AnimeFlat，Libra 待补。
+9. **主题**：三主题 —— 扁平化（纯色表面）/ 液态玻璃（macOS 26+ 真实 `NSGlassEffectView`，低版本毛玻璃+高光兜底）/ 自定义（预设 + 渐变 + 圆角 + 字体）。
 10. **主 App 不隐藏 Dock 图标**；AI 入口常驻可见、不折叠、不做隐藏开关。
 
 ---
@@ -140,8 +145,8 @@ Apps/
 1. **接受 Xcode license**，用 `xcodebuild` 验证双 target 构建（我可以立刻跑）。
 2. **粘贴数据落盘**：`modules/com.toolbox.paste/data.json`，分区 + 增删改，替换硬编码示例。
 3. **登录项常驻**：Agent 嵌入主 App `Contents/Library/LoginItems` + `SMAppService.loginItem`。
-4. **个性化补全**：Libra 主题、透明度滑杆、动画参数、窄条形态。
-5. **AI 接口占位**：面板内入口 + 设置页骨架（零请求）。
+4. **个性化补全**：更多自定义主题预设、动画参数、窄条形态。
+5. **AI 能力**：✅ 已接入 Markdown 渲染、流式输出、停止/重试/复制、服务商预设与连接测试。
 
 ---
 
