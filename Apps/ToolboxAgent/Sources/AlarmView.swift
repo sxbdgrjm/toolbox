@@ -419,9 +419,30 @@ struct AlarmEditorView: View {
     // MARK: 声音
 
     private var soundCard: some View {
-        card("提示音与停留", symbol: "speaker.wave.2") {
-            // 预设提示音：折叠起来，默认收起
-            DisclosureGroup(isExpanded: $presetsExpanded) {
+        card("提示音", symbol: "speaker.wave.2") {
+            // 预设提示音：点标题展开/折叠（不用 DisclosureGroup，避免面板非激活时点击无响应）
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(theme.tertiaryText)
+                    .rotationEffect(.degrees(presetsExpanded ? 90 : 0))
+                Text("预设提示音 · \(Alarm.soundPresets.count) 个")
+                    .font(.system(size: 10, weight: .medium, design: theme.fontDesign))
+                    .foregroundStyle(theme.primaryText)
+                Spacer(minLength: 4)
+                Text(currentSoundName)
+                    .font(.system(size: 9.5, design: theme.fontDesign))
+                    .foregroundStyle(theme.tertiaryText)
+                    .lineLimit(1)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture {
+                withAnimation(.easeOut(duration: 0.14)) {
+                    presetsExpanded.toggle()
+                }
+            }
+
+            if presetsExpanded {
                 LazyVGrid(
                     columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 4),
                     spacing: 5
@@ -430,20 +451,8 @@ struct AlarmEditorView: View {
                         presetChip(preset)
                     }
                 }
-                .padding(.top, 6)
-            } label: {
-                HStack(spacing: 6) {
-                    Text("预设提示音")
-                        .font(.system(size: 10, weight: .medium, design: theme.fontDesign))
-                        .foregroundStyle(theme.primaryText)
-                    Spacer(minLength: 4)
-                    Text(currentSoundName)
-                        .font(.system(size: 9.5, design: theme.fontDesign))
-                        .foregroundStyle(theme.tertiaryText)
-                        .lineLimit(1)
-                }
+                .transition(.opacity.combined(with: .offset(y: -4)))
             }
-            .tint(theme.accent)
 
             // 自定义音频（优先级高于预设）
             HStack(spacing: 6) {
@@ -477,11 +486,10 @@ struct AlarmEditorView: View {
                 ), range: 1...120, unit: "秒响一次")
             }
 
-            // 弹窗自动收起与提示音独立：收起到点会停止提示音
-            stepperRow("停留", value: Binding(
-                get: { max(alarm.popupDuration, 3) },
-                set: { alarm.popupDuration = $0 }
-            ), range: 3...600, unit: "秒后收起并停声")
+            Text("提示音按自己的循环/周期节奏播放，与弹窗停留时间无关；弹窗收起（到点或手动关闭）时停止提示音。")
+                .font(.system(size: 9, design: theme.fontDesign))
+                .foregroundStyle(theme.tertiaryText)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -505,6 +513,11 @@ struct AlarmEditorView: View {
                     AlarmCenter.shared.testFire(preparedAlarm())
                 }
             }
+
+            stepperRow("停留", value: Binding(
+                get: { max(alarm.popupDuration, 3) },
+                set: { alarm.popupDuration = $0 }
+            ), range: 3...600, unit: "秒后自动收起")
         }
     }
 

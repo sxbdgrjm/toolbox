@@ -101,7 +101,7 @@ struct Alarm: Identifiable, Codable, Equatable {
     var soundPath: String?
     /// 预设提示音名称（/System/Library/Sounds/<name>.aiff）；为空时用 Glass。
     var soundPreset: String?
-    var soundMode: AlarmSoundMode = .once
+    var soundMode: AlarmSoundMode = .loop
     var periodicInterval: Int = 5
     var popupDuration: Int = 12
     var createdAt: Date = Date()

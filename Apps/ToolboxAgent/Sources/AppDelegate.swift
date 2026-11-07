@@ -24,6 +24,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("local.toolbox.debugAlarm"),
+            object: nil,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                var alarm = Alarm(title: "试响调试", content: "debug notification", mode: .countdown, countdownSeconds: 1)
+                alarm.popupDuration = 30
+                AlarmCenter.shared.testFire(alarm)
+            }
+        }
+
+        DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name(SharedKeys.modulesChangedNotification),
             object: nil,
             queue: .main

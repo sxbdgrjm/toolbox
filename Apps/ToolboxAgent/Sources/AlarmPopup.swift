@@ -297,7 +297,8 @@ final class AlarmPopupController {
             backing: .buffered,
             defer: false
         )
-        panel.level = .statusBar
+        // 高于悬浮面板（statusBar=25），避免弹窗被面板挡住
+        panel.level = .popUpMenu
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
@@ -317,6 +318,7 @@ final class AlarmPopupController {
         panel.orderFrontRegardless()
 
         window = panel
+        AlarmDebug.log("show title=\(alarm.title) screen=\(screenFrame) target=\(target) level=\(panel.level.rawValue)")
 
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.30
@@ -341,6 +343,7 @@ final class AlarmPopupController {
             self.window?.orderOut(nil)
             self.window = nil
             self.closing = false
+            AlarmDebug.log("closed notify=\(notify)")
             if notify {
                 self.onDismissed?()
             }
@@ -363,6 +366,7 @@ final class AlarmPopupController {
     }
 
     private func scheduleAutoDismiss(seconds: Int) {
+        AlarmDebug.log("auto-dismiss in \(seconds)s")
         dismissTimer?.invalidate()
         let duration = TimeInterval(min(max(seconds, 3), 600))
         dismissTimer = Timer.scheduledTimer(withTimeInterval: duration, repeats: false) { [weak self] _ in
@@ -372,6 +376,26 @@ final class AlarmPopupController {
         }
         if let timer = dismissTimer {
             RunLoop.main.add(timer, forMode: .common)
+        }
+    }
+}
+
+
+// MARK: - 调试日志
+
+enum AlarmDebug {
+    private static let url = URL(fileURLWithPath: "/tmp/toolbox-alarm.log")
+
+    static func log(_ text: String) {
+        let line = "[\(Date())] \(text)\n"
+        guard let data = line.data(using: .utf8) else { return }
+        if FileManager.default.fileExists(atPath: url.path),
+           let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(data)
+            try? handle.close()
+        } else {
+            try? data.write(to: url)
         }
     }
 }
