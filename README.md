@@ -82,6 +82,12 @@
 |---|---|---|
 | ![dark](docs/assets/preview-frosted-dark.png) ![tall](docs/assets/preview-frosted-tall.png) | ![markdown](docs/assets/preview-markdown.png) | ![ball-flat](docs/assets/preview-ball-flat.png) ![ball](docs/assets/preview-ball.png) ![ball-custom](docs/assets/preview-ball-custom.png) |
 
+### 30 秒宣传片
+
+- 成片：`~/Desktop/Toolbox-宣传片-30s.mp4`（1920×1080 / 30fps / 原创配乐）
+- 生成脚本：`tools/promo/`（Pillow 逐帧 + AVFoundation 编码，改 UI 后可重跑）
+- 一键重建：`./tools/promo/build_promo.sh --force`
+
 
 ## Xcode 工程
 

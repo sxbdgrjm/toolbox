@@ -17,3 +17,12 @@ preview-*.png
 
 # 液态玻璃 Demo 构建产物
 Demos/LiquidGlassDemo/build/
+
+# 宣传片生成物（脚本入库，产物不入库）
+tools/promo/frames/
+tools/promo/score.wav
+tools/promo/encode
+tools/promo/still-*.jpg
+tools/promo/contact-sheet.jpg
+tools/promo/__pycache__/
+tools/promo/icon.png
