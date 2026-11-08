@@ -38,6 +38,7 @@
 | 点面板外 | 收成窗口徽标 |
 | 头部 🎨 | 扁平化 → 毛玻璃 → 自定义 循环切换，记忆主题 |
 | 头部 🔍 / `⌘F` | 全局搜索：模块、模板、启动项、闹钟、常用操作；↑↓ 选择、Enter 打开、esc 返回 |
+| 计时器 | 秒表（计次）/ 倒计时（快捷时长 + 自定义）；面板收起继续计时，倒计时到点弹窗提醒 |
 | 闹钟到点 | 右上角从屏幕外滑入弹窗（背景 / 主图 / 标题 / 内容 / 提示音 / 停留时长都可定制）；时间可直接输入或步进，重复时自动隐藏日期，编辑页带弹窗实时预览 |
 | 右键窗口徽标 | 展开 / 切主题 / 退出 |
 | 点条目 | 粘贴到唤起前的输入框，成功后收成球 |
@@ -72,6 +73,10 @@
 |---|---|---|
 | ![calc](docs/assets/preview-module-calculator.png) | ![ai](docs/assets/preview-module-ai.png) | ![settings](docs/assets/preview-settings.png) |
 
+| 计时器（秒表 / 倒计时） |
+|---|
+| ![timer](docs/assets/preview-timer-frosted.png) |
+
 | 深色 / 加高 | Markdown 渲染细节 | 窗口徽标（扁平化 / 毛玻璃 / 自定义） |
 |---|---|---|
 | ![dark](docs/assets/preview-frosted-dark.png) ![tall](docs/assets/preview-frosted-tall.png) | ![markdown](docs/assets/preview-markdown.png) | ![ball-flat](docs/assets/preview-ball-flat.png) ![ball](docs/assets/preview-ball.png) ![ball-custom](docs/assets/preview-ball-custom.png) |
@@ -101,7 +106,7 @@ open Toolbox.xcodeproj
 ```
 Apps/
 ├── ToolboxAgent/     # LSUIElement 常驻，悬浮面板
-│   ├── Sources/      # 面板、窗口徽标、模块页（含闹钟）、Markdown、流式 AI、自检
+│   ├── Sources/      # 面板、窗口徽标、模块页（含计时器 / 闹钟）、Markdown、流式 AI、自检
 │   └── Info.plist    # LSUIElement=YES
 ├── ToolboxMain/      # 主 App（设置窗口）
 │   ├── Sources/      # SwiftUI 设置界面

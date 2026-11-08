@@ -518,6 +518,8 @@ struct ExpandedView: View {
             return "\(launcherStore.entries.count) 个启动项"
         case .calculator:
             return "本地运算"
+        case .timer:
+            return "秒表 · 倒计时"
         case .alarm:
             let enabled = alarmStore.alarms.filter { $0.isEnabled }.count
             return enabled == 0 ? "暂无闹钟" : "\(enabled) 个已开启"
@@ -546,6 +548,8 @@ struct ExpandedView: View {
             )
         case .calculator:
             CalculatorView(theme: theme, onBecomeKey: actions.becomeKey)
+        case .timer:
+            TimerView(theme: theme, onBecomeKey: actions.becomeKey)
         case .alarm:
             AlarmView(
                 store: alarmStore,

@@ -137,6 +137,7 @@ struct SettingsView: View {
         ModuleToggle(id: "com.toolbox.paste", name: "文本模板", summary: "保存常用文本，复制或直接粘贴", symbol: "doc.text", enabled: true),
         ModuleToggle(id: "com.toolbox.launcher", name: "快速启动", summary: "网页 · 文件 · 文件夹", symbol: "square.grid.2x2", enabled: true),
         ModuleToggle(id: "com.toolbox.calc", name: "计算器", summary: "科学计算 · 单位换算", symbol: "function", enabled: true),
+        ModuleToggle(id: "com.toolbox.timer", name: "计时器", summary: "秒表 · 倒计时 · 到点弹窗", symbol: "timer", enabled: true),
         ModuleToggle(id: "com.toolbox.alarm", name: "闹钟", summary: "倒计时 · 定时 · 每周循环 · 弹窗提醒", symbol: "alarm", enabled: true),
         ModuleToggle(id: "com.toolbox.ai", name: "AI 助手", summary: "Markdown · 流式输出 · 联网搜索", symbol: "sparkles", enabled: true),
     ]
