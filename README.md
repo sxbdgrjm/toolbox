@@ -84,9 +84,10 @@
 
 ### 30 秒宣传片
 
-- 成片：`~/Desktop/Toolbox-宣传片-30s.mp4`（1920×1080 / 30fps / 纯音效，无音乐）
-- 生成脚本：`tools/promo/`（Pillow 逐帧 + AVFoundation 编码，改 UI 后可重跑）
-- 一键重建：`./tools/promo/build_promo.sh --force`
+- 平滑动效版：`~/Desktop/Toolbox-宣传片-30s.mp4`（1920×1080 / 30fps / 纯音效）
+- Keynote 版：`~/Desktop/Toolbox-宣传片-Keynote版.mp4` + 可编辑工程 `~/Desktop/Toolbox-Keynote演示.key`
+- 生成脚本：`tools/promo/`（Pillow 逐帧 + AVFoundation；Keynote 版用 AppleScript 生成并导出）
+- 一键重建：`./tools/promo/build_promo.sh --force` / `./tools/promo/build_keynote.sh --force`
 
 
 ## Xcode 工程

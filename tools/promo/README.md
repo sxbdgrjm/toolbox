@@ -17,19 +17,37 @@ tools/promo/
 ├── render_promo.py   # Pillow/numpy 逐帧渲染（900 帧）
 ├── make_sfx.py       # 纯音效设计 -> sfx.wav
 ├── encode.swift      # AVFoundation 编码 + 音轨混流
-├── build_promo.sh    # 一键渲染（见下）
+├── remux.swift       # 给 Keynote 导出的 m4v 混入音效
+├── keynote.applescript # Keynote deck 模板（路径由脚本替换）
+├── build_promo.sh    # 平滑动效版一键出片
+├── build_keynote.sh  # Keynote 版一键出片
 ├── frames/           # 临时 PNG 帧（gitignore）
 ├── sfx.wav           # 音效（gitignore，可重新生成）
 └── encode            # 编译后的编码器（gitignore）
 ```
 
-## 一键生成
+## 两种出片方式
+
+### A. 程序化 30s 宣传片（平滑动效）
 
 ```bash
 ./tools/promo/build_promo.sh
 ```
 
-输出到桌面。首次运行会编译编码器；不会自动覆盖已有视频，除非加 `--force`。
+输出到桌面：`~/Desktop/Toolbox-宣传片-30s.mp4`。首次运行会编译编码器；不会自动覆盖已有视频，除非加 `--force`。
+
+### B. Keynote 演示 + 导出（可编辑）
+
+```bash
+./tools/promo/build_keynote.sh
+```
+
+需要本机安装 Keynote（当前机器是 `/Applications/Keynote Creator Studio.app`，bundle id `com.apple.Keynote`）。输出：
+
+- `~/Desktop/Toolbox-Keynote演示.key`：7 页、16:9、含演讲备注、自动放映；
+- `~/Desktop/Toolbox-宣传片-Keynote版.mp4`：Keynote 导出的 30s 影片 + 纯音效。
+
+Keynote 脚本在 `keynote.applescript`，页面/时长/备注可直接改；`build_keynote.sh` 会把绝对路径替换进去再跑 osascript。
 
 ## 分步
 
