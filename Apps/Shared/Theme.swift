@@ -383,16 +383,12 @@ struct ThemeTokens {
             ballSize: 56,
             cornerRadius: cornerRadius,
             opacity: opacity,
-            backdrop: .glass(tint: Color.white.opacity(0.10)),
+            // 与 Demo 验证结果一致：系统 Clear 玻璃 + 10% 中性白雾
+            backdrop: .glass(tint: Color.white.opacity(0.0)),
             panelTint: AnyShapeStyle(
-                LinearGradient(
-                    colors: [
-                        Color.adaptive(light: Color.white.opacity(0.34), dark: Color.white.opacity(0.10)),
-                        Color.adaptive(light: Color.white.opacity(0.04), dark: Color.white.opacity(0.02)),
-                        Color.adaptive(light: Color.white.opacity(0.12), dark: Color.white.opacity(0.04)),
-                    ],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
+                Color.adaptive(
+                    light: Color.white.opacity(0.10),
+                    dark: Color.white.opacity(0.06)
                 )
             ),
             panelHighlight: Color.adaptive(light: Color.white.opacity(0.88), dark: Color.white.opacity(0.24)),

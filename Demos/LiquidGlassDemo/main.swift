@@ -52,13 +52,22 @@ struct DemoRootView: View {
     let mode: GlassMode
     let styleTitle: String
     let tintName: String
+    let veilTitle: String
+    let veilOpacity: Double
     let onToggleMode: () -> Void
     let onCycleStyle: () -> Void
     let onCycleTint: () -> Void
+    let onCycleVeil: () -> Void
     let onQuit: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        ZStack {
+            if veilOpacity > 0 {
+                Color.white.opacity(veilOpacity)
+                    .ignoresSafeArea()
+            }
+
+            VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 9) {
                 Image(systemName: "drop.fill")
                     .font(.system(size: 18, weight: .semibold))
@@ -106,6 +115,12 @@ struct DemoRootView: View {
                 .buttonStyle(.bordered)
                 .disabled(mode == .frosted)
 
+                Button(action: onCycleVeil) {
+                    Label("浓度：\(veilTitle)", systemImage: "circle.dotted")
+                }
+                .buttonStyle(.bordered)
+                .disabled(mode == .frosted)
+
                 Spacer(minLength: 0)
             }
             .controlSize(.small)
@@ -113,8 +128,10 @@ struct DemoRootView: View {
             Text("拖动窗口：按住窗口空白处拖动（或点按钮换位置）")
                 .font(.system(size: 9))
                 .foregroundStyle(.tertiary)
+            }
+            .padding(18)
+            .frame(width: 440, height: 240)
         }
-        .padding(18)
         .frame(width: 440, height: 240)
     }
 
@@ -123,7 +140,7 @@ struct DemoRootView: View {
         lines.append("系统：\(systemVersion)")
         lines.append(glassAvailable ? "NSGlassEffectView：可用（macOS 26+）" : "NSGlassEffectView：不可用（降级毛玻璃）")
         if mode == .liquid {
-            lines.append("当前材质：真·液态玻璃 · \(styleTitle) · Tint \(tintName)")
+            lines.append("当前材质：真·液态玻璃 · \(styleTitle) · Tint \(tintName) · 白雾 \(veilTitle)")
         } else {
             lines.append("当前材质：毛玻璃 NSVisualEffectView(.hudWindow)")
         }
@@ -163,8 +180,10 @@ final class DemoWindow: NSWindow {
 final class DemoAppDelegate: NSObject, NSApplicationDelegate {
     private var window: DemoWindow!
     private var mode: GlassMode = .liquid
-    private var styleIndex: GlassStyleIndex = .regular
+    private var styleIndex: GlassStyleIndex = .clear
     private var tintIndex = 0
+    private var veilIndex = 2
+    private let veils: [Double] = [0, 0.06, 0.10, 0.14, 0.20]
 
     private let size = NSSize(width: 440, height: 240)
     private let tints: [DemoTint] = [
@@ -214,9 +233,12 @@ final class DemoAppDelegate: NSObject, NSApplicationDelegate {
             mode: mode,
             styleTitle: styleIndex.title,
             tintName: tints[tintIndex].name,
+            veilTitle: veilTitle,
+            veilOpacity: mode == .liquid ? veils[veilIndex] : 0,
             onToggleMode: { [weak self] in self?.toggleMode() },
             onCycleStyle: { [weak self] in self?.cycleStyle() },
             onCycleTint: { [weak self] in self?.cycleTint() },
+            onCycleVeil: { [weak self] in self?.cycleVeil() },
             onQuit: { NSApp.terminate(nil) }
         )
         let hosting = NSHostingView(rootView: root)
@@ -233,7 +255,7 @@ final class DemoAppDelegate: NSObject, NSApplicationDelegate {
                 glass.autoresizingMask = [.width, .height]
                 glass.contentView = hosting
                 window.contentView = glass
-                DemoLog.log("content=NSGlassEffectView style=\(styleIndex.title) tint=\(tints[tintIndex].name)")
+                DemoLog.log("content=NSGlassEffectView style=\(styleIndex.title) tint=\(tints[tintIndex].name) veil=\(veilTitle)")
                 return
             }
         }
@@ -268,6 +290,15 @@ final class DemoAppDelegate: NSObject, NSApplicationDelegate {
 
     private func cycleTint() {
         tintIndex = (tintIndex + 1) % tints.count
+        installContent()
+    }
+
+    private var veilTitle: String {
+        veils[veilIndex] == 0 ? "无" : "\(Int(veils[veilIndex] * 100))%"
+    }
+
+    private func cycleVeil() {
+        veilIndex = (veilIndex + 1) % veils.count
         installContent()
     }
 }

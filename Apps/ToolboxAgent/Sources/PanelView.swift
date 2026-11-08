@@ -25,15 +25,16 @@ struct LiquidGlassBackground: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSGlassEffectView {
         let view = NSGlassEffectView()
-        view.style = .regular
+        view.style = .clear
         view.cornerRadius = cornerRadius
-        view.tintColor = NSColor(tint)
+        view.tintColor = nil
         return view
     }
 
     func updateNSView(_ view: NSGlassEffectView, context: Context) {
+        view.style = .clear
         view.cornerRadius = cornerRadius
-        view.tintColor = NSColor(tint)
+        view.tintColor = nil
     }
 }
 
@@ -47,22 +48,17 @@ struct SimulatedGlassBackground: View {
         ZStack {
             LinearGradient(
                 colors: [
-                    Color.adaptive(light: Color.white.opacity(0.68), dark: Color.white.opacity(0.16)),
-                    Color.adaptive(light: Color.white.opacity(0.44), dark: Color.white.opacity(0.07)),
+                    Color.adaptive(light: Color.white.opacity(0.34), dark: Color.white.opacity(0.12)),
+                    Color.adaptive(light: Color.white.opacity(0.16), dark: Color.white.opacity(0.05)),
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
             RadialGradient(
-                colors: [Color.adaptive(light: Color.white.opacity(0.52), dark: Color.white.opacity(0.10)), Color.clear],
+                colors: [Color.adaptive(light: Color.white.opacity(0.22), dark: Color.white.opacity(0.08)), Color.clear],
                 center: .init(x: 0.18, y: 0.02),
                 startRadius: 2,
-                endRadius: 320
-            )
-            LinearGradient(
-                colors: [Color.clear, tint.opacity(0.45)],
-                startPoint: .center,
-                endPoint: .bottomTrailing
+                endRadius: 300
             )
         }
     }
@@ -160,31 +156,6 @@ struct PanelView: View {
                 Rectangle().fill(tint)
             }
 
-            if theme.isGlass {
-                // 玻璃的折射：左上柔光 + 右下染色 + 底边反光
-                RadialGradient(
-                    colors: [Color.adaptive(light: Color.white.opacity(0.30), dark: Color.white.opacity(0.08)), Color.clear],
-                    center: .init(x: 0.22, y: 0.04),
-                    startRadius: 2,
-                    endRadius: 300
-                )
-                .allowsHitTesting(false)
-
-                RadialGradient(
-                    colors: [Color.adaptive(light: Color.white.opacity(0.22), dark: Color.white.opacity(0.06)), Color.clear],
-                    center: .bottomTrailing,
-                    startRadius: 2,
-                    endRadius: 320
-                )
-                .allowsHitTesting(false)
-
-                LinearGradient(
-                    colors: [Color.clear, Color.white.opacity(0.10)],
-                    startPoint: .center,
-                    endPoint: .bottom
-                )
-                .allowsHitTesting(false)
-            }
         }
         .opacity(theme.opacity)
     }
