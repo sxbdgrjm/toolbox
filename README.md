@@ -3,10 +3,11 @@
 > 一个常驻桌面的模块化悬浮工具箱：按 `⌘⇧Space` 唤出，面板里装常用文本片段，点一下直接粘贴到当前输入框。
 > 支持拖动、收缩成窗口徽标、弹簧展开、**扁平化 / 毛玻璃 / 自定义三主题**；面板高度可自定义（拖下边缘或设置滑杆），主 App 负责设置，关掉主 App 悬浮窗照常工作。
 >
+> 位置：`~/Desktop/toolbox` · 开发日志：[DEVLOG.md](DEVLOG.md)
 > 技术栈：Swift 6 / SwiftUI / AppKit · 部署目标 macOS 14+ · 双进程（主 App + LSUIElement Agent）
 > 状态：**双 App 可运行（M0 竖切 + M1 形态/主题）；Xcode 工程已重新生成（含全部源文件与 AVFoundation），`xcodebuild` 待接受 license 后验证**
 > 视觉：**2026-11-07 二阶段** —— 三主题（扁平化 / 毛玻璃 / 自定义）+ 高度自定义 + AI Markdown/流式输出（见 [06-visual-refresh.md](docs/06-visual-refresh.md)）
-> 日期：2026-11-07
+> 最近更新：2026-11-08
 
 ---
 
@@ -98,12 +99,14 @@ open Toolbox.xcodeproj
 生成命令：
 
 ```bash
+# 本机已保留 .tools/xcodegen；新机器可 brew install xcodegen 后直接执行 xcodegen generate
 .tools/xcodegen/xcodegen/bin/xcodegen generate --spec project.yml
 ```
 
 结构：
 
 ```
+DEVLOG.md             # 开发日志（长期维护入口）
 Apps/
 ├── ToolboxAgent/     # LSUIElement 常驻，悬浮面板
 │   ├── Sources/      # 面板、窗口徽标、模块页（含计时器 / 闹钟）、Markdown、流式 AI、自检
@@ -132,6 +135,7 @@ Apps/
 
 | 文档 | 内容 | 什么时候读 |
 |---|---|---|
+| [DEVLOG.md](DEVLOG.md) | **开发日志**：时间线、决策记录、维护约定、待办/路线图 | 每次开发前后 |
 | [01-architecture.md](docs/01-architecture.md) | 双进程、窗口/焦点、粘贴链路、存储、安全、工程结构 | **先读** |
 | [02-plugin-protocol.md](docs/02-plugin-protocol.md) | 模块协议、Manifest、能力声明、四模块契约 | 写模块前 |
 | [03-mvp-plan.md](docs/03-mvp-plan.md) | M0~M7 里程碑、验收、测试矩阵、发布清单 | 排期与执行 |

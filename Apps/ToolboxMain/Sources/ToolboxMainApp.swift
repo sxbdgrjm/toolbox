@@ -213,7 +213,7 @@ struct SettingsView: View {
                 HStack(spacing: 7) {
                     Text("工具箱")
                         .font(.system(size: 20, weight: .bold))
-                    Text("v0.3.0")
+                    Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.3.0")")
                         .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 6)
