@@ -84,7 +84,7 @@
 
 ### 30 秒宣传片
 
-- 成片：`~/Desktop/Toolbox-宣传片-30s.mp4`（1920×1080 / 30fps / 原创配乐）
+- 成片：`~/Desktop/Toolbox-宣传片-30s.mp4`（1920×1080 / 30fps / 纯音效，无音乐）
 - 生成脚本：`tools/promo/`（Pillow 逐帧 + AVFoundation 编码，改 UI 后可重跑）
 - 一键重建：`./tools/promo/build_promo.sh --force`
 

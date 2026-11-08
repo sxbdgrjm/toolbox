@@ -26,15 +26,15 @@ if [ ! -x "$PROMO/encode" ]; then
     -framework CoreVideo -framework Foundation
 fi
 
-if [ ! -f "$PROMO/score.wav" ]; then
-  echo "==> 生成配乐"
-  "$PY" "$PROMO/make_audio.py"
+if [ ! -f "$PROMO/sfx.wav" ]; then
+  echo "==> 生成音效"
+  "$PY" "$PROMO/make_sfx.py"
 fi
 
 echo "==> 渲染帧"
 "$PY" "$PROMO/render_promo.py" --full
 
 echo "==> 编码 + 混音"
-"$PROMO/encode" "$PROMO/frames" "$OUT" "$PROMO/score.wav"
+"$PROMO/encode" "$PROMO/frames" "$OUT" "$PROMO/sfx.wav"
 rm -rf "$PROMO/frames"
 echo "完成：$OUT"

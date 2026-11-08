@@ -26,3 +26,6 @@ tools/promo/still-*.jpg
 tools/promo/contact-sheet.jpg
 tools/promo/__pycache__/
 tools/promo/icon.png
+tools/promo/sfx.wav
+tools/promo/remux
+tools/promo/remux.swift
