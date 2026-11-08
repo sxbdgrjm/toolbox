@@ -381,7 +381,6 @@ final class PanelController {
     // MARK: - 打开主 App
 
     func openMainApp() {
-        appendOpenLog("openMainApp triggered")
         // 右键菜单/状态栏菜单还在跟踪时，直接激活会被系统忽略。
         // 先让当前事件循环结束，再统一走 NSWorkspace 打开（已运行则激活）。
         DispatchQueue.main.async { [weak self] in
@@ -408,7 +407,6 @@ final class PanelController {
             .appendingPathComponent("ToolboxMain.app")
         let candidate = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "local.toolbox.main")
             ?? sibling
-        appendOpenLog("candidate=\(candidate.path) exists=\(FileManager.default.fileExists(atPath: candidate.path))")
 
         guard FileManager.default.fileExists(atPath: candidate.path) else {
             presentMissingMainAppAlert()
@@ -426,27 +424,12 @@ final class PanelController {
             DispatchQueue.main.async {
                 guard let self else { return }
                 if let error {
-                    self.appendOpenLog("openApplication error=\(error)")
+                    NSLog("openMainApp failed: \(error)")
                     self.presentMissingMainAppAlert()
                     return
                 }
                 app?.activate(options: [.activateAllWindows])
-                self.appendOpenLog("opened bundle=\(app?.bundleIdentifier ?? "nil") pid=\(app?.processIdentifier ?? -1)")
             }
-        }
-    }
-
-    private func appendOpenLog(_ text: String) {
-        let line = "[\(Date())] \(text)\n"
-        let url = URL(fileURLWithPath: "/tmp/toolbox-open.log")
-        guard let data = line.data(using: .utf8) else { return }
-        if FileManager.default.fileExists(atPath: url.path),
-           let handle = try? FileHandle(forWritingTo: url) {
-            handle.seekToEndOfFile()
-            handle.write(data)
-            try? handle.close()
-        } else {
-            try? data.write(to: url)
         }
     }
 
@@ -481,16 +464,6 @@ final class PanelController {
             }
         } else {
             model.statusText = "已复制 · 授权辅助功能后可直接粘贴"
-        }
-    }
-
-    /// 调试：把真实悬浮面板窗口内容截一张图，用于核对白条 / 布局。
-    func debugSnapshotPanel(to path: String) {
-        guard let view = panel.contentView,
-              let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
-        view.cacheDisplay(in: view.bounds, to: rep)
-        if let png = rep.representation(using: .png, properties: [:]) {
-            try? png.write(to: URL(fileURLWithPath: path))
         }
     }
 

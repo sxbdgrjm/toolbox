@@ -7,7 +7,7 @@ enum SelfTest {
     static func run() -> Bool {
         var passed = true
 
-        let theme = ThemeTokens.tokens(for: .liquid)
+        let theme = ThemeTokens.tokens(for: .frosted)
         let size = theme.panelSize
         let panel = FloatingPanel(contentRect: NSRect(origin: .zero, size: size))
         let model = PanelModel()
@@ -32,7 +32,6 @@ enum SelfTest {
         print("[selftest] accessibility trusted = \(Permissions.isAccessibilityTrusted)")
         print("[selftest] templates = \(PasteStore().templates.count)")
         print("[selftest] themes = \(ThemeKind.allCases.map(\.displayName).joined(separator: ", "))")
-        print("[selftest] liquid glass support = \(LiquidGlassSupport.isAvailable)")
         var weeklyAlarm = Alarm(title: "test", mode: .scheduled, scheduledDate: Date().addingTimeInterval(60), repeatWeekdays: [2, 3, 4, 5, 6])
         weeklyAlarm.isEnabled = true
         weeklyAlarm.refreshFireDate()
@@ -51,11 +50,11 @@ enum SelfTest {
     private static func renderPreviews() {
         // 首页：三套主题 + 深色 + 加高
         renderPreview(theme: .flat, name: "preview-flat.png")
-        renderPreview(theme: .liquid, name: "preview-liquid.png")
-        renderPreview(theme: .liquid, name: "preview-liquid-dark.png", dark: true)
-        renderPreview(theme: .liquid, name: "preview-liquid-tall.png", height: 560)
+        renderPreview(theme: .frosted, name: "preview-frosted.png")
+        renderPreview(theme: .frosted, name: "preview-frosted-dark.png", dark: true)
+        renderPreview(theme: .frosted, name: "preview-frosted-tall.png", height: 560)
         renderPreview(theme: .custom, name: "preview-custom.png")
-        renderPreview(theme: .liquid, name: "preview-search.png", searching: true, query: "git")
+        renderPreview(theme: .frosted, name: "preview-search.png", searching: true, query: "git")
 
         // 管理态
         renderPreview(theme: .flat, name: "preview-manage-flat.png", managing: true)
@@ -73,7 +72,7 @@ enum SelfTest {
 
         // 收起态窗口徽标
         renderBallPreview(theme: .flat, name: "preview-ball-flat.png", shadow: true)
-        renderBallPreview(theme: .liquid, name: "preview-ball.png", shadow: true)
+        renderBallPreview(theme: .frosted, name: "preview-ball.png", shadow: true)
         renderBallPreview(theme: .custom, name: "preview-ball-custom.png", shadow: true)
 
         renderMarkdownPreview()
@@ -161,7 +160,7 @@ enum SelfTest {
 
     @MainActor
     private static func renderMarkdownPreview() {
-        let theme = ThemeTokens.tokens(for: .liquid)
+        let theme = ThemeTokens.tokens(for: .frosted)
         let sample = """
         ## 文本模板怎么用
 
@@ -274,7 +273,7 @@ enum SelfTest {
         expandPresets: Bool,
         name: String
     ) {
-        let theme = ThemeTokens.tokens(for: .liquid)
+        let theme = ThemeTokens.tokens(for: .frosted)
         let store = AlarmStore(loadsFromDisk: false)
         store.fillSamplesForPreview()
 
@@ -320,7 +319,7 @@ enum SelfTest {
             .padding(.vertical, 8)
         }
         .frame(width: 376, height: height)
-        .background(SimulatedGlassBackground(theme: theme, tint: Color.white.opacity(0.18)))
+        .background(SimulatedFrostedBackground())
         .clipShape(RoundedRectangle(cornerRadius: theme.cornerRadius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: theme.cornerRadius, style: .continuous)

@@ -8,38 +8,80 @@
 
 /* Begin PBXBuildFile section */
 		14582E69339A10F29D3DB515 /* PanelFrameAnimator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CA13BE3EBAE099199CA0113 /* PanelFrameAnimator.swift */; };
+		17567197765DD0C668682704 /* MainPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B1632BC21CA2658AADE6238 /* MainPreview.swift */; };
 		1C5642329BC98A135F417436 /* HotKeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5202B9F268BA34D7C941855F /* HotKeyManager.swift */; };
+		2297A2E5B9D1356327C4B4F0 /* LauncherStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3A5202281F9897C01F0AAEF /* LauncherStore.swift */; };
+		26186B0B3CDAF2625C6FFA4C /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD308C986C3A2584BE038934 /* Keychain.swift */; };
+		27F427E239C44567EC3F44A9 /* AlarmView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E795D41A75B6C540127D1588 /* AlarmView.swift */; };
+		35D23DAD443471AEDD71E468 /* AIChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D87A042923E11154555E580 /* AIChatView.swift */; };
 		47E5B2EAF3B538CE6C0FFE45 /* SelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A97514A8F3275DE8A52A1630 /* SelfTest.swift */; };
+		4E90F6F1B47B3A600318CCB3 /* AlarmCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = EED097BB5EC294A644D4F1B0 /* AlarmCenter.swift */; };
 		4F0C9BD25D225D58C645EF69 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69AE06E94E1B1651D20920D6 /* AppDelegate.swift */; };
+		52E9E39B2FBA0B4F9AF17A99 /* StoreFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 455FC68E28E61FB5A912A3F7 /* StoreFile.swift */; };
+		53AEB037C0571ABD1946E7AC /* StoreFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 455FC68E28E61FB5A912A3F7 /* StoreFile.swift */; };
+		59143C2EAC9A103B35133578 /* SettingsDesign.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80BD489264503185456FE050 /* SettingsDesign.swift */; };
 		59194572E3EE2E15D37C27AF /* Permissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50BDA664A59A92DF00092454 /* Permissions.swift */; };
+		6B71B4FE18F5C21E10FE1BFE /* ModulesViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42A5E62C3B9C10F924161C0C /* ModulesViews.swift */; };
+		79C4F5A7D62419CB28A1D209 /* AIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA8FE518F0050DEEB73BAA0D /* AIService.swift */; };
 		7BC9CC779AA9E90819104C30 /* PasteService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B54E0DE5CA5F27FF62CABC74 /* PasteService.swift */; };
+		7C14B2519A331FA08AE1C22D /* PasteStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1D14813B9BFD0F3013B4DE1 /* PasteStore.swift */; };
+		7C45E15087CC492B5486E52B /* MarkdownView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6E1BBE3F3F8E1702E532738 /* MarkdownView.swift */; };
 		872452E818EF8A9DB01C139B /* PanelController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C957B6BB51A368696C03C96C /* PanelController.swift */; };
+		8B05B61ADA33FDF0A4CABAA9 /* PasteModuleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C6EE1C3B08AADF68F2B8D13 /* PasteModuleView.swift */; };
 		94FE3A0A97DD6A44EC55642F /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = C86BAF505495C169D76C05D6 /* main.swift */; };
 		97C45A079E91D1BB60E39299 /* PanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64DDFBC919CC85276D4FCDE2 /* PanelView.swift */; };
+		A35A12695F706EECA899A8AA /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE84F9604A576BD8BB5BDC52 /* SearchView.swift */; };
 		ADD5DDEC802F4A7410AACD23 /* SharedKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC6F8C19E4E506AE7DBBA939 /* SharedKeys.swift */; };
 		B757455757B2C4991CCD0EBB /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1985A5DB6E3A9EB2ADF03F27 /* Theme.swift */; };
+		C3AD86C35B23B11133A96A35 /* AlarmPopup.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB3D2092A674B14AD9D611B7 /* AlarmPopup.swift */; };
 		CDBA361B92CFC06CE65FF914 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1985A5DB6E3A9EB2ADF03F27 /* Theme.swift */; };
+		CE346437010F9BF1C4F9B4B4 /* WebSearchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DC2315B3DC869B7701582BD /* WebSearchService.swift */; };
+		D9E023980EBCDD4F6D4CDD81 /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59BC5D28D6EB439CA98BC409 /* DesignSystem.swift */; };
 		DB316ECC9D00F07E3E9F637E /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54403E56B15477480A175AEE /* Models.swift */; };
 		E4E4B2A1E9D0F187AD9C1F84 /* ToolboxMainApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1ECF18C777459BDCEE6EB54 /* ToolboxMainApp.swift */; };
+		E64264D2CB1C7F00125F77CD /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59BC5D28D6EB439CA98BC409 /* DesignSystem.swift */; };
+		E73162287D6427781880348C /* AlarmModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A2EECD2E0753556FC0CF169 /* AlarmModels.swift */; };
 		EFC5F0BDDA260EDFE54BFF2A /* SharedKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC6F8C19E4E506AE7DBBA939 /* SharedKeys.swift */; };
+		F37143B7FABA33BFC1CF8927 /* PanelLauncher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E2F8662F384D9FED158643D /* PanelLauncher.swift */; };
 		F5D90F086F753C7451512D18 /* Permissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50BDA664A59A92DF00092454 /* Permissions.swift */; };
+		FE899E6AFD95B38FCCC69B76 /* AlarmStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99BE471D7793214CD7121AB7 /* AlarmStore.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		1985A5DB6E3A9EB2ADF03F27 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		1B71BC38B264EBC95AE72A5D /* ToolboxMain.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ToolboxMain.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1D87A042923E11154555E580 /* AIChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIChatView.swift; sourceTree = "<group>"; };
+		1E2F8662F384D9FED158643D /* PanelLauncher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelLauncher.swift; sourceTree = "<group>"; };
+		3A2EECD2E0753556FC0CF169 /* AlarmModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlarmModels.swift; sourceTree = "<group>"; };
+		3DC2315B3DC869B7701582BD /* WebSearchService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSearchService.swift; sourceTree = "<group>"; };
+		42A5E62C3B9C10F924161C0C /* ModulesViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModulesViews.swift; sourceTree = "<group>"; };
+		455FC68E28E61FB5A912A3F7 /* StoreFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreFile.swift; sourceTree = "<group>"; };
+		4B1632BC21CA2658AADE6238 /* MainPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainPreview.swift; sourceTree = "<group>"; };
 		50BDA664A59A92DF00092454 /* Permissions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Permissions.swift; sourceTree = "<group>"; };
 		5202B9F268BA34D7C941855F /* HotKeyManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HotKeyManager.swift; sourceTree = "<group>"; };
 		54403E56B15477480A175AEE /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		59BC5D28D6EB439CA98BC409 /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
+		5C6EE1C3B08AADF68F2B8D13 /* PasteModuleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasteModuleView.swift; sourceTree = "<group>"; };
 		64DDFBC919CC85276D4FCDE2 /* PanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelView.swift; sourceTree = "<group>"; };
 		69AE06E94E1B1651D20920D6 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		80BD489264503185456FE050 /* SettingsDesign.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsDesign.swift; sourceTree = "<group>"; };
+		99BE471D7793214CD7121AB7 /* AlarmStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlarmStore.swift; sourceTree = "<group>"; };
 		9CA13BE3EBAE099199CA0113 /* PanelFrameAnimator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelFrameAnimator.swift; sourceTree = "<group>"; };
 		A97514A8F3275DE8A52A1630 /* SelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfTest.swift; sourceTree = "<group>"; };
 		B54E0DE5CA5F27FF62CABC74 /* PasteService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasteService.swift; sourceTree = "<group>"; };
+		BA8FE518F0050DEEB73BAA0D /* AIService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIService.swift; sourceTree = "<group>"; };
+		BE84F9604A576BD8BB5BDC52 /* SearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchView.swift; sourceTree = "<group>"; };
 		C1ECF18C777459BDCEE6EB54 /* ToolboxMainApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolboxMainApp.swift; sourceTree = "<group>"; };
 		C86BAF505495C169D76C05D6 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		C957B6BB51A368696C03C96C /* PanelController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelController.swift; sourceTree = "<group>"; };
 		D13E95A4C4E93BFC3EAA2342 /* ToolboxAgent.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ToolboxAgent.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D1D14813B9BFD0F3013B4DE1 /* PasteStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasteStore.swift; sourceTree = "<group>"; };
+		DD308C986C3A2584BE038934 /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
+		E3A5202281F9897C01F0AAEF /* LauncherStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LauncherStore.swift; sourceTree = "<group>"; };
+		E795D41A75B6C540127D1588 /* AlarmView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlarmView.swift; sourceTree = "<group>"; };
+		EB3D2092A674B14AD9D611B7 /* AlarmPopup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlarmPopup.swift; sourceTree = "<group>"; };
+		EED097BB5EC294A644D4F1B0 /* AlarmCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlarmCenter.swift; sourceTree = "<group>"; };
+		F6E1BBE3F3F8E1702E532738 /* MarkdownView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownView.swift; sourceTree = "<group>"; };
 		FC6F8C19E4E506AE7DBBA939 /* SharedKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedKeys.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -47,15 +89,30 @@
 		03C595770CEC9D387D8B4F8C /* Sources */ = {
 			isa = PBXGroup;
 			children = (
+				1D87A042923E11154555E580 /* AIChatView.swift */,
+				BA8FE518F0050DEEB73BAA0D /* AIService.swift */,
+				EED097BB5EC294A644D4F1B0 /* AlarmCenter.swift */,
+				3A2EECD2E0753556FC0CF169 /* AlarmModels.swift */,
+				EB3D2092A674B14AD9D611B7 /* AlarmPopup.swift */,
+				99BE471D7793214CD7121AB7 /* AlarmStore.swift */,
+				E795D41A75B6C540127D1588 /* AlarmView.swift */,
 				69AE06E94E1B1651D20920D6 /* AppDelegate.swift */,
 				5202B9F268BA34D7C941855F /* HotKeyManager.swift */,
+				DD308C986C3A2584BE038934 /* Keychain.swift */,
+				E3A5202281F9897C01F0AAEF /* LauncherStore.swift */,
 				C86BAF505495C169D76C05D6 /* main.swift */,
+				F6E1BBE3F3F8E1702E532738 /* MarkdownView.swift */,
 				54403E56B15477480A175AEE /* Models.swift */,
+				42A5E62C3B9C10F924161C0C /* ModulesViews.swift */,
 				C957B6BB51A368696C03C96C /* PanelController.swift */,
 				9CA13BE3EBAE099199CA0113 /* PanelFrameAnimator.swift */,
 				64DDFBC919CC85276D4FCDE2 /* PanelView.swift */,
+				5C6EE1C3B08AADF68F2B8D13 /* PasteModuleView.swift */,
 				B54E0DE5CA5F27FF62CABC74 /* PasteService.swift */,
+				D1D14813B9BFD0F3013B4DE1 /* PasteStore.swift */,
+				BE84F9604A576BD8BB5BDC52 /* SearchView.swift */,
 				A97514A8F3275DE8A52A1630 /* SelfTest.swift */,
+				3DC2315B3DC869B7701582BD /* WebSearchService.swift */,
 			);
 			path = Sources;
 			sourceTree = "<group>";
@@ -63,6 +120,9 @@
 		21E0AB649B88F1438801AD21 /* Sources */ = {
 			isa = PBXGroup;
 			children = (
+				4B1632BC21CA2658AADE6238 /* MainPreview.swift */,
+				1E2F8662F384D9FED158643D /* PanelLauncher.swift */,
+				80BD489264503185456FE050 /* SettingsDesign.swift */,
 				C1ECF18C777459BDCEE6EB54 /* ToolboxMainApp.swift */,
 			);
 			path = Sources;
@@ -87,8 +147,10 @@
 		C7C92F8EBB251B1A35D20543 /* Shared */ = {
 			isa = PBXGroup;
 			children = (
+				59BC5D28D6EB439CA98BC409 /* DesignSystem.swift */,
 				50BDA664A59A92DF00092454 /* Permissions.swift */,
 				FC6F8C19E4E506AE7DBBA939 /* SharedKeys.swift */,
+				455FC68E28E61FB5A912A3F7 /* StoreFile.swift */,
 				1985A5DB6E3A9EB2ADF03F27 /* Theme.swift */,
 			);
 			path = Shared;
@@ -202,17 +264,34 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				35D23DAD443471AEDD71E468 /* AIChatView.swift in Sources */,
+				79C4F5A7D62419CB28A1D209 /* AIService.swift in Sources */,
+				4E90F6F1B47B3A600318CCB3 /* AlarmCenter.swift in Sources */,
+				E73162287D6427781880348C /* AlarmModels.swift in Sources */,
+				C3AD86C35B23B11133A96A35 /* AlarmPopup.swift in Sources */,
+				FE899E6AFD95B38FCCC69B76 /* AlarmStore.swift in Sources */,
+				27F427E239C44567EC3F44A9 /* AlarmView.swift in Sources */,
 				4F0C9BD25D225D58C645EF69 /* AppDelegate.swift in Sources */,
+				D9E023980EBCDD4F6D4CDD81 /* DesignSystem.swift in Sources */,
 				1C5642329BC98A135F417436 /* HotKeyManager.swift in Sources */,
+				26186B0B3CDAF2625C6FFA4C /* Keychain.swift in Sources */,
+				2297A2E5B9D1356327C4B4F0 /* LauncherStore.swift in Sources */,
+				7C45E15087CC492B5486E52B /* MarkdownView.swift in Sources */,
 				DB316ECC9D00F07E3E9F637E /* Models.swift in Sources */,
+				6B71B4FE18F5C21E10FE1BFE /* ModulesViews.swift in Sources */,
 				872452E818EF8A9DB01C139B /* PanelController.swift in Sources */,
 				14582E69339A10F29D3DB515 /* PanelFrameAnimator.swift in Sources */,
 				97C45A079E91D1BB60E39299 /* PanelView.swift in Sources */,
+				8B05B61ADA33FDF0A4CABAA9 /* PasteModuleView.swift in Sources */,
 				7BC9CC779AA9E90819104C30 /* PasteService.swift in Sources */,
+				7C14B2519A331FA08AE1C22D /* PasteStore.swift in Sources */,
 				F5D90F086F753C7451512D18 /* Permissions.swift in Sources */,
+				A35A12695F706EECA899A8AA /* SearchView.swift in Sources */,
 				47E5B2EAF3B538CE6C0FFE45 /* SelfTest.swift in Sources */,
 				EFC5F0BDDA260EDFE54BFF2A /* SharedKeys.swift in Sources */,
+				53AEB037C0571ABD1946E7AC /* StoreFile.swift in Sources */,
 				B757455757B2C4991CCD0EBB /* Theme.swift in Sources */,
+				CE346437010F9BF1C4F9B4B4 /* WebSearchService.swift in Sources */,
 				94FE3A0A97DD6A44EC55642F /* main.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -221,8 +300,13 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E64264D2CB1C7F00125F77CD /* DesignSystem.swift in Sources */,
+				17567197765DD0C668682704 /* MainPreview.swift in Sources */,
+				F37143B7FABA33BFC1CF8927 /* PanelLauncher.swift in Sources */,
 				59194572E3EE2E15D37C27AF /* Permissions.swift in Sources */,
+				59143C2EAC9A103B35133578 /* SettingsDesign.swift in Sources */,
 				ADD5DDEC802F4A7410AACD23 /* SharedKeys.swift in Sources */,
+				52E9E39B2FBA0B4F9AF17A99 /* StoreFile.swift in Sources */,
 				CDBA361B92CFC06CE65FF914 /* Theme.swift in Sources */,
 				E4E4B2A1E9D0F187AD9C1F84 /* ToolboxMainApp.swift in Sources */,
 			);
@@ -241,7 +325,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				OTHER_LDFLAGS = "-framework Carbon -framework ApplicationServices";
+				OTHER_LDFLAGS = "-framework Carbon -framework ApplicationServices -framework AVFoundation";
 				PRODUCT_BUNDLE_IDENTIFIER = local.toolbox.agent;
 				PRODUCT_NAME = ToolboxAgent;
 				SDKROOT = macosx;
@@ -258,7 +342,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				OTHER_LDFLAGS = "-framework Carbon -framework ApplicationServices";
+				OTHER_LDFLAGS = "-framework Carbon -framework ApplicationServices -framework AVFoundation";
 				PRODUCT_BUNDLE_IDENTIFIER = local.toolbox.agent;
 				PRODUCT_NAME = ToolboxAgent;
 				SDKROOT = macosx;

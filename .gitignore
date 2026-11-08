@@ -13,6 +13,7 @@ Toolbox.xcodeproj/project.xcworkspace/xcuserdata/
 
 # 自检生成的预览图（仓库里保留 docs/assets 版本）
 preview-*.png
+!docs/assets/preview-*.png
 
 # 液态玻璃 Demo 构建产物
 Demos/LiquidGlassDemo/build/

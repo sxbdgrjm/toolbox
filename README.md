@@ -1,11 +1,11 @@
 # 悬浮工具箱（macOS）· 项目规划与可运行原型
 
 > 一个常驻桌面的模块化悬浮工具箱：按 `⌘⇧Space` 唤出，面板里装常用文本片段，点一下直接粘贴到当前输入框。
-> 支持拖动、收缩成窗口徽标、弹簧展开、**扁平化 / 液态玻璃 / 自定义三主题**；面板高度可自定义（拖下边缘或设置滑杆），主 App 负责设置，关掉主 App 悬浮窗照常工作。
+> 支持拖动、收缩成窗口徽标、弹簧展开、**扁平化 / 毛玻璃 / 自定义三主题**；面板高度可自定义（拖下边缘或设置滑杆），主 App 负责设置，关掉主 App 悬浮窗照常工作。
 >
 > 技术栈：Swift 6 / SwiftUI / AppKit · 部署目标 macOS 14+ · 双进程（主 App + LSUIElement Agent）
-> 状态：**双 App 可运行（M0 竖切 + M1 形态/主题）；Xcode 工程已生成，待接受 license 后用 `xcodebuild` 验证**
-> 视觉：**2026-11-07 二阶段** —— 三主题（扁平化 / 液态玻璃 / 自定义）+ 高度自定义 + AI Markdown/流式输出（见 [06-visual-refresh.md](docs/06-visual-refresh.md)）
+> 状态：**双 App 可运行（M0 竖切 + M1 形态/主题）；Xcode 工程已重新生成（含全部源文件与 AVFoundation），`xcodebuild` 待接受 license 后验证**
+> 视觉：**2026-11-07 二阶段** —— 三主题（扁平化 / 毛玻璃 / 自定义）+ 高度自定义 + AI Markdown/流式输出（见 [06-visual-refresh.md](docs/06-visual-refresh.md)）
 > 日期：2026-11-07
 
 ---
@@ -36,7 +36,7 @@
 | 拖右边缘 / 下边缘 | 调整面板宽度 / 高度，记住尺寸 |
 | 点头部 ⌃ / 点窗口徽标 | 弹簧收缩成 56×56 窗口徽标 / 展开 |
 | 点面板外 | 收成窗口徽标 |
-| 头部 🎨 | 扁平化 → 液态玻璃 → 自定义 循环切换，记忆主题 |
+| 头部 🎨 | 扁平化 → 毛玻璃 → 自定义 循环切换，记忆主题 |
 | 头部 🔍 / `⌘F` | 全局搜索：模块、模板、启动项、闹钟、常用操作；↑↓ 选择、Enter 打开、esc 返回 |
 | 闹钟到点 | 右上角从屏幕外滑入弹窗（背景 / 主图 / 标题 / 内容 / 提示音 / 停留时长都可定制）；时间可直接输入或步进，重复时自动隐藏日期，编辑页带弹窗实时预览 |
 | 右键窗口徽标 | 展开 / 切主题 / 退出 |
@@ -46,7 +46,7 @@
 
 ### 主 App（设置）能做什么
 
-- 三张主题预览卡：扁平化 / 液态玻璃 / 自定义，点击即实时换肤
+- 三张主题预览卡：扁平化 / 毛玻璃 / 自定义，点击即实时换肤
 - 自定义主题：6 套预设 + 渐变背景双色 + 圆角 / 不透明度 / 字体
 - 面板尺寸：宽度 + **高度**滑杆（拖面板边缘也可），实时同步
 - 强调色、模块开关、悬浮窗显隐（Agent 未运行时会自动拉起）、辅助功能入口
@@ -56,9 +56,9 @@
 
 ### 预览
 
-| 扁平化 | 液态玻璃 | 自定义 |
+| 扁平化 | 毛玻璃 | 自定义 |
 |---|---|---|
-| ![flat](docs/assets/preview-flat.png) | ![liquid](docs/assets/preview-liquid.png) | ![custom](docs/assets/preview-custom.png) |
+| ![flat](docs/assets/preview-flat.png) | ![frosted](docs/assets/preview-frosted.png) | ![custom](docs/assets/preview-custom.png) |
 
 | 闹钟 | 到点弹窗 | 新建 / 编辑闹钟 |
 |---|---|---|
@@ -72,9 +72,9 @@
 |---|---|---|
 | ![calc](docs/assets/preview-module-calculator.png) | ![ai](docs/assets/preview-module-ai.png) | ![settings](docs/assets/preview-settings.png) |
 
-| 深色 / 加高 | Markdown 渲染细节 | 窗口徽标（扁平化 / 液态玻璃 / 自定义） |
+| 深色 / 加高 | Markdown 渲染细节 | 窗口徽标（扁平化 / 毛玻璃 / 自定义） |
 |---|---|---|
-| ![dark](docs/assets/preview-liquid-dark.png) ![tall](docs/assets/preview-liquid-tall.png) | ![markdown](docs/assets/preview-markdown.png) | ![ball-flat](docs/assets/preview-ball-flat.png) ![ball](docs/assets/preview-ball.png) ![ball-custom](docs/assets/preview-ball-custom.png) |
+| ![dark](docs/assets/preview-frosted-dark.png) ![tall](docs/assets/preview-frosted-tall.png) | ![markdown](docs/assets/preview-markdown.png) | ![ball-flat](docs/assets/preview-ball-flat.png) ![ball](docs/assets/preview-ball.png) ![ball-custom](docs/assets/preview-ball-custom.png) |
 
 
 ## Xcode 工程
@@ -118,7 +118,7 @@ Apps/
 - 共享配置：`UserDefaults(suiteName: "local.toolbox.state")`
 - 事件：`DistributedNotificationCenter`（`local.toolbox.showPanel` / `local.toolbox.themeChanged`）
 
-> 已验证：Agent 自检通过、收缩/展开动画尺寸正确（56×56 ↔ 340×320）、主 App 设置窗口能启动（520×588）。
+> 已验证：Agent 自检通过、收缩/展开动画尺寸正确（56×56 ↔ 340×320）、主 App 设置窗口能启动（560×708）。
 > 待验证：`xcodebuild` 构建双 target（被 license 拦住，接受后即可跑）。
 
 ---
@@ -149,7 +149,7 @@ Apps/
 6. **存储**：配置/数据用版本化 JSON；缓存文件 + LRU；数据量大再上 SQLite。
 7. **密钥**：Keychain（Data Protection Keychain + access group），密钥不经 IPC。
 8. **AI**：MVP 只留接口（协议 + 设置骨架 + Keychain 通路），**不发起任何请求**；完整能力 v1.1。
-9. **主题**：三主题 —— 扁平化（纯色表面）/ 液态玻璃（macOS 26+ 真实 `NSGlassEffectView`，低版本毛玻璃+高光兜底）/ 自定义（预设 + 渐变 + 圆角 + 字体）。
+9. **主题**：三主题 —— 扁平化（纯色表面）/ 毛玻璃（系统 `NSVisualEffectView` + 薄白雾）/ 自定义（预设 + 渐变 + 圆角 + 字体）。
 10. **主 App 不隐藏 Dock 图标**；AI 入口常驻可见、不折叠、不做隐藏开关。
 
 ---

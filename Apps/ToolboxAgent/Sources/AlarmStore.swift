@@ -34,10 +34,13 @@ final class AlarmStore: ObservableObject {
     }
 
     func load() {
-        guard let data = try? Data(contentsOf: fileURL),
-              let decoded = try? JSONDecoder().decode([Alarm].self, from: data)
-        else { return }
-        alarms = decoded
+        guard let data = try? Data(contentsOf: fileURL) else { return }
+        do {
+            alarms = try JSONDecoder().decode([Alarm].self, from: data)
+        } catch {
+            StoreFile.recoverCorrupt(fileURL, label: "AlarmStore")
+            alarms = []
+        }
     }
 
     func persist() {

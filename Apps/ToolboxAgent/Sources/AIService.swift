@@ -239,7 +239,8 @@ enum AIService {
         let thinking: RequestBody.Thinking? = isDeepSeek
             ? RequestBody.Thinking(type: level == "off" ? "disabled" : "enabled")
             : nil
-        let effort: String? = level == "off" ? nil : level
+        // 非 DeepSeek（OpenAI 兼容）不一定接受 reasoning_effort，只在 DeepSeek 下发
+        let effort: String? = isDeepSeek && level != "off" ? level : nil
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"

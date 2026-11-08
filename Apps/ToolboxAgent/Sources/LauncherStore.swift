@@ -29,6 +29,12 @@ struct LauncherEntry: Identifiable, Codable, Hashable {
 final class LauncherStore: ObservableObject {
     @Published var entries: [LauncherEntry] = []
 
+    static let seeds: [LauncherEntry] = [
+        LauncherEntry(name: "Google", target: "https://www.google.com"),
+        LauncherEntry(name: "GitHub", target: "https://github.com"),
+        LauncherEntry(name: "YouTube", target: "https://www.youtube.com"),
+    ]
+
     private var fileURL: URL {
         let dir = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -60,15 +66,15 @@ final class LauncherStore: ObservableObject {
     }
 
     func load() {
-        if let data = try? Data(contentsOf: fileURL),
-           let decoded = try? JSONDecoder().decode([LauncherEntry].self, from: data) {
-            entries = decoded
-        } else {
-            entries = [
-                LauncherEntry(name: "Google", target: "https://www.google.com"),
-                LauncherEntry(name: "GitHub", target: "https://github.com"),
-                LauncherEntry(name: "YouTube", target: "https://www.youtube.com"),
-            ]
+        guard let data = try? Data(contentsOf: fileURL) else {
+            entries = Self.seeds
+            return
+        }
+        do {
+            entries = try JSONDecoder().decode([LauncherEntry].self, from: data)
+        } catch {
+            StoreFile.recoverCorrupt(fileURL, label: "LauncherStore")
+            entries = Self.seeds
         }
     }
 

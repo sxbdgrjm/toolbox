@@ -64,11 +64,16 @@ final class AIChatStore: ObservableObject {
     }
 
     func load() {
-        guard let data = try? Data(contentsOf: fileURL),
-              let decoded = try? JSONDecoder().decode([Conversation].self, from: data)
-        else { return }
-        conversations = decoded
-        activeID = decoded.first?.id
+        guard let data = try? Data(contentsOf: fileURL) else { return }
+        do {
+            let decoded = try JSONDecoder().decode([Conversation].self, from: data)
+            conversations = decoded
+            activeID = decoded.first?.id
+        } catch {
+            StoreFile.recoverCorrupt(fileURL, label: "AIChatStore")
+            conversations = []
+            activeID = nil
+        }
     }
 
     func persist() {

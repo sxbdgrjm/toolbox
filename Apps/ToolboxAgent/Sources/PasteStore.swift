@@ -62,10 +62,14 @@ final class PasteStore: ObservableObject {
     }
 
     func load() {
-        if let data = try? Data(contentsOf: fileURL),
-           let decoded = try? JSONDecoder().decode([TextTemplate].self, from: data) {
-            templates = decoded
-        } else {
+        guard let data = try? Data(contentsOf: fileURL) else {
+            templates = TextTemplate.seeds
+            return
+        }
+        do {
+            templates = try JSONDecoder().decode([TextTemplate].self, from: data)
+        } catch {
+            StoreFile.recoverCorrupt(fileURL, label: "PasteStore")
             templates = TextTemplate.seeds
         }
     }

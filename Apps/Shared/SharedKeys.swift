@@ -4,7 +4,7 @@ import Foundation
 enum SharedKeys {
     static let suiteName = "local.toolbox.state"
 
-    /// 新：三主题（flat / liquid / custom）。旧键 `themeID`（apple / anime）仅用于迁移。
+    /// 新：三主题（flat / frosted / custom）。旧键 `themeID`（apple / anime）仅用于迁移。
     static let themeKind = "themeKind"
     static let legacyThemeID = "themeID"
     static let accentHex = "accentHex"

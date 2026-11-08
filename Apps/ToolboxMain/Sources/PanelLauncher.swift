@@ -15,12 +15,28 @@ enum PanelLauncher {
             return
         }
 
-        // Agent 没运行：从同目录 / /Applications / build 里找到并启动，再让它显示面板
+        // Agent 没运行：从同目录 / /Applications / build 里找到并启动，
+        // 轮询等它真正跑起来再发“显示”，避免固定等待导致通知丢失。
         launchAgent { success in
-            guard success else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                post(SharedKeys.showPanelNotification)
+            guard success else {
+                NSLog("PanelLauncher: ToolboxAgent 启动失败")
+                return
             }
+            showWhenReady()
+        }
+    }
+
+    private static func showWhenReady(_ attempt: Int = 0) {
+        if isAgentRunning {
+            post(SharedKeys.showPanelNotification)
+            return
+        }
+        guard attempt < 20 else {
+            NSLog("PanelLauncher: ToolboxAgent 启动超时")
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            showWhenReady(attempt + 1)
         }
     }
 

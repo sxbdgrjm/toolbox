@@ -27,12 +27,6 @@ final class MainAppDelegate: NSObject, NSApplicationDelegate {
             exit(ok ? 0 : 1)
         }
 
-        if CommandLine.arguments.contains("--test-toggle-panel") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                PanelLauncher.togglePanel()
-            }
-        }
-
         DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name(SharedKeys.showSettingsNotification),
             object: nil,
@@ -64,11 +58,16 @@ private struct ModuleToggle: Identifiable {
 
 final class VisibilityTracker: ObservableObject {
     @Published var visible: Bool
+    /// Agent 进程是否在运行；和“面板可见”分开，避免退出后还显示“运行中”。
+    @Published var agentRunning: Bool
     private var observer: NSObjectProtocol?
+    private var workspaceObservers: [NSObjectProtocol] = []
 
     init() {
         let defaults = UserDefaults(suiteName: SharedKeys.suiteName)
         visible = defaults?.bool(forKey: SharedKeys.panelVisible) ?? false
+        agentRunning = PanelLauncher.isAgentRunning
+
         observer = DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name(SharedKeys.panelVisibilityChangedNotification),
             object: nil,
@@ -77,12 +76,39 @@ final class VisibilityTracker: ObservableObject {
             let d = UserDefaults(suiteName: SharedKeys.suiteName)
             self?.visible = d?.bool(forKey: SharedKeys.panelVisible) ?? false
         }
+
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspaceObservers.append(
+            workspace.addObserver(
+                forName: NSWorkspace.didLaunchApplicationNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] note in
+                guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                      app.bundleIdentifier == PanelLauncher.agentBundleID else { return }
+                self?.agentRunning = true
+            }
+        )
+        workspaceObservers.append(
+            workspace.addObserver(
+                forName: NSWorkspace.didTerminateApplicationNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] note in
+                guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                      app.bundleIdentifier == PanelLauncher.agentBundleID else { return }
+                self?.agentRunning = false
+                self?.visible = false
+            }
+        )
     }
 
     deinit {
         if let observer {
             DistributedNotificationCenter.default().removeObserver(observer)
         }
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspaceObservers.forEach { workspace.removeObserver($0) }
     }
 }
 
@@ -100,7 +126,7 @@ struct SettingsView: View {
 
     @StateObject private var visibility = VisibilityTracker()
 
-    @State private var themeKind: ThemeKind = .liquid
+    @State private var themeKind: ThemeKind = .frosted
     @State private var customConfig = CustomThemeConfig.default
     @State private var accentHex: String = "0071E3"
     @State private var panelWidth: Double = 376
@@ -245,15 +271,18 @@ struct SettingsView: View {
     }
 
     private var panelStatusBadge: some View {
-        HStack(spacing: 6) {
+        let running = visibility.agentRunning
+        let visible = running && visibility.visible
+        let tint: Color = running
+            ? (visible ? Color(hex: 0x30D158) : Color.secondary.opacity(0.60))
+            : Color(hex: 0xF59E0B)
+
+        return HStack(spacing: 6) {
             Circle()
-                .fill(visibility.visible ? Color(hex: 0x30D158) : Color.secondary.opacity(0.45))
+                .fill(tint)
                 .frame(width: 7, height: 7)
-                .shadow(
-                    color: visibility.visible ? Color(hex: 0x30D158).opacity(0.80) : Color.clear,
-                    radius: 3
-                )
-            Text(visibility.visible ? "悬浮窗运行中" : "悬浮窗已隐藏")
+                .shadow(color: visible ? tint.opacity(0.80) : Color.clear, radius: 3)
+            Text(running ? (visible ? "悬浮窗运行中" : "悬浮窗已隐藏") : "悬浮窗未运行")
                 .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(.secondary)
         }
@@ -261,7 +290,7 @@ struct SettingsView: View {
         .padding(.vertical, 6)
         .background(Capsule().fill(palette.fieldFill))
         .overlay(Capsule().strokeBorder(palette.fieldStroke, lineWidth: 0.75))
-        .animation(.easeInOut(duration: 0.2), value: visibility.visible)
+        .animation(.easeInOut(duration: 0.2), value: visible)
     }
 
     // MARK: 滚动内容

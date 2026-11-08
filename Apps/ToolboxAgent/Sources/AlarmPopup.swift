@@ -274,8 +274,8 @@ final class AlarmPopupController {
     var onDismissed: (() -> Void)?
 
     func show(_ alarm: Alarm) {
-        close(animated: false, notify: false)
-        stopSlide()
+        // 直接丢弃旧弹窗（含正在滑出的），避免旧动画回调把新弹窗置空
+        dismissImmediately()
         closing = false
 
         // 先出声再建窗口：避免 SwiftUI 首次渲染拖慢「试响」
@@ -289,7 +289,7 @@ final class AlarmPopupController {
         )
 
         let size = NSSize(width: 368, height: 168)
-        let screen = NSScreen.main ?? NSScreen.screens.first
+        let screen = preferredScreen
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let screenFrame = screen?.frame ?? visible
 
@@ -326,25 +326,9 @@ final class AlarmPopupController {
         panel.orderFrontRegardless()
 
         window = panel
-        AlarmDebug.log("show title=\(alarm.title) screen=\(screenFrame) target=\(target) level=\(panel.level.rawValue)")
 
         // NSWindow.animationBehavior == .none 会让 animator() 动画失效，这里改用手动逐帧滑动
-        animateWindow(panel, to: target, duration: 0.30) {
-            AlarmDebug.log("frame=\(panel.frame) visible=\(panel.isVisible) alpha=\(panel.alphaValue) occlusion=\(panel.occlusionState.rawValue) level=\(panel.level.rawValue)")
-        }
-
-        // 调试：把真实弹窗窗口内容截一张图（仅 --alarm-debug 时）
-        if CommandLine.arguments.contains("--alarm-debug") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak panel] in
-                guard let panel, let view = panel.contentView,
-                      let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
-            view.cacheDisplay(in: view.bounds, to: rep)
-            if let png = rep.representation(using: .png, properties: [:]) {
-                try? png.write(to: URL(fileURLWithPath: "/tmp/toolbox-alarm-popup.png"))
-                AlarmDebug.log("snapshot written \(rep.pixelsWide)x\(rep.pixelsHigh)")
-                }
-            }
-        }
+        animateWindow(panel, to: target, duration: 0.30)
 
         // 弹窗自动收起的计时与提示音完全独立：
         // 提示音按自己的循环/周期节奏播放；这里到点收起弹窗时再停止提示音。
@@ -364,14 +348,13 @@ final class AlarmPopupController {
             self.window?.orderOut(nil)
             self.window = nil
             self.closing = false
-            AlarmDebug.log("closed notify=\(notify)")
             if notify {
                 self.onDismissed?()
             }
         }
 
         if animated {
-            let screen = panel.screen ?? NSScreen.main
+            let screen = panel.screen ?? preferredScreen
             let screenFrame = screen?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
             let out = NSPoint(x: screenFrame.maxX + 24, y: panel.frame.origin.y)
             animateWindow(panel, to: out, duration: 0.22) {
@@ -380,6 +363,25 @@ final class AlarmPopupController {
         } else {
             finish()
         }
+    }
+
+    /// 立即丢弃当前弹窗，不做滑出动画；旧动画回调一并取消。
+    private func dismissImmediately() {
+        dismissTimer?.invalidate()
+        dismissTimer = nil
+        stopSlide()
+        soundPlayer.stop()
+        window?.orderOut(nil)
+        window = nil
+        closing = false
+    }
+
+    /// 弹窗跟随鼠标所在屏幕，多显示器时不会跑到另一块屏。
+    private var preferredScreen: NSScreen? {
+        let mouse = NSEvent.mouseLocation
+        return NSScreen.screens.first { $0.frame.contains(mouse) }
+            ?? NSScreen.main
+            ?? NSScreen.screens.first
     }
 
     private func animateWindow(_ panel: NSPanel, to target: NSPoint, duration: TimeInterval, completion: (() -> Void)? = nil) {
@@ -425,7 +427,6 @@ final class AlarmPopupController {
     }
 
     private func scheduleAutoDismiss(seconds: Int) {
-        AlarmDebug.log("auto-dismiss in \(seconds)s")
         dismissTimer?.invalidate()
         let duration = TimeInterval(min(max(seconds, 3), 600))
         dismissTimer = Timer.scheduledTimer(withTimeInterval: duration, repeats: false) { [weak self] _ in
@@ -435,26 +436,6 @@ final class AlarmPopupController {
         }
         if let timer = dismissTimer {
             RunLoop.main.add(timer, forMode: .common)
-        }
-    }
-}
-
-
-// MARK: - 调试日志
-
-enum AlarmDebug {
-    private static let url = URL(fileURLWithPath: "/tmp/toolbox-alarm.log")
-
-    static func log(_ text: String) {
-        let line = "[\(Date())] \(text)\n"
-        guard let data = line.data(using: .utf8) else { return }
-        if FileManager.default.fileExists(atPath: url.path),
-           let handle = try? FileHandle(forWritingTo: url) {
-            handle.seekToEndOfFile()
-            handle.write(data)
-            try? handle.close()
-        } else {
-            try? data.write(to: url)
         }
     }
 }

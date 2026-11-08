@@ -277,7 +277,7 @@ struct SearchView: View {
         }
 
         let actionsList: [(String, String, String, SearchResult.Action)] = [
-            ("切换主题", "扁平化 / 液态玻璃 / 自定义", "paintpalette.fill", .cycleTheme),
+            ("切换主题", "扁平化 / 毛玻璃 / 自定义", "paintpalette.fill", .cycleTheme),
             ("打开设置", "主题 · 外观 · AI 设置", "gearshape.fill", .settings),
             ("收起面板", "收成 56pt 悬浮球", "chevron.up", .collapse),
         ]

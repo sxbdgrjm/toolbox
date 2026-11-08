@@ -16,7 +16,7 @@ enum MainPreview {
     @MainActor
     static func run() -> Bool {
         isRendering = true
-        resetPreviewDefaults(themeKind: "liquid")
+        resetPreviewDefaults(themeKind: "frosted")
         let normal = render(name: "preview-settings.png", height: 680)
         let long = render(name: "preview-settings-long.png", height: 1400)
 

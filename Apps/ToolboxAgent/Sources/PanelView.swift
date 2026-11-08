@@ -17,33 +17,8 @@ struct VisualEffectBackground: NSViewRepresentable {
     }
 }
 
-/// macOS 26+ 的真实液态玻璃。
-@available(macOS 26.0, *)
-struct LiquidGlassBackground: NSViewRepresentable {
-    var cornerRadius: CGFloat
-    var tint: Color
-
-    func makeNSView(context: Context) -> NSGlassEffectView {
-        let view = NSGlassEffectView()
-        view.style = .clear
-        view.cornerRadius = cornerRadius
-        view.tintColor = nil
-        return view
-    }
-
-    func updateNSView(_ view: NSGlassEffectView, context: Context) {
-        view.style = .clear
-        view.cornerRadius = cornerRadius
-        view.tintColor = nil
-    }
-}
-
-/// 预览态 / 低版本系统上的液态玻璃近似：半透明白 + 顶部高光 + 底部染色。
-/// 预览时底下的彩绘壁纸会透上来，接近真实玻璃观感。
-struct SimulatedGlassBackground: View {
-    let theme: ThemeTokens
-    let tint: Color
-
+/// 预览态：离屏渲染里 NSVisualEffectView 不可用，用半透明白近似毛玻璃。
+struct SimulatedFrostedBackground: View {
     var body: some View {
         ZStack {
             LinearGradient(
@@ -136,19 +111,9 @@ struct PanelView: View {
                 if solidBackground {
                     Color.adaptive(light: Color(white: 0.955), dark: Color(white: 0.17))
                 } else if isPreview {
-                    SimulatedGlassBackground(theme: theme, tint: theme.accent.opacity(0.5))
+                    SimulatedFrostedBackground()
                 } else {
                     VisualEffectBackground(material: material)
-                }
-            case .glass(let tint):
-                if solidBackground {
-                    Color.adaptive(light: Color(white: 0.955), dark: Color(white: 0.17))
-                } else if isPreview {
-                    SimulatedGlassBackground(theme: theme, tint: tint)
-                } else if #available(macOS 26.0, *) {
-                    LiquidGlassBackground(cornerRadius: theme.cornerRadius, tint: tint)
-                } else {
-                    VisualEffectBackground(material: .hudWindow)
                 }
             }
 
@@ -164,7 +129,7 @@ struct PanelView: View {
 // MARK: - 悬浮球（收起态：窗口徽标）
 
 /// 收起后不再是圆形球，而是一枚「小窗口徽标」：统一 2×2 窗格图标，
-/// 按主题呈现不同材质——扁平化纯色、液态玻璃玻璃质感、自定义渐变高光。
+/// 按主题呈现不同材质——扁平化纯色、毛玻璃质感、自定义渐变高光。
 struct BallView: View {
     let theme: ThemeTokens
     let actions: PanelActions
@@ -209,11 +174,9 @@ struct BallView: View {
             theme.accent
         case .custom:
             Rectangle().fill(theme.accentFill)
-        case .liquid:
+        case .frosted:
             if isPreview {
-                SimulatedGlassBackground(theme: theme, tint: Color.white.opacity(0.20))
-            } else if #available(macOS 26.0, *) {
-                LiquidGlassBackground(cornerRadius: corner, tint: Color.white.opacity(0.12))
+                SimulatedFrostedBackground()
             } else {
                 VisualEffectBackground(material: .hudWindow)
             }
@@ -232,7 +195,7 @@ struct BallView: View {
                     endPoint: .center
                 )
             )
-        case .liquid:
+        case .frosted:
             shape.fill(
                 LinearGradient(
                     colors: [
@@ -270,9 +233,9 @@ struct BallView: View {
     private var glyph: some View {
         Image(systemName: theme.ballSymbol)
             .font(.system(size: size * 0.38, weight: .bold))
-            .foregroundStyle(theme.kind == .liquid ? theme.accent : Color.white)
+            .foregroundStyle(theme.kind == .frosted ? theme.accent : Color.white)
             .shadow(
-                color: theme.kind == .liquid ? Color.white.opacity(0.45) : Color.black.opacity(0.28),
+                color: theme.kind == .frosted ? Color.white.opacity(0.45) : Color.black.opacity(0.28),
                 radius: 1.2,
                 x: 0,
                 y: 1
@@ -284,7 +247,7 @@ struct BallView: View {
         switch theme.kind {
         case .flat:
             return Color.primary.opacity(0.10)
-        case .liquid:
+        case .frosted:
             return Color.white.opacity(0.55)
         case .custom:
             return Color.white.opacity(0.35)
@@ -292,7 +255,7 @@ struct BallView: View {
     }
 
     private var borderWidth: CGFloat {
-        theme.kind == .liquid ? 0.8 : 0.6
+        theme.kind == .frosted ? 0.8 : 0.6
     }
 }
 
@@ -546,12 +509,6 @@ struct ExpandedView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func rowChunks(_ modules: [ModuleKind]) -> [[ModuleKind]] {
-        stride(from: 0, to: modules.count, by: 2).map {
-            Array(modules[$0 ..< min($0 + 2, modules.count)])
-        }
-    }
-
     /// 卡片底部的小标签：给每个模块一点「活数据」，卡片不至于空荡。
     private func badge(for module: ModuleKind) -> String {
         switch module {
@@ -627,20 +584,13 @@ private struct ModuleCardView: View {
     let isManaging: Bool
     let isEnabled: Bool
     let badge: String
-    var isWide: Bool = false
     let action: () -> Void
 
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            Group {
-                if isWide {
-                    wideContent
-                } else {
-                    stackedContent
-                }
-            }
+            stackedContent
             .padding(12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .contentShape(RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
@@ -679,26 +629,6 @@ private struct ModuleCardView: View {
             Text(badge)
                 .font(.system(size: 9.5, weight: .medium, design: theme.fontDesign))
                 .foregroundStyle(theme.tertiaryText)
-        }
-    }
-
-    private var wideContent: some View {
-        HStack(spacing: 10) {
-            IconTile(symbol: module.symbol, tint: module.tint, theme: theme, size: 34)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(module.title)
-                    .font(.system(size: 13.5, weight: .semibold, design: theme.fontDesign))
-                    .foregroundStyle(theme.primaryText)
-                Text(module.homeSubtitle)
-                    .font(.system(size: 10, design: theme.fontDesign))
-                    .foregroundStyle(theme.secondaryText)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 6)
-            Text(badge)
-                .font(.system(size: 9.5, weight: .medium, design: theme.fontDesign))
-                .foregroundStyle(theme.tertiaryText)
-            trailingAccessory
         }
     }
 

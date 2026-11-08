@@ -319,7 +319,7 @@ struct SettingsThemePreviewCard: View {
     private var panelRadius: CGFloat {
         switch kind {
         case .flat: return 11
-        case .liquid: return 18
+        case .frosted: return 18
         case .custom: return CGFloat(custom.radius)
         }
     }
@@ -327,7 +327,7 @@ struct SettingsThemePreviewCard: View {
     private var tileRadius: CGFloat {
         switch kind {
         case .flat: return 7
-        case .liquid: return 9
+        case .frosted: return 9
         case .custom: return max(6, CGFloat(custom.radius) * 0.45)
         }
     }
@@ -433,10 +433,10 @@ struct SettingsThemePreviewCard: View {
         .overlay(
             RoundedRectangle(cornerRadius: panelRadius, style: .continuous)
                 .strokeBorder(
-                    kind == .liquid
+                    kind == .frosted
                         ? Color.white.opacity(isDark ? 0.20 : 0.65)
                         : (isDark ? Color.white.opacity(0.10) : Color.black.opacity(0.06)),
-                    lineWidth: kind == .liquid ? 1 : 0.75
+                    lineWidth: kind == .frosted ? 1 : 0.75
                 )
         )
         .shadow(color: Color.black.opacity(isDark ? 0.30 : 0.10), radius: 7, x: 0, y: 3)
@@ -461,7 +461,7 @@ struct SettingsThemePreviewCard: View {
         switch kind {
         case .flat:
             return AnyShapeStyle(isDark ? Color.white.opacity(0.09) : Color.white.opacity(0.96))
-        case .liquid:
+        case .frosted:
             return AnyShapeStyle(isDark ? Color.white.opacity(0.13) : Color.white.opacity(0.56))
         case .custom:
             let lightBackground = ThemeTokens.isLightHex(custom.topHex) && ThemeTokens.isLightHex(custom.bottomHex)
@@ -473,7 +473,7 @@ struct SettingsThemePreviewCard: View {
         switch kind {
         case .flat:
             return isDark ? Color.white.opacity(0.10) : Color.black.opacity(0.05)
-        case .liquid:
+        case .frosted:
             return Color.white.opacity(isDark ? 0.18 : 0.60)
         case .custom:
             let lightBackground = ThemeTokens.isLightHex(custom.topHex) && ThemeTokens.isLightHex(custom.bottomHex)
@@ -500,23 +500,23 @@ struct SettingsThemePreviewCard: View {
                     endRadius: 140
                 )
             }
-        case .liquid:
+        case .frosted:
             ZStack {
                 LinearGradient(
                     colors: isDark
-                        ? [Color(hex: 0x2A3542), Color(hex: 0x1E2733), Color(hex: 0x2A2238)]
-                        : [Color(hex: 0xEAF6FF), Color(hex: 0xDCEBFF), Color(hex: 0xEDE4FF)],
+                        ? [Color(hex: 0x34353B), Color(hex: 0x2A2B30), Color(hex: 0x343038)]
+                        : [Color(hex: 0xF7F8FA), Color(hex: 0xEAEDF2), Color(hex: 0xF2EDF5)],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
                 RadialGradient(
-                    colors: [Color.white.opacity(isDark ? 0.14 : 0.75), Color.clear],
+                    colors: [Color.white.opacity(isDark ? 0.12 : 0.65), Color.clear],
                     center: .init(x: 0.2, y: 0.0),
                     startRadius: 2,
                     endRadius: 150
                 )
                 RadialGradient(
-                    colors: [Color(hex: 0x4FC3F7).opacity(isDark ? 0.24 : 0.18), Color.clear],
+                    colors: [accent.opacity(isDark ? 0.16 : 0.10), Color.clear],
                     center: .bottomTrailing,
                     startRadius: 2,
                     endRadius: 150

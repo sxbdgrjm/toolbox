@@ -30,9 +30,7 @@ final class AlarmCenter {
     /// 供模块里的「试响」按钮使用：立刻弹一次，但不改变闹钟状态。
     /// 如果当前已有弹窗，直接换掉，避免排队造成延迟。
     func testFire(_ alarm: Alarm) {
-        if AlarmPopupController.shared.isShowing {
-            AlarmPopupController.shared.close(animated: false, notify: false)
-        }
+        // show 内部会先丢弃旧弹窗，这里不要再关一次
         AlarmPopupController.shared.show(alarm)
     }
 

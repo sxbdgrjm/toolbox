@@ -26,13 +26,13 @@ extension Color {
 
 enum ThemeKind: String, CaseIterable, Codable {
     case flat
-    case liquid
+    case frosted
     case custom
 
     var displayName: String {
         switch self {
         case .flat: return "扁平化"
-        case .liquid: return "液态玻璃"
+        case .frosted: return "毛玻璃"
         case .custom: return "自定义"
         }
     }
@@ -40,7 +40,7 @@ enum ThemeKind: String, CaseIterable, Codable {
     var tagline: String {
         switch self {
         case .flat: return "纯色表面 · 利落留白"
-        case .liquid: return "液态玻璃 · 折射高光"
+        case .frosted: return "系统柔光 · 半透明"
         case .custom: return "自选背景 · 圆角与字体"
         }
     }
@@ -55,10 +55,11 @@ enum ThemeKind: String, CaseIterable, Codable {
 extension ThemeKind {
     /// 读取主题；兼容旧版 `themeID`（apple → 扁平化，anime → 自定义）。
     static func load(from defaults: UserDefaults?) -> ThemeKind {
-        guard let defaults else { return .liquid }
-        if let raw = defaults.string(forKey: SharedKeys.themeKind),
-           let kind = ThemeKind(rawValue: raw) {
-            return kind
+        guard let defaults else { return .frosted }
+        if let raw = defaults.string(forKey: SharedKeys.themeKind) {
+            // 旧版存的是 "liquid"，统一迁移到毛玻璃
+            if raw == "liquid" { return .frosted }
+            if let kind = ThemeKind(rawValue: raw) { return kind }
         }
         if let legacy = defaults.string(forKey: SharedKeys.legacyThemeID) {
             switch legacy {
@@ -67,7 +68,7 @@ extension ThemeKind {
             default: break
             }
         }
-        return .liquid
+        return .frosted
     }
 
     func save(to defaults: UserDefaults?) {
@@ -75,21 +76,12 @@ extension ThemeKind {
     }
 }
 
-/// 面板底板类型。液态玻璃在 macOS 26+ 走真实 `NSGlassEffectView`，
+/// 面板底板类型。毛玻璃走系统 `NSVisualEffectView`，
 /// 其他情况自动降级成毛玻璃 + 高光叠加。
 enum BackdropStyle {
     case solid(Color)
     case gradient([Color])
     case material(NSVisualEffectView.Material)
-    case glass(tint: Color)
-}
-
-enum LiquidGlassSupport {
-    /// 是否可以用真实液态玻璃（macOS 26+）。
-    static var isAvailable: Bool {
-        if #available(macOS 26.0, *) { return true }
-        return false
-    }
 }
 
 enum CustomFontChoice: String, CaseIterable, Codable {
@@ -255,8 +247,6 @@ struct ThemeTokens {
     var chipBackground: Color
 
     // 旧字段（兼容）
-    var rowHover: Color
-    var cardBackground: Color
 
     // 质感
     var tileStyle: TileStyle
@@ -269,11 +259,6 @@ struct ThemeTokens {
     var fontDesign: Font.Design
     var expandSpring: Spring
     var collapseSpring: Spring
-
-    var isGlass: Bool {
-        if case .glass = backdrop { return true }
-        return false
-    }
 
     var isFlat: Bool {
         if case .solid = backdrop { return true }
@@ -299,8 +284,8 @@ struct ThemeTokens {
                 opacity: opacity,
                 size: size
             )
-        case .liquid:
-            return liquidTokens(
+        case .frosted:
+            return frostedTokens(
                 accentHex: accentHex,
                 cornerRadius: cornerRadius ?? 24,
                 opacity: opacity,
@@ -353,8 +338,6 @@ struct ThemeTokens {
             accentFill: AnyShapeStyle(accentColor.gradient),
             accentShadow: accentColor.opacity(0.30),
             chipBackground: accentColor.opacity(0.10),
-            rowHover: accentColor.opacity(0.08),
-            cardBackground: Color.primary.opacity(0.04),
             tileStyle: .soft,
             tileCornerRatio: 0.29,
             hoverScale: 1.012,
@@ -367,9 +350,9 @@ struct ThemeTokens {
         )
     }
 
-    // MARK: 液态玻璃
+    // MARK: 毛玻璃
 
-    private static func liquidTokens(
+    private static func frostedTokens(
         accentHex: String?,
         cornerRadius: CGFloat,
         opacity: Double,
@@ -378,13 +361,13 @@ struct ThemeTokens {
         let accentColor = resolved(accentHex) ?? Color(hex: 0x0A84FF)
 
         return ThemeTokens(
-            kind: .liquid,
+            kind: .frosted,
             panelSize: size,
             ballSize: 56,
             cornerRadius: cornerRadius,
             opacity: opacity,
-            // 与 Demo 验证结果一致：系统 Clear 玻璃 + 10% 中性白雾
-            backdrop: .glass(tint: Color.white.opacity(0.0)),
+            // 系统毛玻璃 + 极薄白雾，兼顾透光和文字对比度
+            backdrop: .material(.hudWindow),
             panelTint: AnyShapeStyle(
                 Color.adaptive(
                     light: Color.white.opacity(0.10),
@@ -430,8 +413,6 @@ struct ThemeTokens {
             accentFill: AnyShapeStyle(accentColor.gradient),
             accentShadow: accentColor.opacity(0.40),
             chipBackground: accentColor.opacity(0.11),
-            rowHover: accentColor.opacity(0.09),
-            cardBackground: Color.primary.opacity(0.045),
             tileStyle: .soft,
             tileCornerRatio: 0.31,
             hoverScale: 1.018,
@@ -521,8 +502,6 @@ struct ThemeTokens {
             accentFill: AnyShapeStyle(accentColor.gradient),
             accentShadow: accentColor.opacity(0.38),
             chipBackground: accentColor.opacity(0.12),
-            rowHover: accentColor.opacity(0.10),
-            cardBackground: primary.opacity(0.05),
             tileStyle: .solid,
             tileCornerRatio: 0.31,
             hoverScale: 1.02,

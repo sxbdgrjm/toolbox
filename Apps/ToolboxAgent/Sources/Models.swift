@@ -79,7 +79,7 @@ enum ModuleKind: String, CaseIterable, Identifiable {
 final class PanelModel: ObservableObject {
     @Published var accessibilityGranted: Bool = false
     @Published var statusText: String?
-    @Published var themeKind: ThemeKind = .liquid
+    @Published var themeKind: ThemeKind = .frosted
     @Published var customConfig = CustomThemeConfig.default
     @Published var accentHex: String?
     @Published var panelOpacity: Double = 1
