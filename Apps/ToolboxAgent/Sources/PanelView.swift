@@ -368,9 +368,21 @@ struct ExpandedView: View {
                     actions.cycleTheme()
                 }
             }
-            IconActionButton(symbol: "chevron.up", theme: theme, help: "收起为悬浮球") {
-                actions.toggleForm()
+            Menu {
+                Button("收起为悬浮球") { actions.toggleForm() }
+                Button("隐藏面板") { actions.hidePanel() }
+                Button("打开设置…") { actions.openMainApp() }
+            } label: {
+                Image(systemName: "chevron.up")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(theme.secondaryText)
+                    .frame(width: 26, height: 26)
+                    .background(Circle().fill(theme.chipBackground))
             }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("收起 / 隐藏 / 打开设置")
         }
         .padding(.horizontal, 14)
         .frame(height: 56)

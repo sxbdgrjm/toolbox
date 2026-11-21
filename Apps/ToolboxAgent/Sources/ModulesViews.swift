@@ -9,7 +9,10 @@ struct CalculatorView: View {
 
     @State private var expression = ""
     @State private var result = ""
+    @State private var history: [String] = []
     @FocusState private var focused: Bool
+
+    private let maxHistory = 6
 
     private let keys: [[String]] = [
         ["C", "⌫", "(", ")"],
@@ -74,6 +77,33 @@ struct CalculatorView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.55)
                 .textSelection(.enabled)
+                .onTapGesture {
+                    guard !result.isEmpty else { return }
+                    let pasteboard = NSPasteboard.general
+                    pasteboard.clearContents()
+                    pasteboard.setString(result, forType: .string)
+                }
+                .help("点击复制结果")
+
+            if !history.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 5) {
+                        ForEach(history.suffix(5), id: \.self) { entry in
+                            Button(entry) {
+                                expression = entry.components(separatedBy: " = ").first ?? entry
+                                focused = true
+                            }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 9.5, design: .monospaced))
+                            .foregroundStyle(theme.tertiaryText)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(theme.chipBackground))
+                        }
+                    }
+                }
+                .frame(height: 18)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -110,6 +140,11 @@ struct CalculatorView: View {
         switch Calc.evaluate(expression) {
         case .value(let value):
             result = Calc.format(value)
+            let entry = "\(expression) = \(result)"
+            history.append(entry)
+            if history.count > maxHistory {
+                history.removeFirst(history.count - maxHistory)
+            }
         case .error(let message):
             result = message
         }

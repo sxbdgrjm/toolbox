@@ -856,9 +856,7 @@ struct AIChatView: View {
             .text
 
         let useWebSearch = webSearchEnabled
-        var history = (store.conversation(conversationID)?.messages ?? [])
-            .filter { !$0.text.isEmpty }
-            .map { AIMessagePayload(role: $0.role.rawValue, content: $0.text) }
+        var history = trimmedHistory(for: conversationID)
 
         store.streamTask?.cancel()
         store.streamTask = Task { @MainActor in
@@ -939,6 +937,32 @@ struct AIChatView: View {
                 store.persistNow()
             }
         }
+    }
+
+    /// 按字符预算从最新消息向前保留，防止长对话把上下文撑爆。
+    private func trimmedHistory(
+        for conversationID: UUID,
+        maxCharacters: Int = 24_000
+    ) -> [AIMessagePayload] {
+        let messages = store.conversation(conversationID)?.messages ?? []
+        var kept: [ChatMessage] = []
+        var total = 0
+        for message in messages.reversed() {
+            guard !message.text.isEmpty else { continue }
+            total += message.text.count
+            if total > maxCharacters, !kept.isEmpty { break }
+            kept.append(message)
+        }
+        var payloads = kept.reversed().map { message in
+            AIMessagePayload(role: message.role.rawValue, content: message.text)
+        }
+        if kept.count < messages.filter({ !$0.text.isEmpty }).count {
+            payloads.insert(
+                AIMessagePayload(role: "system", content: "较早的对话已省略以控制上下文长度。"),
+                at: 0
+            )
+        }
+        return payloads
     }
 
     private func isCancellation(_ error: Error) -> Bool {
