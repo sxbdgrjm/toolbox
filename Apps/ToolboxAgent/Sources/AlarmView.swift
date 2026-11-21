@@ -852,7 +852,7 @@ struct AlarmEditorView: View {
     }
 
     private func saveTapped() {
-        var value = preparedAlarm()
+        let value = preparedAlarm()
         if value.mode == .scheduled, value.repeatWeekdays.isEmpty {
             let now = Date()
             if value.scheduledDate <= now {

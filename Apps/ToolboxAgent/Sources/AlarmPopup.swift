@@ -397,8 +397,10 @@ final class AlarmPopupController {
         slideCompletion = completion
 
         let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self, weak panel] _ in
-            guard let self, let panel else { return }
-            self.tickSlide(panel)
+            MainActor.assumeIsolated {
+                guard let self, let panel else { return }
+                self.tickSlide(panel)
+            }
         }
         RunLoop.main.add(timer, forMode: .common)
         slideTimer = timer
