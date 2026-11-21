@@ -80,7 +80,7 @@ struct TimerView: View {
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onAppear { onBecomeKey() }
-        .onChange(of: customMinutes) { value in
+        .onChange(of: customMinutes) { _, value in
             timer.setCountdown(minutes: value)
         }
     }
