@@ -47,17 +47,24 @@ enum WebSearchService {
         baseURL: String,
         count: Int = 5
     ) async throws -> [WebSearchResult] {
-        guard baseURL.lowercased().contains("deepseek") else {
+        guard AIConfig.isDeepSeek else {
             throw WebSearchError.unsupportedProvider
         }
         guard !apiKey.isEmpty else {
             throw WebSearchError.missingKey
         }
 
-        let base = baseURL
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard let url = URL(string: base + "/v1/tools/search") else {
+        // 兼容用户填写带 /v1 的 baseURL：先归一化到站点根路径，再拼 /v1/tools/search
+        guard let base = AIConfig.normalizedBaseURL(baseURL),
+              var components = URLComponents(string: base)
+        else {
+            throw WebSearchError.badURL
+        }
+        var path = components.path
+        while path.hasSuffix("/") { path.removeLast() }
+        if path.hasSuffix("/v1") { path.removeLast(3) }
+        components.path = path + "/v1/tools/search"
+        guard let url = components.url else {
             throw WebSearchError.badURL
         }
 

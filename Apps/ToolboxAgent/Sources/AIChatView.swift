@@ -562,8 +562,19 @@ struct AIChatView: View {
 
     @discardableResult
     private func applySettings() -> Bool {
-        AIConfig.baseURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        AIConfig.model = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let normalized = AIConfig.normalizedBaseURL(baseURL) else {
+            errorText = "API 地址无效：需要 http(s) 地址；非本机服务必须使用 https。"
+            return false
+        }
+        let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedModel.isEmpty else {
+            errorText = "请填写模型名。"
+            return false
+        }
+        AIConfig.baseURL = normalized
+        AIConfig.model = trimmedModel
+        baseURL = normalized
+        model = trimmedModel
         AIConfig.reasoning = reasoningLevel
         AIConfig.webSearch = webSearchEnabled
         AIConfig.providerID = providerID
@@ -870,10 +881,16 @@ struct AIChatView: View {
 
             var accumulated = ""
             do {
+                var lastFlush = Date.distantPast
                 _ = try await AIService.streamChat(history) { delta in
                     accumulated += delta
+                    let now = Date()
+                    guard now.timeIntervalSince(lastFlush) >= 0.06 else { return }
+                    lastFlush = now
                     store.updateMessage(in: conversationID, id: assistantID, text: accumulated)
                 }
+                // 结束时补齐最后一次，避免节流漏掉尾部内容
+                store.updateMessage(in: conversationID, id: assistantID, text: accumulated)
 
                 if !sources.isEmpty {
                     let footer = sources.enumerated()

@@ -129,6 +129,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             self?.panelController.openAISettings()
         }
+
+        DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name(SharedKeys.aiKeySavedNotification),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.panelController.refreshAPIKeyStatus()
+        }
     }
 
     // MARK: - 状态栏

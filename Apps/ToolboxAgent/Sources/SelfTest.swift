@@ -47,6 +47,7 @@ enum SelfTest {
         if !testAlarmPastTime() { passed = false }
         if !testPanelHeightRange() { passed = false }
         if !testPasteOutcomeText() { passed = false }
+        if !testBaseURLValidation() { passed = false }
 
         renderPreviews()
         return passed
@@ -138,6 +139,17 @@ enum SelfTest {
             && PasteOutcome.pasted.isPasted
             && !PasteOutcome.copiedNoAccessibility.isPasted
         print("[selftest] paste outcome texts -> \(ok ? "OK" : "FAIL")")
+        return ok
+    }
+
+    @MainActor
+    private static func testBaseURLValidation() -> Bool {
+        let ok = AIConfig.normalizedBaseURL("api.deepseek.com") == "https://api.deepseek.com"
+            && AIConfig.normalizedBaseURL("http://api.deepseek.com") == nil
+            && AIConfig.normalizedBaseURL("http://localhost:11434/v1") != nil
+            && AIConfig.isDeepSeekHost("https://api.deepseek.com/v1")
+            && !AIConfig.isDeepSeekHost("https://evil-deepseek.com")
+        print("[selftest] baseURL validation -> \(ok ? "OK" : "FAIL")")
         return ok
     }
 

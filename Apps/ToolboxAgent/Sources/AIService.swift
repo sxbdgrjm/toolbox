@@ -53,12 +53,9 @@ enum AIConfig {
 
     static func applyProvider(_ provider: AIProviderPreset) {
         providerID = provider.id
-        if !provider.baseURL.isEmpty {
-            baseURL = provider.baseURL
-        }
-        if !provider.model.isEmpty {
-            model = provider.model
-        }
+        // 切换到“自定义”时清空，避免还悄悄指向上一家的地址/模型
+        baseURL = provider.baseURL
+        model = provider.model
     }
 
     static var baseURL: String {
@@ -84,14 +81,42 @@ enum AIConfig {
         set { defaults?.set(newValue, forKey: webSearchKey) }
     }
 
+    static func isDeepSeekHost(_ raw: String) -> Bool {
+        guard let host = URL(string: normalizedBaseURL(raw) ?? "")?.host?.lowercased() else {
+            return false
+        }
+        // 严格 host 白名单：避免 evil-deepseek.com 之类的地址被当成官方
+        return host == "api.deepseek.com" || host.hasSuffix(".deepseek.com")
+    }
+
     static var isDeepSeek: Bool {
-        baseURL.lowercased().contains("deepseek")
+        isDeepSeekHost(baseURL)
+    }
+
+    /// 校验并规范化 API 地址：必须 http(s)；非本机强制 https。返回 nil 表示无效。
+    static func normalizedBaseURL(_ raw: String) -> String? {
+        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return nil }
+        value = value.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if !value.lowercased().hasPrefix("http://"), !value.lowercased().hasPrefix("https://") {
+            value = "https://" + value
+        }
+        guard let url = URL(string: value), let host = url.host?.lowercased(), !host.isEmpty else {
+            return nil
+        }
+        let isLocal = host == "localhost" || host == "127.0.0.1" || host == "0.0.0.0" || host == "::1"
+        if value.lowercased().hasPrefix("http://"), !isLocal {
+            return nil
+        }
+        return value
     }
 
     /// 本地服务（Ollama 等）允许不填 Key。
     static var isLocalEndpoint: Bool {
-        let lower = baseURL.lowercased()
-        return lower.contains("localhost") || lower.contains("127.0.0.1") || lower.contains("0.0.0.0")
+        guard let host = URL(string: normalizedBaseURL(baseURL) ?? "")?.host?.lowercased() else {
+            return false
+        }
+        return host == "localhost" || host == "127.0.0.1" || host == "0.0.0.0" || host == "::1"
     }
 
     static var requiresKey: Bool {

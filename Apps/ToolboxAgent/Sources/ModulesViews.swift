@@ -477,6 +477,7 @@ struct LauncherView: View {
             panel.canChooseDirectories = true
             panel.allowsMultipleSelection = false
             panel.prompt = "添加"
+            NSApp.activate(ignoringOtherApps: true)
             if panel.runModal() == .OK, let url = panel.url {
                 store.add(name: url.lastPathComponent, target: url.path)
                 message = "已添加"

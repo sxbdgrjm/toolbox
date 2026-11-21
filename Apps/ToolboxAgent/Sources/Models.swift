@@ -69,16 +69,6 @@ enum ModuleKind: String, CaseIterable, Identifiable {
         }
     }
 
-    var placeholder: String {
-        switch self {
-        case .paste: return ""
-        case .launcher: return "添加网页、本地文件和项目文件夹，分组后一键打开。\n随文本模板之后接入。"
-        case .calculator: return "科学计算、函数计算与单位换算，全部本地运算。\n下一个里程碑接入。"
-        case .timer: return ""
-        case .alarm: return ""
-        case .ai: return "手动触发的文本处理 / 代码解释 / 生成命令。\n接口与 Keychain 通路已预留，v1.1 接入模型。"
-        }
-    }
 }
 
 // MARK: - 状态
@@ -86,6 +76,9 @@ enum ModuleKind: String, CaseIterable, Identifiable {
 final class PanelModel: ObservableObject {
     @Published var accessibilityGranted: Bool = false
     @Published var statusText: String?
+    @Published var hasAPIKey: Bool = false
+
+    private var statusClearWorkItem: DispatchWorkItem?
     @Published var themeKind: ThemeKind = .frosted
     @Published var customConfig = CustomThemeConfig.default
     @Published var accentHex: String?
@@ -103,6 +96,19 @@ final class PanelModel: ObservableObject {
 
     func isModuleEnabled(_ kind: ModuleKind) -> Bool {
         enabledModuleIDs.contains(kind.moduleID)
+    }
+
+    /// 底栏状态：默认 2.5s 后自动清除，避免上一次「已粘贴」一直挂着。
+    func setStatus(_ text: String, autoClear: TimeInterval = 2.5) {
+        statusText = text
+        statusClearWorkItem?.cancel()
+        guard autoClear > 0 else { return }
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.statusText == text else { return }
+            self.statusText = nil
+        }
+        statusClearWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + autoClear, execute: item)
     }
 
     var theme: ThemeTokens {

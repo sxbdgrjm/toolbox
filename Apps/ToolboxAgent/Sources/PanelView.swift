@@ -524,7 +524,7 @@ struct ExpandedView: View {
             let enabled = alarmStore.alarms.filter { $0.isEnabled }.count
             return enabled == 0 ? "暂无闹钟" : "\(enabled) 个已开启"
         case .ai:
-            return AIConfig.hasAPIKey ? "Key 已配置" : "待配置 Key"
+            return model.hasAPIKey ? "Key 已配置" : "待配置 Key"
         }
     }
 
@@ -536,7 +536,7 @@ struct ExpandedView: View {
                 store: store,
                 theme: theme,
                 onPaste: actions.paste,
-                onNotify: { model.statusText = $0 }
+                onNotify: { model.setStatus($0) }
             )
         case .launcher:
             LauncherView(
@@ -554,7 +554,7 @@ struct ExpandedView: View {
             AlarmView(
                 store: alarmStore,
                 theme: theme,
-                onNotify: { model.statusText = $0 },
+                onNotify: { model.setStatus($0) },
                 onHideForPicker: actions.hidePanel,
                 onShow: actions.showPanel
             )

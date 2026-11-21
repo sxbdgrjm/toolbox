@@ -893,6 +893,7 @@ struct AlarmEditorView: View {
             panel.canChooseDirectories = false
             panel.allowsMultipleSelection = false
             panel.prompt = "选择"
+            NSApp.activate(ignoringOtherApps: true)
             if panel.runModal() == .OK, let url = panel.url {
                 assign(url.path)
             }
@@ -908,6 +909,7 @@ struct AlarmEditorView: View {
             panel.canChooseDirectories = false
             panel.allowsMultipleSelection = false
             panel.prompt = "选择"
+            NSApp.activate(ignoringOtherApps: true)
             if panel.runModal() == .OK, let url = panel.url {
                 assign(url.path)
             }

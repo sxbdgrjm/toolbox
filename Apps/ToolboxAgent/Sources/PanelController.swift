@@ -46,6 +46,38 @@ final class FloatingPanel: NSPanel {
         animationBehavior = .none
     }
 
+    /// 悬停在可拖拽边缘时显示缩放光标（之前只有按下才判断，用户很难发现可改大小）。
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        guard frame.width > 80, let contentView else { return }
+        let bounds = contentView.bounds
+        let edge: CGFloat = 8
+
+        func addCursor(_ rect: NSRect, _ cursor: NSCursor) {
+            contentView.addCursorRect(rect, cursor: cursor)
+        }
+
+        addCursor(
+            NSRect(x: bounds.width - edge, y: 0, width: edge, height: bounds.height),
+            .resizeLeftRight
+        )
+        addCursor(
+            NSRect(x: 0, y: 0, width: bounds.width, height: edge),
+            .resizeUpDown
+        )
+        addCursor(
+            NSRect(x: bounds.width - edge, y: 0, width: edge, height: edge),
+            .resizeLeftRight
+        )
+    }
+
+    override func setFrame(_ frameRect: NSRect, display flag: Bool) {
+        super.setFrame(frameRect, display: flag)
+        if let contentView {
+            invalidateCursorRects(for: contentView)
+        }
+    }
+
     // 非激活面板成为 key 不会激活本 App；配合 becomesKeyOnlyIfNeeded 只在文本输入时成为 key。
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
@@ -206,6 +238,7 @@ final class PanelController {
         restorePosition()
         installSearchKeyMonitor()
         model.accessibilityGranted = Permissions.isAccessibilityTrusted
+        refreshAPIKeyStatus()
     }
 
     /// 面板为 key 时，⌘F 打开搜索；esc 关闭。
@@ -241,6 +274,7 @@ final class PanelController {
 
     func show() {
         reloadAppearance()
+        refreshAPIKeyStatus()
         if !panel.isVisible {
             ensureOnScreen()
             panel.orderFrontRegardless()
@@ -441,6 +475,10 @@ final class PanelController {
         alert.runModal()
     }
 
+    func refreshAPIKeyStatus() {
+        model.hasAPIKey = AIConfig.hasAPIKey
+    }
+
     func openAISettings() {
         show()
         model.activeModule = .ai
@@ -459,7 +497,7 @@ final class PanelController {
         }
 
         let outcome = PasteService.perform(text, activateTarget: needsRecovery ? target : nil)
-        model.statusText = outcome.statusText
+        model.setStatus(outcome.statusText)
         if outcome.isPasted {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { [weak self] in
                 guard let self else { return }
