@@ -182,7 +182,7 @@ struct SettingsView: View {
     @State private var themeKind: ThemeKind = .frosted
     @State private var customConfig = CustomThemeConfig.default
     @State private var accentHex: String = "0071E3"
-    @State private var panelWidth: Double = 376
+    @State private var panelWidth: Double = Double(PanelMetrics.defaultHeight)
     @State private var panelHeight: Double = Double(PanelMetrics.defaultHeight)
     @State private var panelOpacity: Double = 1
     @State private var panelRadius: Double = 24
@@ -452,20 +452,15 @@ struct SettingsView: View {
             tint: accent
         ) {
             VStack(spacing: 12) {
-                sliderRow("宽度", value: $panelWidth, range: 300...640, step: 10) {
-                    String(format: "%.0f", $0)
-                }
-                .onChange(of: panelWidth) { _, value in
-                    defaults?.set(Double(value), forKey: SharedKeys.panelWidth)
-                    pushThemeChange()
-                }
-
-                sliderRow("高度", value: $panelHeight, range: Double(PanelMetrics.minHeight)...Double(PanelMetrics.maxHeight), step: 10) {
+                // 展开态是正方形：一个滑杆同时控制宽高
+                sliderRow("尺寸", value: $panelHeight, range: Double(PanelMetrics.minHeight)...Double(PanelMetrics.maxHeight), step: 10) {
                     String(format: "%.0f", $0)
                 }
                 .onChange(of: panelHeight) { _, value in
                     defaults?.set(Double(value), forKey: SharedKeys.panelHeight)
                     defaults?.set(true, forKey: SharedKeys.panelHeightCustomized)
+                    defaults?.set(Double(value), forKey: SharedKeys.panelWidth)
+                    panelWidth = value
                     pushThemeChange()
                 }
 
@@ -1025,10 +1020,7 @@ struct SettingsView: View {
         if let hex = defaults?.string(forKey: SharedKeys.accentHex) {
             accentHex = hex
         }
-        if let width = defaults?.number(forKey: SharedKeys.panelWidth),
-           width >= 300 {
-            panelWidth = min(max(width, 300), 640)
-        }
+        panelWidth = panelHeight
         let heightCustomized = defaults?.bool(forKey: SharedKeys.panelHeightCustomized) ?? false
         let savedHeight = defaults?.number(forKey: SharedKeys.panelHeight).map { CGFloat($0) }
         panelHeight = Double(
@@ -1061,9 +1053,7 @@ struct SettingsView: View {
         if let hex = defaults?.string(forKey: SharedKeys.accentHex) {
             accentHex = hex
         }
-        if let width = defaults?.number(forKey: SharedKeys.panelWidth), width >= 300 {
-            panelWidth = min(max(width, 300), 640)
-        }
+        panelWidth = panelHeight
         let heightCustomized = defaults?.bool(forKey: SharedKeys.panelHeightCustomized) ?? false
         let savedHeight = defaults?.number(forKey: SharedKeys.panelHeight).map { CGFloat($0) }
         panelHeight = Double(

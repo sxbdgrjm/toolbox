@@ -30,7 +30,7 @@ enum MainPreview {
         previewDefaults?.removePersistentDomain(forName: previewSuiteName)
         previewDefaults?.set(themeKind, forKey: SharedKeys.themeKind)
         previewDefaults?.set("0071E3", forKey: SharedKeys.accentHex)
-        previewDefaults?.set(376.0, forKey: SharedKeys.panelWidth)
+        previewDefaults?.set(Double(PanelMetrics.defaultHeight), forKey: SharedKeys.panelWidth)
         previewDefaults?.set(Double(PanelMetrics.defaultHeight), forKey: SharedKeys.panelHeight)
     }
 

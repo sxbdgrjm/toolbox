@@ -103,21 +103,20 @@ final class FloatingPanel: NSPanel {
                 let dx = current.x - resizeStartMouse.x
                 let dy = current.y - resizeStartMouse.y
 
-                var newWidth = resizeStartWidth
-                var newHeight = resizeStartHeight
+                var side = resizeStartWidth
                 if edge == .right || edge == .corner {
-                    newWidth = min(max(resizeStartWidth + dx, 300), 640)
+                    side = resizeStartWidth + dx
+                } else if edge == .bottom {
+                    side = resizeStartHeight - dy
                 }
-                if edge == .bottom || edge == .corner {
-                    newHeight = min(max(resizeStartHeight - dy, PanelMetrics.minHeight), PanelMetrics.maxHeight)
-                }
+                side = min(max(side, PanelMetrics.minHeight), PanelMetrics.maxHeight)
 
                 let topEdge = frame.maxY
                 let next = NSRect(
                     x: frame.minX,
-                    y: topEdge - newHeight,
-                    width: newWidth,
-                    height: newHeight
+                    y: topEdge - side,
+                    width: side,
+                    height: side
                 )
                 setFrame(next, display: true)
                 return
@@ -315,14 +314,9 @@ final class PanelController {
 
         let expanding = model.isCollapsed
         let theme = model.theme
-        var targetSize = expanding
+        let targetSize = expanding
             ? theme.panelSize
             : CGSize(width: theme.ballSize, height: theme.ballSize)
-        if expanding,
-           let savedWidth = defaults?.number(forKey: SharedKeys.panelWidth),
-           savedWidth >= 300 {
-            targetSize.width = min(max(CGFloat(savedWidth), 300), 640)
-        }
         let center = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
 
         model.isTransitioning = true
@@ -403,18 +397,12 @@ final class PanelController {
         }
 
         if !model.isCollapsed {
-            var targetWidth = model.theme.panelSize.width
-            if let savedWidth = defaults?.number(forKey: SharedKeys.panelWidth),
-               savedWidth >= 300 {
-                targetWidth = min(max(CGFloat(savedWidth), 300), 640)
-            }
-            let clampedWidth = targetWidth
-            let targetHeight = model.theme.panelSize.height
-            if abs(panel.frame.width - clampedWidth) > 1 || abs(panel.frame.height - targetHeight) > 1 {
+            let side = model.theme.panelSize.width
+            if abs(panel.frame.width - side) > 1 || abs(panel.frame.height - side) > 1 {
                 var frame = panel.frame
                 let topEdge = frame.maxY
-                frame.size = NSSize(width: clampedWidth, height: targetHeight)
-                frame.origin.y = topEdge - targetHeight
+                frame.size = NSSize(width: side, height: side)
+                frame.origin.y = topEdge - side
                 panel.setFrame(frame, display: true)
             }
         }
@@ -629,11 +617,9 @@ final class PanelController {
             y: defaults.double(forKey: SharedKeys.originY)
         )
         var frame = NSRect(origin: point, size: panel.frame.size)
-        if !model.isCollapsed, let savedWidth = defaults.number(forKey: SharedKeys.panelWidth), savedWidth > 300 {
-            frame.size.width = min(max(CGFloat(savedWidth), 300), 640)
-        }
-        if !model.isCollapsed, defaults.number(forKey: SharedKeys.panelHeight) != nil {
-            frame.size.height = model.theme.panelSize.height
+        if !model.isCollapsed {
+            let side = model.theme.panelSize.width
+            frame.size = NSSize(width: side, height: side)
         }
         if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }) {
             panel.setFrame(frame, display: false)

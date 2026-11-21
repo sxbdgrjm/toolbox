@@ -237,9 +237,12 @@ enum SelfTest {
         let legacy = PanelMetrics.resolvedHeight(saved: 428, customized: false)
         let customized = PanelMetrics.resolvedHeight(saved: 428, customized: true)
         let missing = PanelMetrics.resolvedHeight(saved: nil, customized: true)
+        let square = ThemeTokens.tokens(for: .frosted).panelSize
+        let isSquare = abs(square.width - square.height) < 0.5
         let ok = legacy == PanelMetrics.defaultHeight
             && customized == 428
             && missing == PanelMetrics.defaultHeight
+            && isSquare
         print("[selftest] height migration: legacy = \(legacy), customized = \(customized), missing = \(missing) -> \(ok ? "OK" : "FAIL")")
         return ok
     }

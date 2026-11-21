@@ -576,7 +576,7 @@ struct ExpandedView: View {
         case .timer: return "拖动标题移动 · 面板收起后继续计时"
         case .alarm: return "拖动标题移动 · 到点从右上角滑入提醒"
         case .ai: return "Enter 发送 · ⇧Enter 换行"
-        default: return "拖动标题移动 · 点卡片进入模块"
+        default: return "拖动标题移动 · 滚轮查看更多模块"
         }
     }
 

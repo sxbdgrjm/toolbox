@@ -209,10 +209,10 @@ enum TileStyle {
 
 /// 面板尺寸的唯一事实源：设置页、运行期、文档都必须引用这里。
 enum PanelMetrics {
-    static let width: CGFloat = 376
+    static let width: CGFloat = 428
     static let minHeight: CGFloat = 360
-    static let maxHeight: CGFloat = 720
-    static let defaultHeight: CGFloat = 560
+    static let maxHeight: CGFloat = 640
+    static let defaultHeight: CGFloat = 428
 
     /// 区分“用户主动调过”和“旧版本默认值”：未调过的旧用户迁移到新默认 560。
     static func resolvedHeight(saved: CGFloat?, customized: Bool) -> CGFloat {
@@ -287,8 +287,9 @@ struct ThemeTokens {
         opacity: Double = 1,
         panelHeight: CGFloat? = nil
     ) -> ThemeTokens {
-        let height = min(max(panelHeight ?? PanelMetrics.defaultHeight, PanelMetrics.minHeight), PanelMetrics.maxHeight)
-        let size = CGSize(width: PanelMetrics.width, height: height)
+        let side = min(max(panelHeight ?? PanelMetrics.defaultHeight, PanelMetrics.minHeight), PanelMetrics.maxHeight)
+        // 展开态固定正方形：宽高同源
+        let size = CGSize(width: side, height: side)
 
         switch kind {
         case .flat:
