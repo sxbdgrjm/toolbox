@@ -254,6 +254,10 @@ final class AlarmSoundPlayer {
 
 // MARK: - 弹窗窗口
 
+final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 @MainActor
 final class AlarmPopupController {
     static let shared = AlarmPopupController()
@@ -315,7 +319,7 @@ final class AlarmPopupController {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.animationBehavior = .none
 
-        let hosting = NSHostingView(
+        let hosting = FirstMouseHostingView(
             rootView: AlarmPopupView(config: config) { [weak self] in
                 self?.close()
             }

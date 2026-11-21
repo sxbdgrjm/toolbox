@@ -66,13 +66,14 @@ final class LauncherStore: ObservableObject {
     }
 
     func load() {
-        guard let data = try? Data(contentsOf: fileURL) else {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
             entries = Self.seeds
             return
         }
-        do {
-            entries = try JSONDecoder().decode([LauncherEntry].self, from: data)
-        } catch {
+        if let loaded = StoreFile.load([LauncherEntry].self, from: fileURL) {
+            entries = loaded
+            persist() // 旧格式顺手升级
+        } else {
             StoreFile.recoverCorrupt(fileURL, label: "LauncherStore")
             entries = Self.seeds
         }
@@ -80,12 +81,7 @@ final class LauncherStore: ObservableObject {
 
     func persist() {
         do {
-            try FileManager.default.createDirectory(
-                at: fileURL.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            let data = try JSONEncoder().encode(entries)
-            try data.write(to: fileURL, options: .atomic)
+            try StoreFile.save(entries, to: fileURL)
         } catch {
             NSLog("LauncherStore persist failed: \(error)")
         }

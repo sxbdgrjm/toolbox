@@ -62,13 +62,14 @@ final class PasteStore: ObservableObject {
     }
 
     func load() {
-        guard let data = try? Data(contentsOf: fileURL) else {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
             templates = TextTemplate.seeds
             return
         }
-        do {
-            templates = try JSONDecoder().decode([TextTemplate].self, from: data)
-        } catch {
+        if let loaded = StoreFile.load([TextTemplate].self, from: fileURL) {
+            templates = loaded
+            persist() // 旧格式顺手升级
+        } else {
             StoreFile.recoverCorrupt(fileURL, label: "PasteStore")
             templates = TextTemplate.seeds
         }
@@ -76,12 +77,7 @@ final class PasteStore: ObservableObject {
 
     func persist() {
         do {
-            try FileManager.default.createDirectory(
-                at: fileURL.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            let data = try JSONEncoder().encode(templates)
-            try data.write(to: fileURL, options: .atomic)
+            try StoreFile.save(templates, to: fileURL)
         } catch {
             NSLog("PasteStore persist failed: \(error)")
         }

@@ -48,6 +48,7 @@ enum SelfTest {
         if !testPanelHeightRange() { passed = false }
         if !testPasteOutcomeText() { passed = false }
         if !testBaseURLValidation() { passed = false }
+        if !testStoreSchemaMigration() { passed = false }
 
         renderPreviews()
         return passed
@@ -151,6 +152,38 @@ enum SelfTest {
             && !AIConfig.isDeepSeekHost("https://evil-deepseek.com")
         print("[selftest] baseURL validation -> \(ok ? "OK" : "FAIL")")
         return ok
+    }
+
+    @MainActor
+    private static func testStoreSchemaMigration() -> Bool {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("toolbox-store-migration-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        // 旧格式：裸数组
+        let legacy = [Conversation(title: "旧对话")]
+        guard let legacyData = try? JSONEncoder().encode(legacy) else { return false }
+        try? legacyData.write(to: tmp)
+
+        let store = AIChatStore(fileURL: tmp)
+        guard store.conversations.count == 1 else {
+            print("[selftest] store migration: legacy load failed")
+            return false
+        }
+
+        guard let raw = try? Data(contentsOf: tmp),
+              let text = String(data: raw, encoding: .utf8)
+        else {
+            print("[selftest] store migration: migrate write failed")
+            return false
+        }
+        let ok = text.contains("\"schemaVersion\"")
+
+        // 再读一次，确认信封格式可回读
+        let reloaded = AIChatStore(fileURL: tmp)
+        let ok2 = reloaded.conversations.count == 1
+        print("[selftest] store migration: envelope = \(ok), reload = \(ok2) -> \((ok && ok2) ? "OK" : "FAIL")")
+        return ok && ok2
     }
 
     @MainActor

@@ -34,10 +34,11 @@ final class AlarmStore: ObservableObject {
     }
 
     func load() {
-        guard let data = try? Data(contentsOf: fileURL) else { return }
-        do {
-            alarms = try JSONDecoder().decode([Alarm].self, from: data)
-        } catch {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        if let loaded = StoreFile.load([Alarm].self, from: fileURL) {
+            alarms = loaded
+            persist() // 旧格式顺手升级
+        } else {
             StoreFile.recoverCorrupt(fileURL, label: "AlarmStore")
             alarms = []
         }
@@ -46,12 +47,7 @@ final class AlarmStore: ObservableObject {
     func persist() {
         guard loadsFromDisk else { return }
         do {
-            try FileManager.default.createDirectory(
-                at: fileURL.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            let data = try JSONEncoder().encode(alarms)
-            try data.write(to: fileURL, options: .atomic)
+            try StoreFile.save(alarms, to: fileURL)
         } catch {
             NSLog("AlarmStore persist failed: \(error)")
         }

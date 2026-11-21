@@ -110,35 +110,30 @@ final class AIChatStore: ObservableObject {
     }
 
     func load() {
-        guard let data = try? Data(contentsOf: fileURL) else { return }
-        do {
-            var decoded = try JSONDecoder().decode([Conversation].self, from: data)
-            for index in decoded.indices {
-                decoded[index].messages = decoded[index].messages.compactMap { message in
-                    var message = message
-                    guard message.status == .streaming else { return message }
-                    if message.text.isEmpty { return nil }
-                    message.status = .completed
-                    return message
-                }
-            }
-            conversations = decoded
-            activeID = decoded.first?.id
-        } catch {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        guard var decoded = StoreFile.load([Conversation].self, from: fileURL) else {
             StoreFile.recoverCorrupt(fileURL, label: "AIChatStore")
             conversations = []
             activeID = nil
+            return
         }
+        for index in decoded.indices {
+            decoded[index].messages = decoded[index].messages.compactMap { message in
+                var message = message
+                guard message.status == .streaming else { return message }
+                if message.text.isEmpty { return nil }
+                message.status = .completed
+                return message
+            }
+        }
+        conversations = decoded
+        activeID = decoded.first?.id
+        persist() // 旧格式顺手升级
     }
 
     func persist() {
         do {
-            try FileManager.default.createDirectory(
-                at: fileURL.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            let data = try JSONEncoder().encode(conversations)
-            try data.write(to: fileURL, options: .atomic)
+            try StoreFile.save(conversations, to: fileURL)
         } catch {
             NSLog("AIChatStore persist failed: \(error)")
         }
