@@ -49,6 +49,7 @@ enum SelfTest {
         if !testPasteOutcomeText() { passed = false }
         if !testBaseURLValidation() { passed = false }
         if !testStoreSchemaMigration() { passed = false }
+        if !testSearchEndpointNormalization() { passed = false }
 
         renderPreviews()
         return passed
@@ -184,6 +185,16 @@ enum SelfTest {
         let ok2 = reloaded.conversations.count == 1
         print("[selftest] store migration: envelope = \(ok), reload = \(ok2) -> \((ok && ok2) ? "OK" : "FAIL")")
         return ok && ok2
+    }
+
+    @MainActor
+    private static func testSearchEndpointNormalization() -> Bool {
+        let plain = WebSearchService.searchURLString(baseURL: "https://api.deepseek.com")
+        let withV1 = WebSearchService.searchURLString(baseURL: "https://api.deepseek.com/v1")
+        let ok = plain == withV1
+            && plain == "https://api.deepseek.com/v1/tools/search"
+        print("[selftest] search endpoint: plain = \(plain ?? "nil"), withV1 = \(withV1 ?? "nil") -> \(ok ? "OK" : "FAIL")")
+        return ok
     }
 
     @MainActor

@@ -41,6 +41,18 @@ enum WebSearchService {
         let results: [WebSearchResult]
     }
 
+    /// 兼容用户填写带 /v1 的 baseURL：先归一化到站点根路径，再拼 /v1/tools/search。
+    static func searchURLString(baseURL: String) -> String? {
+        guard let base = AIConfig.normalizedBaseURL(baseURL),
+              var components = URLComponents(string: base)
+        else { return nil }
+        var path = components.path
+        while path.hasSuffix("/") { path.removeLast() }
+        if path.hasSuffix("/v1") { path.removeLast(3) }
+        components.path = path + "/v1/tools/search"
+        return components.url?.absoluteString
+    }
+
     static func search(
         _ query: String,
         apiKey: String,
@@ -54,17 +66,9 @@ enum WebSearchService {
             throw WebSearchError.missingKey
         }
 
-        // 兼容用户填写带 /v1 的 baseURL：先归一化到站点根路径，再拼 /v1/tools/search
-        guard let base = AIConfig.normalizedBaseURL(baseURL),
-              var components = URLComponents(string: base)
+        guard let urlString = searchURLString(baseURL: baseURL),
+              let url = URL(string: urlString)
         else {
-            throw WebSearchError.badURL
-        }
-        var path = components.path
-        while path.hasSuffix("/") { path.removeLast() }
-        if path.hasSuffix("/v1") { path.removeLast(3) }
-        components.path = path + "/v1/tools/search"
-        guard let url = components.url else {
             throw WebSearchError.badURL
         }
 
