@@ -15,6 +15,7 @@ enum SharedKeys {
     static let panelVisible = "panelVisible"
     static let panelWidth = "panelWidth"
     static let panelHeight = "panelHeight"
+    static let panelHeightCustomized = "panelHeightCustomized"
     static let panelOpacity = "panelOpacity"
     static let panelRadius = "panelRadius"
     /// 旧版纯色背景，仅迁移用。

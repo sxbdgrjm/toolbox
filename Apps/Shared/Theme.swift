@@ -213,6 +213,12 @@ enum PanelMetrics {
     static let minHeight: CGFloat = 360
     static let maxHeight: CGFloat = 720
     static let defaultHeight: CGFloat = 560
+
+    /// 区分“用户主动调过”和“旧版本默认值”：未调过的旧用户迁移到新默认 560。
+    static func resolvedHeight(saved: CGFloat?, customized: Bool) -> CGFloat {
+        guard customized, let saved else { return defaultHeight }
+        return min(max(saved, minHeight), maxHeight)
+    }
 }
 
 /// 视图唯一可读的视觉层。所有颜色 / 圆角 / 阴影 / 弹簧参数都从这里取。

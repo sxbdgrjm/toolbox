@@ -189,7 +189,12 @@ final class PanelController {
         model.accentHex = defaults?.string(forKey: SharedKeys.accentHex)
         model.panelOpacity = defaults?.number(forKey: SharedKeys.panelOpacity) ?? 1
         model.panelRadius = defaults?.number(forKey: SharedKeys.panelRadius).map { CGFloat($0) }
-        model.panelHeight = defaults?.number(forKey: SharedKeys.panelHeight).map { CGFloat($0) }
+        let heightCustomized = defaults?.bool(forKey: SharedKeys.panelHeightCustomized) ?? false
+        let savedHeight = defaults?.number(forKey: SharedKeys.panelHeight).map { CGFloat($0) }
+        model.panelHeight = PanelMetrics.resolvedHeight(saved: savedHeight, customized: heightCustomized)
+        if !heightCustomized {
+            defaults?.set(Double(PanelMetrics.defaultHeight), forKey: SharedKeys.panelHeight)
+        }
 
         let theme = model.theme
         let initialSize = model.isCollapsed
@@ -231,6 +236,7 @@ final class PanelController {
             guard let self else { return }
             self.model.panelHeight = self.panel.frame.height
             self.defaults?.set(Double(self.panel.frame.height), forKey: SharedKeys.panelHeight)
+            self.defaults?.set(true, forKey: SharedKeys.panelHeightCustomized)
             self.persistPanelPosition()
             DistributedNotificationCenter.default().post(
                 name: Notification.Name(SharedKeys.themeChangedNotification),
@@ -388,7 +394,9 @@ final class PanelController {
             changed = true
         }
 
-        let height = defaults?.number(forKey: SharedKeys.panelHeight).map { CGFloat($0) }
+        let heightCustomized = defaults?.bool(forKey: SharedKeys.panelHeightCustomized) ?? false
+        let savedHeight = defaults?.number(forKey: SharedKeys.panelHeight).map { CGFloat($0) }
+        let height = PanelMetrics.resolvedHeight(saved: savedHeight, customized: heightCustomized)
         if height != model.panelHeight {
             model.panelHeight = height
             changed = true
@@ -517,9 +525,10 @@ final class PanelController {
             panel.resignKey()
         }
 
-        let outcome = PasteService.perform(text, activateTarget: needsRecovery ? target : nil)
-        model.setStatus(outcome.statusText)
-        if outcome.isPasted {
+        PasteService.perform(text, activateTarget: needsRecovery ? target : nil) { [weak self] outcome in
+            guard let self else { return }
+            self.model.setStatus(outcome.statusText)
+            guard outcome.isPasted else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { [weak self] in
                 guard let self else { return }
                 if !self.model.isCollapsed {

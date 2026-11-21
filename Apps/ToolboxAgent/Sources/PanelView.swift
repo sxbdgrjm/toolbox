@@ -572,7 +572,7 @@ struct ExpandedView: View {
         switch model.activeModule {
         case .paste: return "拖动标题移动 · 点「粘贴」插入模板"
         case .launcher: return "拖动标题移动 · 点条目打开"
-        case .calculator: return "拖动标题移动 · 支持 + − × ÷ 与括号"
+        case .calculator: return "拖动标题移动 · 支持 + − × ÷ 与百分比"
         case .timer: return "拖动标题移动 · 面板收起后继续计时"
         case .alarm: return "拖动标题移动 · 到点从右上角滑入提醒"
         case .ai: return "Enter 发送 · ⇧Enter 换行"

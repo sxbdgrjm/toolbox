@@ -41,7 +41,7 @@ struct CalculatorView: View {
                 CalcKey(label: "=", theme: theme, kind: .equals, action: { tap("=") })
             }
 
-            Text("支持 + − × ÷ % ( ) · 全部本地运算")
+            Text("支持 + − × ÷ %（百分比）与括号 · 全部本地运算")
                 .font(.system(size: 9.5, design: theme.fontDesign))
                 .foregroundStyle(theme.tertiaryText)
         }
@@ -237,61 +237,71 @@ enum Calc {
             return value
         }
 
-        func primary() throws -> Double {
+        // 百分比采用后缀语义：50% = 0.5；200 + 10% = 220（相对当前值），200 × 10% = 20。
+        func primary() throws -> (value: Double, isPercent: Bool) {
             skipWhitespace()
             guard let char = peek() else { throw CalcError.invalid }
             if char == "(" {
                 advance()
-                let value = try expression()
+                let inner = try expression()
                 skipWhitespace()
                 guard peek() == ")" else { throw CalcError.invalid }
                 advance()
-                return value
+                return (inner, false)
             }
             if char == "-" {
                 advance()
-                return -(try primary())
+                let rhs = try primary()
+                return (-rhs.value, rhs.isPercent)
             }
             if char == "+" {
                 advance()
                 return try primary()
             }
-            guard let value = number() else { throw CalcError.invalid }
-            return value
+            guard var value = number() else { throw CalcError.invalid }
+            var isPercent = false
+            skipWhitespace()
+            if peek() == "%" {
+                advance()
+                value /= 100
+                isPercent = true
+            }
+            return (value, isPercent)
         }
 
-        func term() throws -> Double {
-            var value = try primary()
+        func term() throws -> (value: Double, isPercent: Bool) {
+            var current = try primary()
             while true {
                 guard let op = peek() else { break }
                 if op == "*" {
                     advance()
-                    value *= try primary()
+                    let rhs = try primary()
+                    current = (current.value * rhs.value, false)
                 } else if op == "/" {
                     advance()
-                    let divisor = try primary()
-                    guard divisor != 0 else { throw CalcError.divideByZero }
-                    value /= divisor
-                } else if op == "%" {
-                    advance()
-                    value = value.truncatingRemainder(dividingBy: try primary())
+                    let rhs = try primary()
+                    guard rhs.value != 0 else { throw CalcError.divideByZero }
+                    current = (current.value / rhs.value, false)
                 } else {
                     break
                 }
             }
-            return value
+            return current
         }
 
         func expression() throws -> Double {
-            var value = try term()
+            var value = try term().value
             while true {
                 guard let op = peek() else { break }
-                if op == "+" {
+                if op == "+" || op == "-" {
                     advance()
-                    value += try term()
-                } else if op == "-" {
-                    advance()
-                    value -= try term()
+                    let rhs = try term()
+                    if rhs.isPercent {
+                        let delta = value * rhs.value
+                        value += (op == "+" ? delta : -delta)
+                    } else {
+                        value += (op == "+" ? rhs.value : -rhs.value)
+                    }
                 } else {
                     break
                 }

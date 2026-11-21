@@ -189,7 +189,7 @@ struct SettingsView: View {
     @State private var modules: [ModuleToggle] = [
         ModuleToggle(id: "com.toolbox.paste", name: "文本模板", summary: "保存常用文本，复制或直接粘贴", symbol: "doc.text", enabled: true),
         ModuleToggle(id: "com.toolbox.launcher", name: "快速启动", summary: "网页 · 文件 · 文件夹", symbol: "square.grid.2x2", enabled: true),
-        ModuleToggle(id: "com.toolbox.calc", name: "计算器", summary: "四则运算 · 括号 · 取余", symbol: "function", enabled: true),
+        ModuleToggle(id: "com.toolbox.calc", name: "计算器", summary: "四则运算 · 百分比 · 括号", symbol: "function", enabled: true),
         ModuleToggle(id: "com.toolbox.timer", name: "计时器", summary: "秒表 · 倒计时 · 到点弹窗", symbol: "timer", enabled: true),
         ModuleToggle(id: "com.toolbox.alarm", name: "闹钟", summary: "倒计时 · 定时 · 每周循环 · 弹窗提醒", symbol: "alarm", enabled: true),
         ModuleToggle(id: "com.toolbox.ai", name: "AI 助手", summary: "Markdown · 流式输出 · 联网搜索", symbol: "sparkles", enabled: true),
@@ -465,6 +465,7 @@ struct SettingsView: View {
                 }
                 .onChange(of: panelHeight) { _, value in
                     defaults?.set(Double(value), forKey: SharedKeys.panelHeight)
+                    defaults?.set(true, forKey: SharedKeys.panelHeightCustomized)
                     pushThemeChange()
                 }
 
@@ -1028,9 +1029,11 @@ struct SettingsView: View {
            width >= 300 {
             panelWidth = min(max(width, 300), 640)
         }
-        if let height = defaults?.number(forKey: SharedKeys.panelHeight) {
-            panelHeight = min(max(height, Double(PanelMetrics.minHeight)), Double(PanelMetrics.maxHeight))
-        }
+        let heightCustomized = defaults?.bool(forKey: SharedKeys.panelHeightCustomized) ?? false
+        let savedHeight = defaults?.number(forKey: SharedKeys.panelHeight).map { CGFloat($0) }
+        panelHeight = Double(
+            PanelMetrics.resolvedHeight(saved: savedHeight, customized: heightCustomized)
+        )
         if let opacity = defaults?.number(forKey: SharedKeys.panelOpacity) {
             panelOpacity = min(max(opacity, 0.6), 1.0)
         }
@@ -1061,9 +1064,11 @@ struct SettingsView: View {
         if let width = defaults?.number(forKey: SharedKeys.panelWidth), width >= 300 {
             panelWidth = min(max(width, 300), 640)
         }
-        if let height = defaults?.number(forKey: SharedKeys.panelHeight) {
-            panelHeight = min(max(height, Double(PanelMetrics.minHeight)), Double(PanelMetrics.maxHeight))
-        }
+        let heightCustomized = defaults?.bool(forKey: SharedKeys.panelHeightCustomized) ?? false
+        let savedHeight = defaults?.number(forKey: SharedKeys.panelHeight).map { CGFloat($0) }
+        panelHeight = Double(
+            PanelMetrics.resolvedHeight(saved: savedHeight, customized: heightCustomized)
+        )
         if let opacity = defaults?.number(forKey: SharedKeys.panelOpacity) {
             panelOpacity = min(max(opacity, 0.6), 1.0)
         }

@@ -56,6 +56,8 @@ enum SelfTest {
         if !testBaseURLValidation() { passed = false }
         if !testStoreSchemaMigration() { passed = false }
         if !testSearchEndpointNormalization() { passed = false }
+        if !testCalculatorPercentage() { passed = false }
+        if !testHeightMigration() { passed = false }
 
         renderPreviews()
         return passed
@@ -200,6 +202,45 @@ enum SelfTest {
         let ok = plain == withV1
             && plain == "https://api.deepseek.com/v1/tools/search"
         print("[selftest] search endpoint: plain = \(plain ?? "nil"), withV1 = \(withV1 ?? "nil") -> \(ok ? "OK" : "FAIL")")
+        return ok
+    }
+
+    @MainActor
+    private static func testCalculatorPercentage() -> Bool {
+        func value(_ expression: String) -> Double? {
+            if case .value(let value) = Calc.evaluate(expression) { return value }
+            return nil
+        }
+        let cases: [(String, Double)] = [
+            ("50%", 0.5),
+            ("200+10%", 220),
+            ("200-10%", 180),
+            ("200*10%", 20),
+            ("200/10%", 2000),
+            ("(1+2)*3", 9),
+        ]
+        var ok = true
+        for (expression, expected) in cases {
+            let actual = value(expression) ?? .nan
+            let matched = abs(actual - expected) < 0.0001
+            if !matched {
+                ok = false
+                print("[selftest] calc \(expression): \(actual) expected \(expected) -> FAIL")
+            }
+        }
+        print("[selftest] calc percentage -> \(ok ? "OK" : "FAIL")")
+        return ok
+    }
+
+    @MainActor
+    private static func testHeightMigration() -> Bool {
+        let legacy = PanelMetrics.resolvedHeight(saved: 428, customized: false)
+        let customized = PanelMetrics.resolvedHeight(saved: 428, customized: true)
+        let missing = PanelMetrics.resolvedHeight(saved: nil, customized: true)
+        let ok = legacy == PanelMetrics.defaultHeight
+            && customized == 428
+            && missing == PanelMetrics.defaultHeight
+        print("[selftest] height migration: legacy = \(legacy), customized = \(customized), missing = \(missing) -> \(ok ? "OK" : "FAIL")")
         return ok
     }
 
