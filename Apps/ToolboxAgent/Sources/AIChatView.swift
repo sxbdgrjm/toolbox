@@ -255,6 +255,27 @@ final class AIChatStore: ObservableObject {
 
 // MARK: - AI 对话界面
 
+final class AIConfigChangeTracker: ObservableObject {
+    @Published var revision = 0
+    private var observer: NSObjectProtocol?
+
+    init() {
+        observer = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name(SharedKeys.aiConfigChangedNotification),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.revision += 1
+        }
+    }
+
+    deinit {
+        if let observer {
+            DistributedNotificationCenter.default().removeObserver(observer)
+        }
+    }
+}
+
 struct AIChatView: View {
     let theme: ThemeTokens
     @ObservedObject private var store: AIChatStore
@@ -263,6 +284,8 @@ struct AIChatView: View {
     @State private var errorText: String?
     @State private var lastPrompt: String?
     @State private var showSettings = false
+    @State private var confirmDelete = false
+    @StateObject private var configTracker = AIConfigChangeTracker()
 
     @State private var baseURL = ""
     @State private var model = ""
@@ -307,6 +330,11 @@ struct AIChatView: View {
         }
         .onAppear {
             reloadSettings()
+        }
+        .onReceive(configTracker.$revision) { _ in
+            if !showSettings {
+                reloadSettings()
+            }
         }
     }
 
@@ -367,11 +395,21 @@ struct AIChatView: View {
 
             if !showSettings {
                 IconActionButton(symbol: "trash", theme: theme, size: 24, help: "删除当前对话") {
-                    if let id = store.activeID {
-                        store.delete(id)
-                    }
+                    confirmDelete = true
                 }
                 .disabled(isSending)
+                .confirmationDialog(
+                    "删除当前对话？此操作不可撤销。",
+                    isPresented: $confirmDelete,
+                    titleVisibility: .visible
+                ) {
+                    Button("删除", role: .destructive) {
+                        if let id = store.activeID {
+                            store.delete(id)
+                        }
+                    }
+                    Button("取消", role: .cancel) {}
+                }
             }
         }
         .padding(.horizontal, 14)
@@ -641,13 +679,27 @@ struct AIChatView: View {
 
     private func testConnection() {
         guard !testing else { return }
-        guard applySettings() else { return }
+        // 只用草稿值测试，绝不写入全局配置；「保存」才落盘
+        guard let normalized = AIConfig.normalizedBaseURL(baseURL) else {
+            errorText = "API 地址无效：需要 http(s)；非本机服务必须使用 https"
+            return
+        }
+        let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedModel.isEmpty else {
+            errorText = "请填写模型名"
+            return
+        }
+        let draftKey = apiKeyInput.isEmpty ? AIConfig.apiKey : apiKeyInput
         testing = true
         testResult = "正在测试…"
         testOK = false
 
         Task { @MainActor in
-            let result = await AIService.testConnection()
+            let result = await AIService.testConnection(
+                baseURL: normalized,
+                model: trimmedModel,
+                apiKey: draftKey
+            )
             testing = false
             switch result {
             case .ok(let message):
@@ -972,7 +1024,7 @@ struct AIChatView: View {
             .last(where: { $0.role == .user })?
             .text
 
-        let useWebSearch = webSearchEnabled
+        let useWebSearch = AIConfig.webSearch
         var history = trimmedHistory(for: conversationID)
 
         store.streamTask?.cancel()

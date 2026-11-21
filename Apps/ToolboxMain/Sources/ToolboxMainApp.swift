@@ -1141,6 +1141,10 @@ struct SettingsView: View {
             aiWebSearch = false
         }
         aiStatus = "已保存"
+        DistributedNotificationCenter.default().post(
+            name: Notification.Name(SharedKeys.aiConfigChangedNotification),
+            object: nil
+        )
     }
 
     // MARK: 数据与启动

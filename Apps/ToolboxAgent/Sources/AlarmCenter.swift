@@ -73,6 +73,16 @@ final class AlarmNotificationScheduler {
         }
     }
 
+    /// 立即触发一条系统通知（计时器结束等场景兜底）。
+    func fireNow(for alarm: Alarm) {
+        let request = UNNotificationRequest(
+            identifier: "timer." + UUID().uuidString,
+            content: Self.content(for: alarm),
+            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+        )
+        add(request)
+    }
+
     /// 「稍后提醒」：一次性临时通知，触发时间 = 现在 + 指定分钟数。
     func scheduleSnooze(for alarm: Alarm, minutes: Int) {
         let identifier = Self.snoozeIdentifierPrefix + alarm.id.uuidString

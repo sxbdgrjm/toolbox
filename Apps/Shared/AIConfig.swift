@@ -79,14 +79,19 @@ enum AIConfig {
 
     /// 从当前地址推导服务商，避免用户改了地址但 provider 仍停在旧值。
     static var detectedProviderID: String {
-        guard let normalized = normalizedBaseURL(baseURL) else { return "custom" }
-        if let match = providers.first(where: {
-            guard let presetURL = normalizedBaseURL($0.baseURL) else { return false }
-            return presetURL == normalized
-        }) {
-            return match.id
+        // 用 host 判断，兼容 /v1、大小写、尾斜杠
+        if isDeepSeekHost(baseURL) { return "deepseek" }
+        guard let host = URL(string: normalizedBaseURL(baseURL) ?? "")?.host?.lowercased() else {
+            return "custom"
         }
+        if host == "api.openai.com" { return "openai" }
+        if isLocalEndpoint { return "ollama" }
         return "custom"
+    }
+
+    /// 跨进程配置变更后清 Key 存在性缓存。
+    static func invalidateKeyPresenceCache() {
+        cachedKeyPresence = nil
     }
 
     static var model: String {

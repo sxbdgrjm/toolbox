@@ -681,8 +681,9 @@ struct LauncherView: View {
     }
 
     private func derivedName(for target: String) -> String {
-        if FileManager.default.fileExists(atPath: target) {
-            return URL(fileURLWithPath: target).lastPathComponent
+        let expanded = (target as NSString).expandingTildeInPath
+        if FileManager.default.fileExists(atPath: expanded) {
+            return URL(fileURLWithPath: expanded).lastPathComponent
         }
         if let url = URL(string: target), let host = url.host {
             return host
@@ -751,7 +752,11 @@ private struct LauncherRowView: View {
 
     @State private var hovering = false
 
-    private var isFile: Bool { entry.target.hasPrefix("/") }
+    private var expandedTarget: String { (entry.target as NSString).expandingTildeInPath }
+
+    private var isFile: Bool {
+        expandedTarget.hasPrefix("/") || FileManager.default.fileExists(atPath: expandedTarget)
+    }
 
     var body: some View {
         HStack(spacing: 9) {

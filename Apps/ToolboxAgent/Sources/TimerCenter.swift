@@ -390,6 +390,9 @@ final class TimerCenter: ObservableObject {
         alarm.soundMode = .loop
         alarm.popupDuration = 10
 
+        // 系统通知兜底：用户在其他 App / 专注模式时也能收到
+        AlarmNotificationScheduler.shared.fireNow(for: alarm)
+
         Task { @MainActor in
             AlarmPopupController.shared.show(alarm)
         }

@@ -54,6 +54,7 @@ enum SelfTest {
         if !testPanelHeightRange() { passed = false }
         if !testPasteOutcomeText() { passed = false }
         if !testBaseURLValidation() { passed = false }
+        if !testProviderDetection() { passed = false }
         if !testStoreSchemaMigration() { passed = false }
         if !testSearchEndpointNormalization() { passed = false }
         if !testCalculatorPercentage() { passed = false }
@@ -281,6 +282,21 @@ enum SelfTest {
             && !text.lowercased().contains("\"key\"")
             && text.contains("schemaVersion")
         print("[selftest] export excludes key -> \(ok ? "OK" : "FAIL")")
+        return ok
+    }
+
+    @MainActor
+    private static func testProviderDetection() -> Bool {
+        let old = AIConfig.baseURL
+        defer { AIConfig.baseURL = old }
+        AIConfig.baseURL = "https://api.deepseek.com/v1"
+        let deepseek = AIConfig.detectedProviderID
+        AIConfig.baseURL = "http://localhost:11434/v1"
+        let ollama = AIConfig.detectedProviderID
+        AIConfig.baseURL = "https://api.openai.com/v1"
+        let openai = AIConfig.detectedProviderID
+        let ok = deepseek == "deepseek" && ollama == "ollama" && openai == "openai"
+        print("[selftest] provider detection: \(deepseek)/\(ollama)/\(openai) -> \(ok ? "OK" : "FAIL")")
         return ok
     }
 

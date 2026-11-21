@@ -214,17 +214,32 @@ enum AIService {
 
     // MARK: 连接测试
 
-    static func testConnection() async -> AIConnectionResult {
-        if AIConfig.requiresKey, !AIConfig.hasAPIKey {
+    /// 用草稿参数测试连接，全程不读写全局 AIConfig（「测试连接」不应保存配置）。
+    static func testConnection(
+        baseURL: String,
+        model: String,
+        apiKey: String?
+    ) async -> AIConnectionResult {
+        guard let base = AIConfig.normalizedBaseURL(baseURL) else {
+            return .failure("API 地址无效：需要 http(s)；非本机服务必须使用 https")
+        }
+        let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedModel.isEmpty else {
+            return .failure("请填写模型名")
+        }
+        let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let host = URL(string: base)?.host?.lowercased() ?? ""
+        let isLocal = host == "localhost" || host == "127.0.0.1" || host == "0.0.0.0" || host == "::1"
+        if key.isEmpty, !isLocal {
             return .failure("未配置 API Key")
         }
 
         // 先试 /models（OpenAI 兼容服务大多支持）
-        if let url = try? endpoint("/models") {
+        if let url = URL(string: base + "/models") {
             var request = URLRequest(url: url)
             request.httpMethod = "GET"
             request.timeoutInterval = 15
-            if let key = AIConfig.apiKey, !key.isEmpty {
+            if !key.isEmpty {
                 request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
             }
             if let (data, response) = try? await URLSession.shared.data(for: request),
@@ -242,11 +257,30 @@ enum AIService {
         }
 
         // 回退：发一条最小消息验证 chat 接口
-        do {
-            _ = try await chat([AIMessagePayload(role: "user", content: "ping")])
-            return .ok("连接成功（chat 接口可用）")
-        } catch {
-            return .failure(error.localizedDescription)
+        guard let chatURL = URL(string: base + "/chat/completions") else {
+            return .failure("API 地址无效")
         }
+        var request = URLRequest(url: chatURL)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 30
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if !key.isEmpty {
+            request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        }
+        let payload: [String: Any] = [
+            "model": trimmedModel,
+            "messages": [["role": "user", "content": "ping"]],
+            "stream": false,
+        ]
+        request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse else {
+            return .failure("无法连接，请检查地址与网络")
+        }
+        if http.statusCode == 200 {
+            return .ok("连接成功（chat 接口可用）")
+        }
+        let text = String(data: data, encoding: .utf8) ?? ""
+        return .failure("连接失败（HTTP \(http.statusCode)）：\(String(text.prefix(120)))")
     }
 }
