@@ -44,6 +44,7 @@ struct PanelView: View {
     @ObservedObject var store: PasteStore
     @ObservedObject var launcherStore: LauncherStore
     @ObservedObject var alarmStore: AlarmStore = AlarmStore.shared
+    var aiStore: AIChatStore = .shared
     let actions: PanelActions
     var solidBackground: Bool = false
     var isPreview: Bool = false
@@ -66,6 +67,7 @@ struct PanelView: View {
                             store: store,
                             launcherStore: launcherStore,
                             alarmStore: alarmStore,
+                            aiStore: aiStore,
                             actions: actions,
                             theme: theme,
                             isPreview: isPreview
@@ -266,6 +268,7 @@ struct ExpandedView: View {
     @ObservedObject var store: PasteStore
     @ObservedObject var launcherStore: LauncherStore
     @ObservedObject var alarmStore: AlarmStore = AlarmStore.shared
+    var aiStore: AIChatStore = .shared
     let actions: PanelActions
     let theme: ThemeTokens
     var isPreview: Bool = false
@@ -559,16 +562,28 @@ struct ExpandedView: View {
                 onShow: actions.showPanel
             )
         case .ai:
-            AIChatView(theme: theme)
+            AIChatView(theme: theme, store: aiStore)
         }
     }
 
     // MARK: 底部
 
+    private var footerHint: String {
+        switch model.activeModule {
+        case .paste: return "拖动标题移动 · 点「粘贴」插入模板"
+        case .launcher: return "拖动标题移动 · 点条目打开"
+        case .calculator: return "拖动标题移动 · 支持 + − × ÷ 与括号"
+        case .timer: return "拖动标题移动 · 面板收起后继续计时"
+        case .alarm: return "拖动标题移动 · 到点从右上角滑入提醒"
+        case .ai: return "Enter 发送 · ⇧Enter 换行"
+        default: return "拖动标题移动 · 点卡片进入模块"
+        }
+    }
+
     private var footer: some View {
         HStack(spacing: 7) {
             StatusDot(color: model.accessibilityGranted ? theme.accent : Color(hex: 0xF59E0B))
-            Text(model.statusText ?? "拖动标题移动 · 点条目直接粘贴")
+            Text(model.statusText ?? footerHint)
                 .font(.system(size: 10.5, design: theme.fontDesign))
                 .foregroundStyle(theme.secondaryText)
                 .lineLimit(1)

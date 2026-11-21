@@ -487,30 +487,31 @@ struct LauncherView: View {
     }
 
     private func open(_ raw: String) {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
+        let expanded = (raw as NSString).expandingTildeInPath
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !expanded.isEmpty else {
             message = "请输入地址或路径"
             return
         }
 
-        var opened = false
-        if FileManager.default.fileExists(atPath: trimmed) {
-            NSWorkspace.shared.open(URL(fileURLWithPath: trimmed))
-            opened = true
-        } else if let url = URL(string: trimmed), url.scheme != nil {
-            NSWorkspace.shared.open(url)
-            opened = true
-        } else if let url = URL(string: "https://" + trimmed) {
-            NSWorkspace.shared.open(url)
-            opened = true
-        }
-
-        if opened {
-            message = "已打开"
-            onCollapse()
+        let url: URL
+        if FileManager.default.fileExists(atPath: expanded) {
+            url = URL(fileURLWithPath: expanded)
+        } else if let candidate = URL(string: expanded), candidate.scheme != nil {
+            url = candidate
+        } else if let candidate = URL(string: "https://" + expanded) {
+            url = candidate
         } else {
             message = "无法识别该地址"
+            return
         }
+
+        guard NSWorkspace.shared.open(url) else {
+            message = "打开失败：地址或文件不可用"
+            return
+        }
+        message = "已打开"
+        onCollapse()
     }
 }
 

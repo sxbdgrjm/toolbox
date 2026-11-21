@@ -34,14 +34,20 @@ struct TextTemplate: Identifiable, Codable, Hashable {
 final class PasteStore: ObservableObject {
     @Published var templates: [TextTemplate] = []
 
+    private let fileURLOverride: URL?
+
     private var fileURL: URL {
+        if let fileURLOverride {
+            return fileURLOverride
+        }
         let dir = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Toolbox/modules/com.toolbox.paste", isDirectory: true)
         return dir.appendingPathComponent("data.json")
     }
 
-    init() {
+    init(fileURL: URL? = nil) {
+        fileURLOverride = fileURL
         load()
     }
 

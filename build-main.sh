@@ -31,6 +31,7 @@ CLANG_MODULE_CACHE_PATH="$BUILD/modulecache" \
   -framework AppKit \
   -framework SwiftUI \
   -framework ApplicationServices \
+  -framework Security \
   -o "$APP/Contents/MacOS/ToolboxMain" \
   "$ROOT"/Apps/ToolboxMain/Sources/*.swift \
   "$ROOT"/Apps/Shared/*.swift

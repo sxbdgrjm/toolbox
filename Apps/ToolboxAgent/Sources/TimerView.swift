@@ -282,6 +282,8 @@ struct TimerView: View {
                             )
                     }
                     .buttonStyle(.plain)
+                    .disabled(timer.countdownRunning)
+                    .help(timer.countdownRunning ? "运行中不能改总时长，先暂停或重置" : "")
                 }
             }
 

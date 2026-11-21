@@ -136,6 +136,33 @@ final class AIKeyStatusTracker: ObservableObject {
     }
 }
 
+final class PanelStateTracker: ObservableObject {
+    @Published var revision = 0
+    private var observers: [NSObjectProtocol] = []
+
+    init() {
+        let center = DistributedNotificationCenter.default()
+        let names = [
+            SharedKeys.themeChangedNotification,
+            SharedKeys.modulesChangedNotification,
+            SharedKeys.panelVisibilityChangedNotification,
+        ]
+        for name in names {
+            observers.append(
+                center.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
+                    self?.revision += 1
+                }
+            )
+        }
+    }
+
+    deinit {
+        for observer in observers {
+            DistributedNotificationCenter.default().removeObserver(observer)
+        }
+    }
+}
+
 struct SettingsView: View {
     /// 预览渲染用：临时放大窗口高度以一次截出全部设置分区；正式运行保持 nil。
     var previewHeight: CGFloat? = nil
@@ -150,6 +177,7 @@ struct SettingsView: View {
 
     @StateObject private var visibility = VisibilityTracker()
     @StateObject private var keyStatus = AIKeyStatusTracker()
+    @StateObject private var panelState = PanelStateTracker()
 
     @State private var themeKind: ThemeKind = .frosted
     @State private var customConfig = CustomThemeConfig.default
@@ -161,7 +189,7 @@ struct SettingsView: View {
     @State private var modules: [ModuleToggle] = [
         ModuleToggle(id: "com.toolbox.paste", name: "文本模板", summary: "保存常用文本，复制或直接粘贴", symbol: "doc.text", enabled: true),
         ModuleToggle(id: "com.toolbox.launcher", name: "快速启动", summary: "网页 · 文件 · 文件夹", symbol: "square.grid.2x2", enabled: true),
-        ModuleToggle(id: "com.toolbox.calc", name: "计算器", summary: "科学计算 · 单位换算", symbol: "function", enabled: true),
+        ModuleToggle(id: "com.toolbox.calc", name: "计算器", summary: "四则运算 · 括号 · 取余", symbol: "function", enabled: true),
         ModuleToggle(id: "com.toolbox.timer", name: "计时器", summary: "秒表 · 倒计时 · 到点弹窗", symbol: "timer", enabled: true),
         ModuleToggle(id: "com.toolbox.alarm", name: "闹钟", summary: "倒计时 · 定时 · 每周循环 · 弹窗提醒", symbol: "alarm", enabled: true),
         ModuleToggle(id: "com.toolbox.ai", name: "AI 助手", summary: "Markdown · 流式输出 · 联网搜索", symbol: "sparkles", enabled: true),
@@ -199,6 +227,9 @@ struct SettingsView: View {
                 MainAppDelegate.openSettingsWindow = { [openWindow] in openWindow(id: "settings") }
             }
             loadState()
+        }
+        .onReceive(panelState.$revision) { _ in
+            reloadAppearanceState()
         }
     }
 
@@ -823,6 +854,7 @@ struct SettingsView: View {
                 }
                 .toggleStyle(.switch)
                 .controlSize(.small)
+                .disabled(!AIConfig.isDeepSeekHost(aiBaseURL))
 
                 Rectangle()
                     .fill(palette.divider)
@@ -923,10 +955,26 @@ struct SettingsView: View {
     }
 
     private func saveAISettings() {
-        defaults?.set(aiBaseURL.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "ai.baseURL")
-        defaults?.set(aiModel.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "ai.model")
-        defaults?.set(aiReasoning, forKey: "ai.reasoning")
-        defaults?.set(aiWebSearch, forKey: "ai.webSearch")
+        guard AIConfig.setBaseURL(aiBaseURL) else {
+            aiStatus = "地址无效：需要 http(s)；非本机服务必须使用 https"
+            return
+        }
+        let trimmedModel = aiModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedModel.isEmpty else {
+            aiStatus = "请填写模型名"
+            return
+        }
+        aiBaseURL = AIConfig.baseURL
+        aiModel = trimmedModel
+        AIConfig.model = trimmedModel
+        AIConfig.reasoning = aiReasoning
+        AIConfig.providerID = AIConfig.detectedProviderID
+        if AIConfig.isDeepSeek {
+            AIConfig.webSearch = aiWebSearch
+        } else {
+            AIConfig.webSearch = false
+            aiWebSearch = false
+        }
         aiStatus = "已保存"
     }
 
@@ -952,7 +1000,7 @@ struct SettingsView: View {
             HStack(spacing: 5) {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 9))
-                Text("所有数据保存在本机")
+                Text("本地保存；AI 对话会发送到你配置的服务商")
                     .font(.system(size: 10))
             }
             .foregroundStyle(.tertiary)
@@ -994,6 +1042,34 @@ struct SettingsView: View {
         aiReasoning = defaults?.string(forKey: "ai.reasoning") ?? "high"
         aiWebSearch = defaults?.object(forKey: "ai.webSearch") as? Bool ?? false
 
+        modules = modules.map { row in
+            var copy = row
+            if let saved = defaults?.object(forKey: SharedKeys.moduleEnabledKey(row.id)) as? Bool {
+                copy.enabled = saved
+            }
+            return copy
+        }
+    }
+
+    /// 面板侧改了主题/尺寸/模块时，只刷新外观状态，不覆盖正在编辑的 AI 字段。
+    private func reloadAppearanceState() {
+        themeKind = ThemeKind.load(from: defaults)
+        customConfig = CustomThemeConfig.load(from: defaults)
+        if let hex = defaults?.string(forKey: SharedKeys.accentHex) {
+            accentHex = hex
+        }
+        if let width = defaults?.number(forKey: SharedKeys.panelWidth), width >= 300 {
+            panelWidth = min(max(width, 300), 640)
+        }
+        if let height = defaults?.number(forKey: SharedKeys.panelHeight) {
+            panelHeight = min(max(height, Double(PanelMetrics.minHeight)), Double(PanelMetrics.maxHeight))
+        }
+        if let opacity = defaults?.number(forKey: SharedKeys.panelOpacity) {
+            panelOpacity = min(max(opacity, 0.6), 1.0)
+        }
+        if let radius = defaults?.number(forKey: SharedKeys.panelRadius) {
+            panelRadius = min(max(radius, 8), 28)
+        }
         modules = modules.map { row in
             var copy = row
             if let saved = defaults?.object(forKey: SharedKeys.moduleEnabledKey(row.id)) as? Bool {

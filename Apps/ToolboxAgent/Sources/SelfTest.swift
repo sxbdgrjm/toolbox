@@ -12,9 +12,15 @@ enum SelfTest {
         let panel = FloatingPanel(contentRect: NSRect(origin: .zero, size: size))
         let model = PanelModel()
         let actions = PanelActions()
+        let previewData = previewStores()
         let hosting = NSHostingView(
-            rootView: PanelView(model: model, store: PasteStore(),
-                launcherStore: LauncherStore(), actions: actions)
+            rootView: PanelView(
+                model: model,
+                store: previewData.paste,
+                launcherStore: previewData.launcher,
+                aiStore: previewData.ai,
+                actions: actions
+            )
         )
         hosting.frame = NSRect(origin: .zero, size: size)
         panel.contentView = hosting
@@ -237,20 +243,35 @@ enum SelfTest {
     }
 
     @MainActor
-    private static func previewStores() -> (PasteStore, LauncherStore) {
-        let paste = PasteStore()
-        if paste.templates.isEmpty {
-            paste.templates = TextTemplate.seeds
+    private static func previewStores() -> (paste: PasteStore, launcher: LauncherStore, ai: AIChatStore) {
+        // 预览只能用合成数据 + 临时目录，绝不读取用户真实数据（避免把对话/路径写进仓库图片）。
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("toolbox-preview-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let paste = PasteStore(fileURL: dir.appendingPathComponent("paste.json"))
+        paste.templates = [
+            TextTemplate(title: "示例模板", content: "这是一段用于预览的示例文本。"),
+            TextTemplate(title: "邮件签名", content: "祝好\n示例用户"),
+        ]
+
+        let launcher = LauncherStore(fileURL: dir.appendingPathComponent("launcher.json"))
+        launcher.entries = [
+            LauncherEntry(name: "示例文档", target: "https://example.com"),
+            LauncherEntry(name: "示例文件夹", target: "~/Documents"),
+        ]
+
+        let ai = AIChatStore(fileURL: dir.appendingPathComponent("conversations.json"))
+        ai.newConversation()
+        if let id = ai.activeID {
+            ai.conversations[0].title = "示例对话"
+            ai.append(role: .user, text: "这是一条示例提问。", in: id)
+            if let messageID = ai.beginAssistantMessage(in: id) {
+                ai.updateMessage(in: id, id: messageID, text: "这是示例回答，用于文档预览。")
+                ai.finishMessage(in: id, id: messageID, status: .completed)
+            }
         }
-        let launcher = LauncherStore()
-        if launcher.entries.isEmpty {
-            launcher.entries = [
-                LauncherEntry(name: "Google", target: "https://www.google.com"),
-                LauncherEntry(name: "GitHub", target: "https://github.com"),
-                LauncherEntry(name: "YouTube", target: "https://www.youtube.com"),
-            ]
-        }
-        return (paste, launcher)
+        return (paste, launcher, ai)
     }
 
     @MainActor
@@ -281,7 +302,9 @@ enum SelfTest {
         model.isSearching = searching
         model.searchQuery = query
 
-        let (paste, launcher) = previewStores()
+        let previewData = previewStores()
+        let (paste, launcher) = (previewData.paste, previewData.launcher)
+        let aiStore = previewData.ai
         let alarmStore = AlarmStore(loadsFromDisk: false)
         alarmStore.fillSamplesForPreview()
         let content = ZStack {
@@ -291,6 +314,7 @@ enum SelfTest {
                 store: paste,
                 launcherStore: launcher,
                 alarmStore: alarmStore,
+                aiStore: aiStore,
                 actions: PanelActions(),
                 solidBackground: false,
                 isPreview: true

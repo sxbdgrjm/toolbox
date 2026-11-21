@@ -79,8 +79,13 @@ struct Conversation: Identifiable, Codable, Hashable {
 final class AIChatStore: ObservableObject {
     static let maxConversations = 100
 
+    static let shared = AIChatStore()
+
     @Published var conversations: [Conversation] = []
     @Published var activeID: UUID?
+    /// 流式任务归属 store，而不是视图；收起面板/切模块不中断。
+    @Published var streamingConversationID: UUID?
+    var streamTask: Task<Void, Never>?
 
     private let fileURLOverride: URL?
 
@@ -220,7 +225,16 @@ final class AIChatStore: ObservableObject {
 
     private func trimToLimit() {
         guard conversations.count > Self.maxConversations else { return }
-        conversations = Array(conversations.prefix(Self.maxConversations))
+        // 按最近使用淘汰，避免删掉“最早创建但一直在用”的对话；当前会话优先保留
+        let active = activeID
+        let sorted = conversations.sorted { $0.updatedAt > $1.updatedAt }
+        var kept = Array(sorted.prefix(Self.maxConversations))
+        if let active,
+           !kept.contains(where: { $0.id == active }),
+           let current = conversations.first(where: { $0.id == active }) {
+            kept[kept.count - 1] = current
+        }
+        conversations = kept
     }
 }
 
@@ -228,10 +242,9 @@ final class AIChatStore: ObservableObject {
 
 struct AIChatView: View {
     let theme: ThemeTokens
-    @StateObject private var store = AIChatStore()
+    @ObservedObject private var store: AIChatStore
 
     @State private var input = ""
-    @State private var streamingConversationID: UUID?
     @State private var errorText: String?
     @State private var lastPrompt: String?
     @State private var showSettings = false
@@ -246,10 +259,14 @@ struct AIChatView: View {
     @State private var testResult: String?
     @State private var testOK = false
 
-    @State private var streamingTask: Task<Void, Never>?
     @FocusState private var inputFocused: Bool
 
-    private var isSending: Bool { streamingConversationID != nil }
+    init(theme: ThemeTokens, store: AIChatStore = .shared) {
+        self.theme = theme
+        _store = ObservedObject(wrappedValue: store)
+    }
+
+    private var isSending: Bool { store.streamingConversationID != nil }
 
     private let aiTint = Color(hex: 0x8B5CF6)
 
@@ -270,9 +287,6 @@ struct AIChatView: View {
         }
         .onAppear {
             reloadSettings()
-        }
-        .onDisappear {
-            streamingTask?.cancel()
         }
     }
 
@@ -337,6 +351,7 @@ struct AIChatView: View {
                         store.delete(id)
                     }
                 }
+                .disabled(isSending)
             }
         }
         .padding(.horizontal, 14)
@@ -439,6 +454,7 @@ struct AIChatView: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
+                    .disabled(!AIConfig.isDeepSeekHost(baseURL))
                 }
 
                 Toggle(isOn: $webSearchEnabled) {
@@ -453,6 +469,7 @@ struct AIChatView: View {
                 }
                 .toggleStyle(.switch)
                 .controlSize(.small)
+                .disabled(!AIConfig.isDeepSeekHost(baseURL))
 
                 SecureField("API Key（留空表示不修改）", text: $apiKeyInput)
                     .textFieldStyle(.plain)
@@ -487,7 +504,10 @@ struct AIChatView: View {
                 HStack(spacing: 8) {
                     PillButton(title: "保存", theme: theme, prominent: true) { saveSettings() }
                     PillButton(title: "测试连接", theme: theme, enabled: !testing) { testConnection() }
-                    PillButton(title: "取消", theme: theme) { showSettings = false }
+                    PillButton(title: "取消", theme: theme) {
+                        reloadSettings()
+                        showSettings = false
+                    }
                     Spacer(minLength: 0)
                     Button("清空 Key") {
                         AIConfig.clearAPIKey()
@@ -514,10 +534,13 @@ struct AIChatView: View {
     private func providerChip(_ provider: AIProviderPreset) -> some View {
         let selected = providerID == provider.id
         return Button {
+            // 只改草稿，不写全局配置；点“保存”才提交，点“取消”自动回滚
             providerID = provider.id
-            AIConfig.applyProvider(provider)
-            baseURL = AIConfig.baseURL
-            model = AIConfig.model
+            baseURL = provider.baseURL
+            model = provider.model
+            if provider.id != "deepseek" {
+                webSearchEnabled = false
+            }
             testResult = nil
         } label: {
             Text(provider.name)
@@ -566,13 +589,11 @@ struct AIChatView: View {
             errorText = "请填写模型名。"
             return false
         }
-        AIConfig.baseURL = normalized
-        AIConfig.model = trimmedModel
-        baseURL = normalized
-        model = trimmedModel
-        AIConfig.reasoning = reasoningLevel
-        AIConfig.webSearch = webSearchEnabled
-        AIConfig.providerID = providerID
+        let isDeepSeekAddress = AIConfig.isDeepSeekHost(normalized)
+        if !isDeepSeekAddress {
+            webSearchEnabled = false
+        }
+        // 先写 Key 再提交其它字段：Key 失败时整次保存不生效，避免半提交
         if !apiKeyInput.isEmpty {
             guard AIConfig.saveAPIKey(apiKeyInput) else {
                 errorText = "保存 API Key 失败（Keychain 拒绝写入），请解锁钥匙串后重试。"
@@ -580,6 +601,15 @@ struct AIChatView: View {
             }
             apiKeyInput = ""
         }
+
+        AIConfig.baseURL = normalized
+        AIConfig.model = trimmedModel
+        baseURL = normalized
+        model = trimmedModel
+        AIConfig.reasoning = reasoningLevel
+        AIConfig.webSearch = isDeepSeekAddress ? webSearchEnabled : false
+        AIConfig.providerID = AIConfig.detectedProviderID
+        providerID = AIConfig.providerID
         return true
     }
 
@@ -591,7 +621,7 @@ struct AIChatView: View {
 
     private func testConnection() {
         guard !testing else { return }
-        applySettings()
+        guard applySettings() else { return }
         testing = true
         testResult = "正在测试…"
         testOK = false
@@ -629,7 +659,7 @@ struct AIChatView: View {
                             .id(message.id)
                         }
                     }
-                    if isSending, streamingConversationID == store.activeID, store.active?.messages.last?.role != .assistant {
+                    if isSending, store.streamingConversationID == store.activeID, store.active?.messages.last?.role != .assistant {
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.mini)
                             Text("正在请求模型…")
@@ -760,7 +790,7 @@ struct AIChatView: View {
                 .animation(.easeOut(duration: 0.15), value: inputFocused)
 
             if isSending {
-                if streamingConversationID == store.activeID {
+                if store.streamingConversationID == store.activeID {
                     PillButton(title: "停止", theme: theme, systemImage: "stop.fill", help: "停止生成") {
                         stopStreaming()
                     }
@@ -813,13 +843,13 @@ struct AIChatView: View {
     }
 
     private func stopStreaming() {
-        streamingTask?.cancel()
+        store.streamTask?.cancel()
     }
 
     private func startStreaming(in conversationID: UUID) {
-        guard !isSending else { return }
+        guard store.streamingConversationID == nil else { return }
         errorText = nil
-        streamingConversationID = conversationID
+        store.streamingConversationID = conversationID
         lastPrompt = store.conversation(conversationID)?
             .messages
             .last(where: { $0.role == .user })?
@@ -830,11 +860,11 @@ struct AIChatView: View {
             .filter { !$0.text.isEmpty }
             .map { AIMessagePayload(role: $0.role.rawValue, content: $0.text) }
 
-        streamingTask?.cancel()
-        streamingTask = Task { @MainActor in
+        store.streamTask?.cancel()
+        store.streamTask = Task { @MainActor in
             defer {
-                streamingConversationID = nil
-                streamingTask = nil
+                store.streamingConversationID = nil
+                store.streamTask = nil
             }
 
             var sources: [WebSearchResult] = []

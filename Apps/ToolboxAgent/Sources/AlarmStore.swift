@@ -62,12 +62,25 @@ final class AlarmStore: ObservableObject {
 
     func update(_ alarm: Alarm) {
         guard let index = alarms.firstIndex(where: { $0.id == alarm.id }) else { return }
+        let old = alarms[index]
         var value = alarm
+
         if value.isEnabled {
-            value.refreshFireDate()
+            let durationChanged = value.mode == .countdown
+                && old.mode == .countdown
+                && value.countdownSeconds != old.countdownSeconds
+            if old.mode != value.mode || durationChanged {
+                value.refreshFireDate()
+            } else if let oldFire = old.fireDate, oldFire > Date() {
+                // 只改标题/背景/提示音时保留剩余时间，不重新开始倒计时
+                value.fireDate = oldFire
+            } else {
+                value.refreshFireDate()
+            }
         } else {
             value.fireDate = nil
         }
+
         alarms[index] = value
         persist()
     }
@@ -93,6 +106,9 @@ final class AlarmStore: ObservableObject {
         var due: [Alarm] = []
         var changed = false
 
+        // 错过太久的提醒不再弹窗（避免启动时弹出昨天的倒计时）
+        let grace: TimeInterval = 5 * 60
+
         for index in alarms.indices {
             guard alarms[index].isEnabled,
                   let fireDate = alarms[index].fireDate,
@@ -100,6 +116,18 @@ final class AlarmStore: ObservableObject {
             else { continue }
 
             let fired = alarms[index]
+
+            if now.timeIntervalSince(fireDate) > grace {
+                if fired.mode == .countdown || fired.repeatWeekdays.isEmpty {
+                    alarms[index].isEnabled = false
+                    alarms[index].fireDate = nil
+                } else {
+                    alarms[index].fireDate = fired.computeNextFire(from: now)
+                }
+                changed = true
+                continue
+            }
+
             due.append(fired)
             alarms[index].lastFiredAt = now
 

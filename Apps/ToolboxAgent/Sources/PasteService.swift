@@ -7,6 +7,7 @@ enum PasteOutcome: Equatable {
     case pasted
     case copiedNoAccessibility
     case copiedEventFailed
+    case copiedTargetNotActive
 
     var isPasted: Bool { self == .pasted }
 
@@ -18,6 +19,8 @@ enum PasteOutcome: Equatable {
             return "已复制 · 授权辅助功能后可直接粘贴"
         case .copiedEventFailed:
             return "已复制 · 自动粘贴失败，请手动 ⌘V"
+        case .copiedTargetNotActive:
+            return "已复制 · 目标应用未激活，请手动 ⌘V"
         }
     }
 }
@@ -54,8 +57,10 @@ enum PasteService {
         }
 
         if let target = activateTarget {
-            target.activate(options: [])
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            guard target.activate(options: []) else {
+                return .copiedTargetNotActive
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                 _ = postCommandV()
                 scheduleRestore()
             }

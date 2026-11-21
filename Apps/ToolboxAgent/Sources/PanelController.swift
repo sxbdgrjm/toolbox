@@ -160,8 +160,10 @@ final class FloatingPanel: NSPanel {
     }
 
     private func clamp(_ origin: inout NSPoint) {
-        guard let screen = screen ?? NSScreen.main else { return }
-        let visible = screen.visibleFrame
+        // 以鼠标所在屏幕为目标，允许窗口跨到副屏
+        let mouse = NSEvent.mouseLocation
+        let target = NSScreen.screens.first { $0.frame.contains(mouse) } ?? screen ?? NSScreen.main
+        guard let visible = target?.visibleFrame else { return }
         origin.x = min(max(origin.x, visible.minX), visible.maxX - frame.width)
         origin.y = min(max(origin.y, visible.minY), visible.maxY - frame.height)
     }
@@ -230,6 +232,10 @@ final class PanelController {
             self.model.panelHeight = self.panel.frame.height
             self.defaults?.set(Double(self.panel.frame.height), forKey: SharedKeys.panelHeight)
             self.persistPanelPosition()
+            DistributedNotificationCenter.default().post(
+                name: Notification.Name(SharedKeys.themeChangedNotification),
+                object: nil
+            )
         }
 
         reloadModules()
@@ -260,6 +266,8 @@ final class PanelController {
             if event.keyCode == 53, self.model.isSearching {
                 self.model.isSearching = false
                 self.model.searchQuery = ""
+                self.panel.resignKey()
+                self.refreshMonitorsForCurrentForm()
                 return nil
             }
             return event
@@ -342,6 +350,10 @@ final class PanelController {
         model.themeKind.save(to: defaults)
         defaults?.set(model.themeKind.rawValue, forKey: SharedKeys.themeKind)
         panel.invalidateShadow()
+        DistributedNotificationCenter.default().post(
+            name: Notification.Name(SharedKeys.themeChangedNotification),
+            object: nil
+        )
     }
 
     func reloadAppearance() {
@@ -477,6 +489,15 @@ final class PanelController {
 
     func refreshAPIKeyStatus() {
         model.hasAPIKey = AIConfig.hasAPIKey
+    }
+
+    func prepareForTermination() {
+        panel.orderOut(nil)
+        defaults?.set(false, forKey: SharedKeys.panelVisible)
+        DistributedNotificationCenter.default().post(
+            name: Notification.Name(SharedKeys.panelVisibilityChangedNotification),
+            object: nil
+        )
     }
 
     func openAISettings() {
