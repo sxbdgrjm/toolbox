@@ -117,16 +117,27 @@ enum AIConfig {
         !(apiKey ?? "").isEmpty || isLocalEndpoint
     }
 
-    static func saveAPIKey(_ key: String) {
+    @discardableResult
+    static func saveAPIKey(_ key: String) -> Bool {
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        _ = Keychain.set(trimmed, account: keyAccount)
+        guard !trimmed.isEmpty else { return false }
+        let ok = Keychain.set(trimmed, account: keyAccount)
+        guard ok else { return false }
         defaults?.set(true, forKey: SharedKeys.aiHasKey)
+        DistributedNotificationCenter.default().post(
+            name: Notification.Name(SharedKeys.aiKeySavedNotification),
+            object: nil
+        )
+        return true
     }
 
     static func clearAPIKey() {
         Keychain.delete(account: keyAccount)
         defaults?.set(false, forKey: SharedKeys.aiHasKey)
+        DistributedNotificationCenter.default().post(
+            name: Notification.Name(SharedKeys.aiKeySavedNotification),
+            object: nil
+        )
     }
 }
 

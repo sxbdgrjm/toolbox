@@ -112,6 +112,30 @@ final class VisibilityTracker: ObservableObject {
     }
 }
 
+final class AIKeyStatusTracker: ObservableObject {
+    @Published var hasKey: Bool
+    private var observer: NSObjectProtocol?
+
+    init() {
+        let defaults = UserDefaults(suiteName: SharedKeys.suiteName)
+        hasKey = defaults?.bool(forKey: SharedKeys.aiHasKey) ?? false
+        observer = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name(SharedKeys.aiKeySavedNotification),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            let d = UserDefaults(suiteName: SharedKeys.suiteName)
+            self?.hasKey = d?.bool(forKey: SharedKeys.aiHasKey) ?? false
+        }
+    }
+
+    deinit {
+        if let observer {
+            DistributedNotificationCenter.default().removeObserver(observer)
+        }
+    }
+}
+
 struct SettingsView: View {
     /// 预览渲染用：临时放大窗口高度以一次截出全部设置分区；正式运行保持 nil。
     var previewHeight: CGFloat? = nil
@@ -125,6 +149,7 @@ struct SettingsView: View {
     }
 
     @StateObject private var visibility = VisibilityTracker()
+    @StateObject private var keyStatus = AIKeyStatusTracker()
 
     @State private var themeKind: ThemeKind = .frosted
     @State private var customConfig = CustomThemeConfig.default
@@ -146,7 +171,6 @@ struct SettingsView: View {
     @State private var aiModel = "deepseek-flash"
     @State private var aiReasoning = "high"
     @State private var aiWebSearch = false
-    @State private var aiKeyInput = ""
     @State private var aiStatus = ""
     @State private var hoveredModuleID: String?
 
@@ -804,7 +828,31 @@ struct SettingsView: View {
                     .fill(palette.divider)
                     .frame(height: 0.5)
 
-                labeledSecureField("API Key", text: $aiKeyInput, placeholder: "留空表示不修改")
+                HStack(spacing: 12) {
+                    fieldLabel("API Key")
+
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(keyStatus.hasKey ? Color(hex: 0x2ECC71) : Color(hex: 0xFF9F0A))
+                            .frame(width: 7, height: 7)
+                        Text(keyStatus.hasKey ? "已配置（Keychain）" : "未配置")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer(minLength: 0)
+
+                    SettingsActionPill(
+                        title: "在悬浮窗中配置",
+                        symbol: "arrow.up.forward.app",
+                        tint: accent
+                    ) {
+                        DistributedNotificationCenter.default().post(
+                            name: Notification.Name(SharedKeys.showAISettingsNotification),
+                            object: nil
+                        )
+                    }
+                }
 
                 HStack(spacing: 10) {
                     SettingsActionPill(
@@ -874,37 +922,12 @@ struct SettingsView: View {
         }
     }
 
-    private func labeledSecureField(_ label: String, text: Binding<String>, placeholder: String) -> some View {
-        HStack(spacing: 12) {
-            fieldLabel(label)
-            fieldChrome {
-                SecureField(placeholder, text: text)
-                    .textFieldStyle(.plain)
-            }
-        }
-    }
-
     private func saveAISettings() {
         defaults?.set(aiBaseURL.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "ai.baseURL")
         defaults?.set(aiModel.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "ai.model")
         defaults?.set(aiReasoning, forKey: "ai.reasoning")
         defaults?.set(aiWebSearch, forKey: "ai.webSearch")
-
-        guard !aiKeyInput.isEmpty else {
-            aiStatus = "已保存（未修改 Key）"
-            return
-        }
-
-        let agentRunning = !NSRunningApplication
-            .runningApplications(withBundleIdentifier: "local.toolbox.agent")
-            .isEmpty
-        DistributedNotificationCenter.default().post(
-            name: Notification.Name(SharedKeys.aiKeyNotification),
-            object: nil,
-            userInfo: ["key": aiKeyInput]
-        )
-        aiKeyInput = ""
-        aiStatus = agentRunning ? "已提交保存到 Keychain" : "悬浮窗未运行，Key 未保存"
+        aiStatus = "已保存"
     }
 
     // MARK: 底部
@@ -970,9 +993,6 @@ struct SettingsView: View {
         aiModel = defaults?.string(forKey: "ai.model") ?? "deepseek-flash"
         aiReasoning = defaults?.string(forKey: "ai.reasoning") ?? "high"
         aiWebSearch = defaults?.object(forKey: "ai.webSearch") as? Bool ?? false
-        if defaults?.bool(forKey: SharedKeys.aiHasKey) == true {
-            aiStatus = "Key 已配置"
-        }
 
         modules = modules.map { row in
             var copy = row

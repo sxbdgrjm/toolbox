@@ -441,6 +441,11 @@ final class PanelController {
         alert.runModal()
     }
 
+    func openAISettings() {
+        show()
+        model.activeModule = .ai
+    }
+
     // MARK: - 粘贴
 
     private func paste(_ text: String) {

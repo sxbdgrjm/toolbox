@@ -123,16 +123,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         DistributedNotificationCenter.default().addObserver(
-            forName: Notification.Name(SharedKeys.aiKeyNotification),
+            forName: Notification.Name(SharedKeys.showAISettingsNotification),
             object: nil,
             queue: .main
-        ) { note in
-            guard let key = note.userInfo?["key"] as? String, !key.isEmpty else { return }
-            AIConfig.saveAPIKey(key)
-            DistributedNotificationCenter.default().post(
-                name: Notification.Name(SharedKeys.aiKeySavedNotification),
-                object: nil
-            )
+        ) { [weak self] _ in
+            self?.panelController.openAISettings()
         }
     }
 

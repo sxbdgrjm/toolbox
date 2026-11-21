@@ -490,20 +490,25 @@ struct AIChatView: View {
         }
     }
 
-    private func applySettings() {
+    @discardableResult
+    private func applySettings() -> Bool {
         AIConfig.baseURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         AIConfig.model = model.trimmingCharacters(in: .whitespacesAndNewlines)
         AIConfig.reasoning = reasoningLevel
         AIConfig.webSearch = webSearchEnabled
         AIConfig.providerID = providerID
         if !apiKeyInput.isEmpty {
-            AIConfig.saveAPIKey(apiKeyInput)
+            guard AIConfig.saveAPIKey(apiKeyInput) else {
+                errorText = "保存 API Key 失败（Keychain 拒绝写入），请解锁钥匙串后重试。"
+                return false
+            }
             apiKeyInput = ""
         }
+        return true
     }
 
     private func saveSettings() {
-        applySettings()
+        guard applySettings() else { return }
         errorText = nil
         showSettings = false
     }

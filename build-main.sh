@@ -39,10 +39,20 @@ cp "$ROOT/Apps/ToolboxMain/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
 echo "==> 清理 xattr 并做 ad-hoc 签名"
-rm -rf "$APP/Contents/_CodeSignature"
-xattr -cr "$APP"
-codesign --force --sign - --timestamp=none "$APP" 2>/dev/null || {
-  echo "!! codesign 失败"
+sign_app() {
+  local app="$1"
+  rm -rf "$app/Contents/_CodeSignature"
+  xattr -cr "$app" 2>/dev/null || true
+  if codesign --force --sign - --timestamp=none "$app" 2>/dev/null; then
+    return 0
+  fi
+  echo "!! 首次签名失败，递归清理 xattr 后重试"
+  find "$app" -exec xattr -c {} + 2>/dev/null || true
+  xattr -cr "$app" 2>/dev/null || true
+  codesign --force --sign - --timestamp=none "$app"
+}
+sign_app "$APP" || {
+  echo "!! codesign 失败：$APP"
   exit 1
 }
 

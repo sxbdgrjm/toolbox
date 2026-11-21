@@ -34,7 +34,7 @@ enum SharedKeys {
     static let modulesChangedNotification = "local.toolbox.modulesChanged"
     static let panelVisibilityChangedNotification = "local.toolbox.panelVisibilityChanged"
     static let showSettingsNotification = "local.toolbox.showSettings"
-    static let aiKeyNotification = "local.toolbox.aiKey"
+    static let showAISettingsNotification = "local.toolbox.showAISettings"
     static let aiKeySavedNotification = "local.toolbox.aiKeySaved"
     static let aiHasKey = "ai.hasKey"
 
