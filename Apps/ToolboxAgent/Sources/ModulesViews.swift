@@ -376,7 +376,12 @@ struct LauncherView: View {
     var onShow: () -> Void = {}
 
     @State private var input = ""
+    @State private var groupInput = ""
     @State private var message = ""
+    @State private var editingID: UUID?
+    @State private var editorName = ""
+    @State private var editorTarget = ""
+    @State private var editorGroup = ""
     @FocusState private var fieldFocused: Bool
 
     private let launcherTint = Color(hex: 0x2BB3D6)
@@ -386,6 +391,12 @@ struct LauncherView: View {
             inputRow
                 .padding(.horizontal, 12)
                 .padding(.top, 10)
+
+            if editingID != nil {
+                editorCard
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
+            }
 
             HStack(spacing: 6) {
                 SectionHeader(title: "快捷方式", theme: theme, systemImage: "square.grid.2x2")
@@ -438,10 +449,122 @@ struct LauncherView: View {
             )
             .animation(.easeOut(duration: 0.15), value: fieldFocused)
 
+            // 可选分组：留空表示未分组。
+            HStack(spacing: 4) {
+                Image(systemName: "folder")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(theme.tertiaryText)
+                TextField("分组", text: $groupInput)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 10.5, design: theme.fontDesign))
+                    .foregroundStyle(theme.primaryText)
+                    .frame(width: 48)
+            }
+            .padding(.horizontal, 7)
+            .frame(height: 32)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(theme.fieldFill)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(theme.cardBorder, lineWidth: 0.5)
+            )
+            .help("可选：给新快捷方式分组，留空为「未分组」")
+
             IconActionButton(symbol: "plus", theme: theme, size: 28, help: "添加到快捷方式") { addEntry() }
             IconActionButton(symbol: "folder", theme: theme, size: 28, help: "选择文件或文件夹") { pickFile() }
             PillButton(title: "打开", theme: theme, prominent: true, help: "打开输入的内容") { open(input) }
         }
+    }
+
+    /// 编辑已有启动项：名称 / 目标路径 / 分组。
+    private var editorCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                TextField("名称", text: $editorName)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 11.5, weight: .medium, design: theme.fontDesign))
+                    .foregroundStyle(theme.primaryText)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(theme.fieldFill)
+                    )
+
+                HStack(spacing: 4) {
+                    Image(systemName: "folder")
+                        .font(.system(size: 9, weight: .medium))
+                        .foregroundStyle(theme.tertiaryText)
+                    TextField("分组（可选）", text: $editorGroup)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 10.5, design: theme.fontDesign))
+                        .foregroundStyle(theme.primaryText)
+                        .frame(width: 80)
+                }
+                .padding(.horizontal, 7)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(theme.fieldFill)
+                )
+            }
+
+            TextField("网址、文件或文件夹路径", text: $editorTarget)
+                .textFieldStyle(.plain)
+                .font(.system(size: 10.5, design: .monospaced))
+                .foregroundStyle(theme.primaryText)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(theme.fieldFill)
+                )
+
+            HStack(spacing: 6) {
+                Text("编辑快捷方式")
+                    .font(.system(size: 10, design: theme.fontDesign))
+                    .foregroundStyle(theme.tertiaryText)
+
+                if !store.existingGroups.isEmpty {
+                    Menu {
+                        ForEach(store.existingGroups, id: \.self) { group in
+                            Button(group) { editorGroup = group }
+                        }
+                        if !editorGroup.isEmpty {
+                            Divider()
+                            Button("清空分组") { editorGroup = "" }
+                        }
+                    } label: {
+                        Image(systemName: "folder.badge.plus")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(theme.secondaryText)
+                            .frame(width: 21, height: 21)
+                            .background(Circle().fill(theme.chipBackground))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("选择已有分组")
+                }
+
+                Spacer(minLength: 0)
+
+                PillButton(title: "取消", theme: theme) { resetEditor() }
+                PillButton(
+                    title: "保存",
+                    theme: theme,
+                    systemImage: "tray.and.arrow.down",
+                    prominent: true,
+                    enabled: !editorTarget.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ) {
+                    saveEdit()
+                }
+            }
+        }
+        .padding(10)
+        .cardSurface(theme, interactive: false)
     }
 
     private var entryList: some View {
@@ -450,20 +573,28 @@ struct LauncherView: View {
                 if store.entries.isEmpty {
                     emptyState
                 } else {
-                    ForEach(store.sortedEntries) { entry in
-                        LauncherRowView(
-                            entry: entry,
-                            theme: theme,
-                            tint: launcherTint,
-                            onOpen: {
-                                store.touch(id: entry.id)
-                                open(entry.target)
-                            },
-                            onDelete: {
-                                store.delete(id: entry.id)
-                                message = "已删除"
-                            }
-                        )
+                    ForEach(store.groupedEntries, id: \.title) { section in
+                        groupHeader(section.title, count: section.entries.count)
+
+                        ForEach(section.entries) { entry in
+                            LauncherRowView(
+                                entry: entry,
+                                theme: theme,
+                                tint: launcherTint,
+                                onOpen: {
+                                    store.touch(id: entry.id)
+                                    open(entry.target)
+                                },
+                                onEdit: {
+                                    startEdit(entry)
+                                },
+                                onDelete: {
+                                    store.delete(id: entry.id)
+                                    if editingID == entry.id { resetEditor() }
+                                    message = "已删除"
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -471,6 +602,25 @@ struct LauncherView: View {
             .padding(.bottom, 10)
         }
         .scrollIndicators(.never)
+    }
+
+    private func groupHeader(_ title: String, count: Int) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: title == LauncherEntry.ungroupedTitle ? "tray" : "folder.fill")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(theme.tertiaryText)
+            Text(title)
+                .font(.system(size: 10.5, weight: .semibold, design: theme.fontDesign))
+                .foregroundStyle(theme.secondaryText)
+                .lineLimit(1)
+            Text("\(count)")
+                .font(.system(size: 9, weight: .medium, design: .monospaced))
+                .foregroundStyle(theme.tertiaryText)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 4)
+        .padding(.top, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var emptyState: some View {
@@ -496,9 +646,38 @@ struct LauncherView: View {
             message = "请输入地址或路径"
             return
         }
-        store.add(name: derivedName(for: trimmed), target: trimmed)
+        store.add(name: derivedName(for: trimmed), target: trimmed, group: groupInput)
         input = ""
         message = "已添加"
+    }
+
+    // MARK: 编辑
+
+    private func startEdit(_ entry: LauncherEntry) {
+        editingID = entry.id
+        editorName = entry.name
+        editorTarget = entry.target
+        editorGroup = entry.group ?? ""
+        fieldFocused = false
+    }
+
+    private func saveEdit() {
+        guard let editingID else { return }
+        let target = editorTarget.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else {
+            message = "请填写地址或路径"
+            return
+        }
+        store.update(id: editingID, name: editorName, target: target, group: editorGroup)
+        resetEditor()
+        message = "已更新"
+    }
+
+    private func resetEditor() {
+        editingID = nil
+        editorName = ""
+        editorTarget = ""
+        editorGroup = ""
     }
 
     private func derivedName(for target: String) -> String {
@@ -524,7 +703,7 @@ struct LauncherView: View {
             panel.prompt = "添加"
             NSApp.activate(ignoringOtherApps: true)
             if panel.runModal() == .OK, let url = panel.url {
-                store.add(name: url.lastPathComponent, target: url.path)
+                store.add(name: url.lastPathComponent, target: url.path, group: groupInput)
                 message = "已添加"
             }
             onShow()
@@ -567,6 +746,7 @@ private struct LauncherRowView: View {
     let theme: ThemeTokens
     let tint: Color
     let onOpen: () -> Void
+    let onEdit: () -> Void
     let onDelete: () -> Void
 
     @State private var hovering = false
@@ -578,10 +758,16 @@ private struct LauncherRowView: View {
             IconTile(symbol: isFile ? "folder.fill" : "globe", tint: tint, theme: theme, size: 28)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(entry.name)
-                    .font(.system(size: 12, weight: .medium, design: theme.fontDesign))
-                    .foregroundStyle(theme.primaryText)
-                    .lineLimit(1)
+                HStack(spacing: 5) {
+                    Text(entry.name)
+                        .font(.system(size: 12, weight: .medium, design: theme.fontDesign))
+                        .foregroundStyle(theme.primaryText)
+                        .lineLimit(1)
+
+                    if let group = LauncherEntry.normalizedGroup(entry.group) {
+                        TagChip(text: group, theme: theme, tint: tint)
+                    }
+                }
                 Text(entry.target)
                     .font(.system(size: 9.5, design: .monospaced))
                     .foregroundStyle(theme.tertiaryText)
@@ -590,10 +776,13 @@ private struct LauncherRowView: View {
 
             Spacer(minLength: 4)
 
-            IconActionButton(symbol: "trash", theme: theme, size: 22, help: "删除", action: onDelete)
-                .opacity(hovering ? 1 : 0)
-                .allowsHitTesting(hovering)
-                .animation(.easeOut(duration: 0.14), value: hovering)
+            HStack(spacing: 2) {
+                IconActionButton(symbol: "pencil", theme: theme, size: 22, help: "编辑", action: onEdit)
+                IconActionButton(symbol: "trash", theme: theme, size: 22, help: "删除", action: onDelete)
+            }
+            .opacity(hovering ? 1 : 0)
+            .allowsHitTesting(hovering)
+            .animation(.easeOut(duration: 0.14), value: hovering)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)

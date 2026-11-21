@@ -15,6 +15,8 @@ struct AlarmPopupConfiguration {
 struct AlarmPopupView: View {
     let config: AlarmPopupConfiguration
     let onClose: () -> Void
+    /// 「稍后提醒」回调（分钟数）；为空时按钮仅展示、不响应（自检 / 预览用）。
+    var onSnooze: ((Int) -> Void)? = nil
 
     private var backgroundImage: NSImage? {
         guard config.background.kind == .image,
@@ -76,6 +78,8 @@ struct AlarmPopupView: View {
                             .lineLimit(3)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
+
+                    snoozeRow
                 }
             }
             .padding(16)
@@ -170,6 +174,37 @@ struct AlarmPopupView: View {
         }
         .buttonStyle(.plain)
         .help("关闭")
+    }
+
+    /// 关闭区域下方的「稍后 5 / 10 / 15 分钟」胶囊按钮，点击后关掉当前弹窗并排一次临时提醒。
+    private var snoozeRow: some View {
+        HStack(spacing: 6) {
+            Text("稍后")
+                .font(.system(size: 9, weight: .medium))
+                .foregroundStyle(secondaryText)
+
+            ForEach(Alarm.snoozePresets, id: \.self) { minutes in
+                Button {
+                    onSnooze?(minutes)
+                } label: {
+                    Text("\(minutes) 分钟")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(primaryText)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2.5)
+                        .background(
+                            Capsule().fill(
+                                isLightBackground ? Color.black.opacity(0.08) : Color.white.opacity(0.20)
+                            )
+                        )
+                }
+                .buttonStyle(.plain)
+                .help("\(minutes) 分钟后再提醒一次")
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 2)
     }
 }
 
@@ -276,6 +311,8 @@ final class AlarmPopupController {
 
     var isShowing: Bool { window != nil }
     var onDismissed: (() -> Void)?
+    /// 「稍后提醒」回调：参数为当前弹窗对应的闹钟与分钟数。
+    var onSnooze: ((Alarm, Int) -> Void)?
 
     func show(_ alarm: Alarm) {
         // 直接丢弃旧弹窗（含正在滑出的），避免旧动画回调把新弹窗置空
@@ -320,9 +357,16 @@ final class AlarmPopupController {
         panel.animationBehavior = .none
 
         let hosting = FirstMouseHostingView(
-            rootView: AlarmPopupView(config: config) { [weak self] in
-                self?.close()
-            }
+            rootView: AlarmPopupView(
+                config: config,
+                onClose: { [weak self] in
+                    self?.close()
+                },
+                onSnooze: { [weak self] minutes in
+                    self?.close()
+                    self?.onSnooze?(alarm, minutes)
+                }
+            )
         )
         hosting.frame = NSRect(origin: .zero, size: size)
         panel.contentView = hosting

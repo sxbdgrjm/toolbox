@@ -82,6 +82,9 @@ extension Alarm {
     static let soundPresets: [String] = [
         "Glass", "Ping", "Pop", "Tink", "Funk", "Hero", "Bottle", "Submarine",
     ]
+
+    /// 弹窗「稍后提醒」可选的分钟数。
+    static let snoozePresets: [Int] = [5, 10, 15]
 }
 
 struct Alarm: Identifiable, Codable, Equatable {

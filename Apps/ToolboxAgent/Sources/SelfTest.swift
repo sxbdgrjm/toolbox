@@ -58,6 +58,8 @@ enum SelfTest {
         if !testSearchEndpointNormalization() { passed = false }
         if !testCalculatorPercentage() { passed = false }
         if !testHeightMigration() { passed = false }
+        if !testTemplateVariables() { passed = false }
+        if !testExportExcludesKey() { passed = false }
 
         renderPreviews()
         return passed
@@ -244,6 +246,41 @@ enum SelfTest {
             && missing == PanelMetrics.defaultHeight
             && isSquare
         print("[selftest] height migration: legacy = \(legacy), customized = \(customized), missing = \(missing) -> \(ok ? "OK" : "FAIL")")
+        return ok
+    }
+
+    @MainActor
+    private static func testTemplateVariables() -> Bool {
+        let clipboard = "clipboard-value"
+        let expanded = TemplateVariables.expand(
+            "日期 {{date}} / 未知 {{unknown}} / 板 {{clipboard}}",
+            clipboard: clipboard
+        )
+        let ok = expanded.contains("{{unknown}}")
+            && expanded.contains(clipboard)
+            && !expanded.contains("{{date}}")
+        print("[selftest] template variables -> \(ok ? "OK" : "FAIL")")
+        return ok
+    }
+
+    @MainActor
+    private static func testExportExcludesKey() -> Bool {
+        let export = ToolboxExport(
+            templates: [TextTemplate(title: "t", content: "c")],
+            launchers: [],
+            alarms: [],
+            conversations: []
+        )
+        guard let data = try? JSONEncoder().encode(export),
+              let text = String(data: data, encoding: .utf8)
+        else {
+            print("[selftest] export excludes key: encode failed")
+            return false
+        }
+        let ok = !text.lowercased().contains("apikey")
+            && !text.lowercased().contains("\"key\"")
+            && text.contains("schemaVersion")
+        print("[selftest] export excludes key -> \(ok ? "OK" : "FAIL")")
         return ok
     }
 

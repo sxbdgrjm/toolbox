@@ -67,6 +67,13 @@ enum AIService {
         struct Choice: Decodable {
             struct Delta: Decodable {
                 let content: String?
+                /// 推理模型（DeepSeek-R1 等）的思考过程增量
+                let reasoningContent: String?
+
+                enum CodingKeys: String, CodingKey {
+                    case content
+                    case reasoningContent = "reasoning_content"
+                }
             }
             let delta: Delta?
             let finishReason: String?
@@ -155,10 +162,12 @@ enum AIService {
 
     // MARK: 流式
 
-    /// 逐 token 回调；返回完整文本。取消任务即可中止请求。
+    /// 逐 token 回调：(正文增量, 推理增量)；返回完整正文。
+    /// 推理模型可能只返回 reasoning_content，此时返回空字符串（不抛 emptyReply）。
+    /// 取消任务即可中止请求。
     static func streamChat(
         _ messages: [AIMessagePayload],
-        onDelta: @escaping @MainActor (String) -> Void
+        onDelta: @escaping @MainActor (String, String) -> Void
     ) async throws -> String {
         let url = try endpoint("/chat/completions")
         let request = try makeRequest(url: url, stream: true, messages: messages)
@@ -178,6 +187,7 @@ enum AIService {
         }
 
         var full = ""
+        var fullReasoning = ""
         for try await line in bytes.lines {
             try Task.checkCancellation()
             guard line.hasPrefix("data:") else { continue }
@@ -185,15 +195,20 @@ enum AIService {
             if payload == "[DONE]" { break }
             guard let data = payload.data(using: .utf8),
                   let chunk = try? JSONDecoder().decode(StreamChunk.self, from: data),
-                  let delta = chunk.choices.first?.delta?.content,
-                  !delta.isEmpty
+                  let delta = chunk.choices.first?.delta
             else { continue }
 
-            full += delta
-            await MainActor.run { onDelta(delta) }
+            let contentDelta = delta.content ?? ""
+            let reasoningDelta = delta.reasoningContent ?? ""
+            guard !contentDelta.isEmpty || !reasoningDelta.isEmpty else { continue }
+
+            full += contentDelta
+            fullReasoning += reasoningDelta
+            await MainActor.run { onDelta(contentDelta, reasoningDelta) }
         }
 
-        guard !full.isEmpty else { throw AIError.emptyReply }
+        // 只有思考过程、没有正文时不算失败，交给界面展示推理内容
+        guard !full.isEmpty || !fullReasoning.isEmpty else { throw AIError.emptyReply }
         return full
     }
 

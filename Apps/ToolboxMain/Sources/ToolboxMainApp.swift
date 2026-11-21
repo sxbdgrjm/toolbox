@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main
 struct ToolboxMainApp: App {
@@ -136,6 +137,170 @@ final class AIKeyStatusTracker: ObservableObject {
     }
 }
 
+// MARK: - 数据导出 / 导入桥（设置页 ↔ 常驻 Agent）
+
+/// 与 Agent 侧 `ExportService.swift` 的通知契约；两侧字符串必须保持一致。
+enum DataTransferBridge {
+    static let exportRequest = "local.toolbox.dataTransfer.exportRequest"
+    static let importRequest = "local.toolbox.dataTransfer.importRequest"
+    static let result = "local.toolbox.dataTransfer.result"
+    static let requestIDKey = "requestID"
+    static let pathKey = "path"
+    static let okKey = "ok"
+    static let messageKey = "message"
+
+    /// 开机自动启动：写共享 defaults，Agent 监听该键变化后注册 / 注销登录项。
+    static let launchAtLoginKey = "launchAtLogin"
+    static let launchAtLoginChanged = "local.toolbox.launchAtLoginChanged"
+
+    /// 把导出 / 导入任务交给 Agent；Agent 没在跑时先把它拉起来（短暂等待监听器就绪）。
+    static func request(
+        _ notification: String,
+        path: String,
+        requestID: String,
+        completion: @escaping (Bool) -> Void
+    ) {
+        ensureAgentRunning { ready in
+            guard ready else {
+                completion(false)
+                return
+            }
+            DistributedNotificationCenter.default().postNotificationName(
+                Notification.Name(notification),
+                object: nil,
+                userInfo: [requestIDKey: requestID, pathKey: path],
+                deliverImmediately: true
+            )
+            completion(true)
+        }
+    }
+
+    static func postLaunchAtLoginChange() {
+        DistributedNotificationCenter.default().postNotificationName(
+            Notification.Name(launchAtLoginChanged),
+            object: nil,
+            userInfo: nil,
+            deliverImmediately: true
+        )
+    }
+
+    private static func ensureAgentRunning(
+        timeout: TimeInterval = 8,
+        completion: @escaping (Bool) -> Void
+    ) {
+        if PanelLauncher.isAgentRunning {
+            completion(true)
+            return
+        }
+        guard let url = agentAppURL else {
+            completion(false)
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = false
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, error in
+            DispatchQueue.main.async {
+                guard error == nil else {
+                    completion(false)
+                    return
+                }
+                pollAgentStart(deadline: Date().addingTimeInterval(timeout), completion: completion)
+            }
+        }
+    }
+
+    private static func pollAgentStart(deadline: Date, completion: @escaping (Bool) -> Void) {
+        if PanelLauncher.isAgentRunning {
+            // 进程注册早于 applicationDidFinishLaunching，等监听器就绪再发请求。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { completion(true) }
+            return
+        }
+        guard Date() < deadline else {
+            completion(false)
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            pollAgentStart(deadline: deadline, completion: completion)
+        }
+    }
+
+    private static var agentAppURL: URL? {
+        let candidates = [
+            Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("ToolboxAgent.app"),
+            URL(fileURLWithPath: "/Applications/ToolboxAgent.app"),
+            URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+                .appendingPathComponent("build/ToolboxAgent.app"),
+        ]
+        return candidates.first { FileManager.default.fileExists(atPath: $0.path) }
+    }
+}
+
+/// 导出 / 导入的进行中状态与结果提示：等待 Agent 回执，超时给出明确失败文案。
+final class DataTransferStatus: ObservableObject {
+    @Published private(set) var message = ""
+    @Published private(set) var isBusy = false
+    @Published private(set) var isError = false
+
+    private var observer: NSObjectProtocol?
+    private var activeRequestID: String?
+    private var timeoutWorkItem: DispatchWorkItem?
+
+    init() {
+        observer = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name(DataTransferBridge.result),
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            self?.handleResult(note)
+        }
+    }
+
+    deinit {
+        if let observer {
+            DistributedNotificationCenter.default().removeObserver(observer)
+        }
+        timeoutWorkItem?.cancel()
+    }
+
+    func begin(requestID: String, label: String) {
+        activeRequestID = requestID
+        isBusy = true
+        isError = false
+        message = "正在\(label)…"
+        timeoutWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.isBusy else { return }
+            self.complete(message: "悬浮窗没有响应，请确认悬浮窗正在运行后重试", ok: false)
+        }
+        timeoutWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: item)
+    }
+
+    func fail(_ text: String) {
+        activeRequestID = nil
+        complete(message: text, ok: false)
+    }
+
+    private func handleResult(_ note: Notification) {
+        let userInfo = note.userInfo ?? [:]
+        guard let requestID = userInfo[DataTransferBridge.requestIDKey] as? String,
+              requestID == activeRequestID
+        else { return }
+        let ok = (userInfo[DataTransferBridge.okKey] as? NSNumber)?.boolValue ?? false
+        let text = userInfo[DataTransferBridge.messageKey] as? String ?? (ok ? "操作完成" : "操作失败")
+        complete(message: text, ok: ok)
+    }
+
+    private func complete(message: String, ok: Bool) {
+        activeRequestID = nil
+        isBusy = false
+        isError = !ok
+        self.message = message
+        timeoutWorkItem?.cancel()
+        timeoutWorkItem = nil
+    }
+}
+
 final class PanelStateTracker: ObservableObject {
     @Published var revision = 0
     private var observers: [NSObjectProtocol] = []
@@ -178,6 +343,7 @@ struct SettingsView: View {
     @StateObject private var visibility = VisibilityTracker()
     @StateObject private var keyStatus = AIKeyStatusTracker()
     @StateObject private var panelState = PanelStateTracker()
+    @StateObject private var transfer = DataTransferStatus()
 
     @State private var themeKind: ThemeKind = .frosted
     @State private var customConfig = CustomThemeConfig.default
@@ -186,6 +352,7 @@ struct SettingsView: View {
     @State private var panelHeight: Double = Double(PanelMetrics.defaultHeight)
     @State private var panelOpacity: Double = 1
     @State private var panelRadius: Double = 24
+    @State private var launchAtLogin = false
     @State private var modules: [ModuleToggle] = ModuleKind.allCases.map {
         ModuleToggle(
             id: $0.moduleID,
@@ -363,6 +530,7 @@ struct SettingsView: View {
                 moduleSection
                 panelSection
                 aiSection
+                dataSection
             }
             .padding(.horizontal, 22)
             .padding(.top, 18)
@@ -975,6 +1143,159 @@ struct SettingsView: View {
         aiStatus = "已保存"
     }
 
+    // MARK: 数据与启动
+
+    private var dataSection: some View {
+        SettingsSectionCard(
+            symbol: "externaldrive.fill",
+            title: "数据与启动",
+            subtitle: "备份迁移 · 开机自动运行",
+            tint: accent
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                Toggle(isOn: $launchAtLogin) {
+                    HStack(spacing: 11) {
+                        SettingsIconTile(
+                            symbol: "power",
+                            gradient: [Color(hex: 0x30D158), Color(hex: 0x0EA5E9)],
+                            size: 30,
+                            symbolSize: 13,
+                            symbolColor: .white,
+                            borderColor: .white.opacity(0.24),
+                            glowOpacity: 0.28
+                        )
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("开机自动启动")
+                                .font(.system(size: 12, weight: .medium))
+                            Text("登录 macOS 后在后台启动悬浮窗（Agent），闹钟和模板才随时可用。")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .onChange(of: launchAtLogin) { _, newValue in
+                    // loadState 回填同值时也会触发 onChange，这里只在真的变化时写入。
+                    let stored = defaults?.bool(forKey: DataTransferBridge.launchAtLoginKey) ?? false
+                    guard stored != newValue else { return }
+                    defaults?.set(newValue, forKey: DataTransferBridge.launchAtLoginKey)
+                    DataTransferBridge.postLaunchAtLoginChange()
+                    statusText = newValue ? "已开启开机自动启动" : "已关闭开机自动启动"
+                }
+
+                Rectangle()
+                    .fill(palette.divider)
+                    .frame(height: 0.5)
+
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("数据备份")
+                            .font(.system(size: 12, weight: .medium))
+                        Text("导出模板 / 快捷方式 / 闹钟 / AI 对话到 JSON；不含 API Key。")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Spacer(minLength: 8)
+
+                    SettingsGhostButton(title: "导出数据…", symbol: "square.and.arrow.up") {
+                        exportData()
+                    }
+                    SettingsGhostButton(title: "导入数据…", symbol: "square.and.arrow.down") {
+                        importData()
+                    }
+                }
+
+                if transfer.isBusy || !transfer.message.isEmpty {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        if transfer.isBusy {
+                            ProgressView()
+                                .controlSize(.small)
+                                .scaleEffect(0.7)
+                                .frame(width: 12, height: 12)
+                        } else {
+                            Image(systemName: transfer.isError ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
+                                .font(.system(size: 10))
+                                .foregroundStyle(transfer.isError ? Color(hex: 0xFF9F0A) : Color(hex: 0x2ECC71))
+                        }
+                        Text(transfer.message)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(transfer.isError ? Color(hex: 0xFF9F0A) : Color.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: transfer.isBusy)
+            .animation(.easeInOut(duration: 0.2), value: transfer.message)
+        }
+    }
+
+    // MARK: 导出 / 导入
+
+    private func exportData() {
+        let panel = NSSavePanel()
+        panel.title = "导出工具箱数据"
+        panel.prompt = "导出"
+        panel.nameFieldStringValue = backupFileName()
+        panel.allowedContentTypes = [.json]
+        panel.canCreateDirectories = true
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        let requestID = UUID().uuidString
+        transfer.begin(requestID: requestID, label: "导出")
+        DataTransferBridge.request(
+            DataTransferBridge.exportRequest,
+            path: url.path,
+            requestID: requestID
+        ) { ready in
+            guard !ready else { return }
+            transfer.fail("悬浮窗未运行，导出未完成；请先启动悬浮窗后重试")
+        }
+    }
+
+    private func importData() {
+        let panel = NSOpenPanel()
+        panel.title = "导入工具箱数据"
+        panel.prompt = "导入"
+        panel.allowedContentTypes = [.json]
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        let alert = NSAlert()
+        alert.messageText = "导入会覆盖当前数据"
+        alert.informativeText = "模板、快捷方式、闹钟和 AI 对话都会被备份文件替换，API Key 不受影响。是否继续？"
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "导入")
+        alert.addButton(withTitle: "取消")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        let requestID = UUID().uuidString
+        transfer.begin(requestID: requestID, label: "导入")
+        DataTransferBridge.request(
+            DataTransferBridge.importRequest,
+            path: url.path,
+            requestID: requestID
+        ) { ready in
+            guard !ready else { return }
+            transfer.fail("悬浮窗未运行，导入未完成；请先启动悬浮窗后重试")
+        }
+    }
+
+    private func backupFileName() -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd-HHmm"
+        return "ToolboxBackup-\(formatter.string(from: Date())).json"
+    }
+
     // MARK: 底部
 
     private var footer: some View {
@@ -1037,6 +1358,7 @@ struct SettingsView: View {
         aiModel = defaults?.string(forKey: "ai.model") ?? "deepseek-flash"
         aiReasoning = defaults?.string(forKey: "ai.reasoning") ?? "high"
         aiWebSearch = defaults?.object(forKey: "ai.webSearch") as? Bool ?? false
+        launchAtLogin = defaults?.bool(forKey: DataTransferBridge.launchAtLoginKey) ?? false
 
         modules = modules.map { row in
             var copy = row

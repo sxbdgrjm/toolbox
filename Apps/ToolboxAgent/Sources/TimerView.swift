@@ -135,6 +135,9 @@ struct TimerView: View {
             if timer.countdownRunning {
                 return "共 \(timer.countdownTotalText) · 到点弹窗提醒"
             }
+            if timer.countdownRemaining <= 0 {
+                return "已结束 · 共 \(timer.countdownTotalText)"
+            }
             if timer.countdownRemaining < timer.countdownConfigured {
                 return "已暂停 · 共 \(timer.countdownTotalText)"
             }
@@ -147,6 +150,7 @@ struct TimerView: View {
         if timer.mode == .stopwatch {
             return timer.stopwatchElapsed > 0 ? "已暂停" : "未开始"
         }
+        if timer.countdownRemaining <= 0 { return "已结束" }
         return timer.countdownRemaining < timer.countdownConfigured ? "已暂停" : "待开始"
     }
 
@@ -156,7 +160,8 @@ struct TimerView: View {
         case .stopwatch:
             return timer.stopwatchElapsed > 0 ? "继续" : "开始"
         case .countdown:
-            return timer.countdownRemaining < timer.countdownConfigured && timer.countdownRemaining > 0 ? "继续" : "开始"
+            if timer.countdownRemaining <= 0 { return "重新开始" }
+            return timer.countdownRemaining < timer.countdownConfigured ? "继续" : "开始"
         }
     }
 
@@ -169,7 +174,7 @@ struct TimerView: View {
         case .stopwatch:
             return "切到「倒计时」可以设 1 分钟~10 小时；两种计时互相独立，切标签不会暂停。"
         case .countdown:
-            return "面板收起后倒计时继续走，到点会从右上角滑入弹窗并响提示音。"
+            return "面板收起后倒计时继续走，到点会从右上角滑入弹窗并响提示音；退出重开后按结束时间恢复剩余时间。"
         }
     }
 

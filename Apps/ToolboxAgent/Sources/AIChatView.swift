@@ -19,19 +19,23 @@ struct ChatMessage: Identifiable, Codable, Hashable {
     var text: String
     let date: Date
     var status: Status
+    /// 推理模型的思考过程（reasoning_content），与正文分开存、分开显示。
+    var reasoning: String?
 
     init(
         id: UUID = UUID(),
         role: Role,
         text: String,
         date: Date = Date(),
-        status: Status = .completed
+        status: Status = .completed,
+        reasoning: String? = nil
     ) {
         self.id = id
         self.role = role
         self.text = text
         self.date = date
         self.status = status
+        self.reasoning = reasoning
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -40,6 +44,7 @@ struct ChatMessage: Identifiable, Codable, Hashable {
         case text
         case date
         case status
+        case reasoning
     }
 
     init(from decoder: Decoder) throws {
@@ -49,6 +54,8 @@ struct ChatMessage: Identifiable, Codable, Hashable {
         text = try container.decode(String.self, forKey: .text)
         date = try container.decode(Date.self, forKey: .date)
         status = try container.decodeIfPresent(Status.self, forKey: .status) ?? .completed
+        // 旧对话没有该字段，必须可缺省
+        reasoning = try container.decodeIfPresent(String.self, forKey: .reasoning)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -58,6 +65,7 @@ struct ChatMessage: Identifiable, Codable, Hashable {
         try container.encode(text, forKey: .text)
         try container.encode(date, forKey: .date)
         try container.encode(status, forKey: .status)
+        try container.encodeIfPresent(reasoning, forKey: .reasoning)
     }
 }
 
@@ -126,7 +134,8 @@ final class AIChatStore: ObservableObject {
             decoded[index].messages = decoded[index].messages.compactMap { message in
                 var message = message
                 guard message.status == .streaming else { return message }
-                if message.text.isEmpty { return nil }
+                // 只有推理、没来得及出正文的半截回复也要保留
+                if message.text.isEmpty, (message.reasoning ?? "").isEmpty { return nil }
                 message.status = .completed
                 return message
             }
@@ -197,11 +206,17 @@ final class AIChatStore: ObservableObject {
         return message.id
     }
 
-    func updateMessage(in conversationID: UUID, id: UUID, text: String) {
+    /// 流式更新：text / reasoning 传 nil 表示该项不变（避免正文收尾时把推理清掉）。
+    func updateMessage(in conversationID: UUID, id: UUID, text: String? = nil, reasoning: String? = nil) {
         guard let cIndex = conversations.firstIndex(where: { $0.id == conversationID }),
               let mIndex = conversations[cIndex].messages.firstIndex(where: { $0.id == id })
         else { return }
-        conversations[cIndex].messages[mIndex].text = text
+        if let text {
+            conversations[cIndex].messages[mIndex].text = text
+        }
+        if let reasoning {
+            conversations[cIndex].messages[mIndex].reasoning = reasoning
+        }
         conversations[cIndex].updatedAt = Date()
     }
 
@@ -259,7 +274,12 @@ struct AIChatView: View {
     @State private var testResult: String?
     @State private var testOK = false
 
+    /// 是否跟随流式滚动：用户向上滚动后暂停，点「回到底部」或滚回底部后恢复。
+    @State private var isFollowingBottom = true
+
     @FocusState private var inputFocused: Bool
+
+    private static let chatScrollSpace = "aiChatScroll"
 
     init(theme: ThemeTokens, store: AIChatStore = .shared) {
         self.theme = theme
@@ -645,7 +665,7 @@ struct AIChatView: View {
     private var messages: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 8) {
+                VStack(spacing: 8) {
                     ForEach(store.active?.messages ?? []) { message in
                         if message.role == .user {
                             userBubble(message)
@@ -654,7 +674,8 @@ struct AIChatView: View {
                             AssistantBubble(
                                 message: message,
                                 theme: theme,
-                                tint: aiTint
+                                tint: aiTint,
+                                onRegenerate: message.id == regenerableAssistantID ? regenerate : nil
                             )
                             .id(message.id)
                         }
@@ -678,15 +699,86 @@ struct AIChatView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
+                .background(
+                    // AppKit 层观察真实滚动位置：SwiftUI 的 preference 不会随 NSScrollView 滚动刷新
+                    ChatScrollProbe { nearBottom, didScroll in
+                        handleScrollProbe(nearBottom: nearBottom, didScroll: didScroll)
+                    }
+                )
             }
             .scrollIndicators(.never)
             .frame(maxHeight: .infinity)
-            .onAppear { scrollToBottom(proxy, animated: false) }
-            .onChange(of: store.activeID) { _, _ in scrollToBottom(proxy) }
-            .onChange(of: store.active?.messages.count ?? 0) { _, _ in scrollToBottom(proxy) }
-            .onChange(of: store.active?.messages.last?.text) { _, _ in scrollToBottom(proxy, animated: false) }
-            .onChange(of: isSending) { _, _ in scrollToBottom(proxy) }
+            .onAppear {
+                followToBottom(proxy)
+            }
+            .onChange(of: store.activeID) { _, _ in
+                // 切换对话：直接定位到底部并恢复跟随
+                isFollowingBottom = true
+                followToBottom(proxy)
+            }
+            .onChange(of: store.active?.messages.count ?? 0) { _, _ in
+                // 自己刚发出的消息：强制回到底部并恢复跟随；其它增删沿用当前状态
+                if store.active?.messages.last?.role == .user {
+                    isFollowingBottom = true
+                }
+                if isFollowingBottom {
+                    followToBottom(proxy)
+                }
+            }
+            .onChange(of: store.active?.messages.last?.text) { _, _ in
+                if isFollowingBottom {
+                    scrollToBottom(proxy, animated: false)
+                }
+            }
+            .onChange(of: store.active?.messages.last?.reasoning) { _, _ in
+                if isFollowingBottom {
+                    scrollToBottom(proxy, animated: false)
+                }
+            }
+            .onChange(of: isSending) { _, _ in
+                if isFollowingBottom {
+                    scrollToBottom(proxy, animated: false)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if !isFollowingBottom {
+                    backToBottomButton(proxy)
+                }
+            }
         }
+    }
+
+    /// 只有“滚动 / 视口变化”才改变跟随状态；流式内容增长由 onChange 负责滚动，
+    /// 不能因为内容变高瞬间离底就误判成用户上滑。
+    private func handleScrollProbe(nearBottom: Bool, didScroll: Bool) {
+        guard didScroll else { return }
+        if nearBottom != isFollowingBottom {
+            isFollowingBottom = nearBottom
+        }
+    }
+
+    private func backToBottomButton(_ proxy: ScrollViewProxy) -> some View {
+        Button {
+            isFollowingBottom = true
+            followToBottom(proxy)
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.down")
+                    .font(.system(size: 8.5, weight: .bold))
+                Text("回到底部")
+                    .font(.system(size: 9.5, weight: .medium, design: theme.fontDesign))
+            }
+            .foregroundStyle(theme.secondaryText)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4.5)
+            .background(Capsule().fill(theme.chipBackground))
+            .overlay(Capsule().strokeBorder(theme.cardBorder, lineWidth: 0.5))
+            .shadow(color: theme.cardShadow, radius: 4, x: 0, y: 2)
+        }
+        .buttonStyle(.plain)
+        .padding(.trailing, 14)
+        .padding(.bottom, 8)
+        .help("已暂停自动跟随，点击回到底部")
     }
 
     private var emptyMessages: some View {
@@ -702,6 +794,15 @@ struct AIChatView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 34)
+    }
+
+    /// 先滚一次，再等一次布局完成补滚：长对话首帧内容高度可能还没算完。
+    private func followToBottom(_ proxy: ScrollViewProxy) {
+        scrollToBottom(proxy, animated: false)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            guard isFollowingBottom else { return }
+            scrollToBottom(proxy, animated: false)
+        }
     }
 
     private func scrollToBottom(_ proxy: ScrollViewProxy, animated: Bool = true) {
@@ -842,6 +943,22 @@ struct AIChatView: View {
         startStreaming(in: conversationID)
     }
 
+    /// 最后一条 assistant 回复可重新生成：删掉它并重发上一条 user 内容（复用 retry 逻辑）。
+    private var regenerableAssistantID: UUID? {
+        guard !isSending,
+              let messages = store.active?.messages,
+              let last = messages.last,
+              last.role == .assistant,
+              messages.contains(where: { $0.role == .user })
+        else { return nil }
+        return last.id
+    }
+
+    private func regenerate() {
+        guard regenerableAssistantID != nil else { return }
+        retry()
+    }
+
     private func stopStreaming() {
         store.streamTask?.cancel()
     }
@@ -903,17 +1020,29 @@ struct AIChatView: View {
             }
 
             var accumulated = ""
+            var accumulatedReasoning = ""
             do {
                 var lastFlush = Date.distantPast
-                _ = try await AIService.streamChat(history) { delta in
-                    accumulated += delta
+                _ = try await AIService.streamChat(history) { contentDelta, reasoningDelta in
+                    if !contentDelta.isEmpty { accumulated += contentDelta }
+                    if !reasoningDelta.isEmpty { accumulatedReasoning += reasoningDelta }
                     let now = Date()
                     guard now.timeIntervalSince(lastFlush) >= 0.06 else { return }
                     lastFlush = now
-                    store.updateMessage(in: conversationID, id: assistantID, text: accumulated)
+                    store.updateMessage(
+                        in: conversationID,
+                        id: assistantID,
+                        text: accumulated,
+                        reasoning: accumulatedReasoning.isEmpty ? nil : accumulatedReasoning
+                    )
                 }
                 // 结束时补齐最后一次，避免节流漏掉尾部内容
-                store.updateMessage(in: conversationID, id: assistantID, text: accumulated)
+                store.updateMessage(
+                    in: conversationID,
+                    id: assistantID,
+                    text: accumulated,
+                    reasoning: accumulatedReasoning.isEmpty ? nil : accumulatedReasoning
+                )
 
                 if !sources.isEmpty {
                     let footer = sources.enumerated()
@@ -926,7 +1055,14 @@ struct AIChatView: View {
                 store.finishMessage(in: conversationID, id: assistantID, status: .completed)
                 store.persistNow()
             } catch {
-                if accumulated.isEmpty {
+                // 先把已收到的正文/推理落库，再决定是删除还是标记中断
+                store.updateMessage(
+                    in: conversationID,
+                    id: assistantID,
+                    text: accumulated,
+                    reasoning: accumulatedReasoning.isEmpty ? nil : accumulatedReasoning
+                )
+                if accumulated.isEmpty, accumulatedReasoning.isEmpty {
                     store.removeMessage(in: conversationID, id: assistantID)
                 } else {
                     store.finishMessage(in: conversationID, id: assistantID, status: .failed)
@@ -972,48 +1108,149 @@ struct AIChatView: View {
     }
 }
 
+// MARK: - 滚动位置测量
+
+/// 直接观察 SwiftUI ScrollView 底层的 NSScrollView：
+/// SwiftUI 的 GeometryReader/preference 在 AppKit 滚动时不会刷新，
+/// 只有 NSScrollView 的 bounds/frame 通知能实时反映滚动位置。
+private final class ChatScrollProbeView: NSView {
+    /// (是否贴近底部, 是否为滚动/视口变化)
+    var onReport: ((Bool, Bool) -> Void)?
+
+    private let nearBottomThreshold: CGFloat = 30
+    private weak var observedScrollView: NSScrollView?
+    private var attachRetries = 0
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        attach()
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil {
+            detach()
+        }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    private func attach() {
+        guard let scrollView = enclosingScrollView else {
+            // NSViewRepresentable 的视图可能比 NSScrollView 晚一步进入层级；最多重试几次
+            guard attachRetries < 10 else { return }
+            attachRetries += 1
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.window != nil else { return }
+                self.attach()
+            }
+            return
+        }
+        attachRetries = 0
+        guard scrollView !== observedScrollView else { return }
+        detach()
+        observedScrollView = scrollView
+
+        let center = NotificationCenter.default
+        let clipView = scrollView.contentView
+        clipView.postsBoundsChangedNotifications = true
+        clipView.postsFrameChangedNotifications = true
+        center.addObserver(
+            self,
+            selector: #selector(handleViewportChange(_:)),
+            name: NSView.boundsDidChangeNotification,
+            object: clipView
+        )
+        center.addObserver(
+            self,
+            selector: #selector(handleViewportChange(_:)),
+            name: NSView.frameDidChangeNotification,
+            object: clipView
+        )
+        if let documentView = scrollView.documentView {
+            documentView.postsFrameChangedNotifications = true
+            center.addObserver(
+                self,
+                selector: #selector(handleContentChange(_:)),
+                name: NSView.frameDidChangeNotification,
+                object: documentView
+            )
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.evaluate(didScroll: false)
+        }
+    }
+
+    private func detach() {
+        NotificationCenter.default.removeObserver(self)
+        observedScrollView = nil
+    }
+
+    @objc private func handleViewportChange(_ notification: Notification) {
+        evaluate(didScroll: true)
+    }
+
+    @objc private func handleContentChange(_ notification: Notification) {
+        evaluate(didScroll: false)
+    }
+
+    private func evaluate(didScroll: Bool) {
+        guard let scrollView = observedScrollView ?? enclosingScrollView,
+              let documentView = scrollView.documentView
+        else { return }
+        let clipView = scrollView.contentView
+        let viewportHeight = clipView.bounds.height
+        let contentHeight = documentView.frame.height
+        guard viewportHeight > 1 else { return }
+
+        let distanceToBottom = contentHeight - (clipView.bounds.origin.y + viewportHeight)
+        let nearBottom = distanceToBottom <= nearBottomThreshold || contentHeight <= viewportHeight + 1
+        onReport?(nearBottom, didScroll)
+    }
+}
+
+private struct ChatScrollProbe: NSViewRepresentable {
+    let onReport: (Bool, Bool) -> Void
+
+    func makeNSView(context: Context) -> ChatScrollProbeView {
+        let view = ChatScrollProbeView()
+        view.onReport = onReport
+        return view
+    }
+
+    func updateNSView(_ nsView: ChatScrollProbeView, context: Context) {
+        nsView.onReport = onReport
+    }
+}
+
 // MARK: - 助手气泡（Markdown）
 
 private struct AssistantBubble: View {
     let message: ChatMessage
     let theme: ThemeTokens
     let tint: Color
+    var onRegenerate: (() -> Void)?
 
     @State private var hovering = false
     @State private var copied = false
+    /// 推理区域默认折叠：流式时显示「思考中…」，结束后显示「已思考（点击展开）」。
+    @State private var reasoningExpanded = false
+
+    private var reasoningText: String { message.reasoning ?? "" }
+    private var hasReasoning: Bool { !reasoningText.isEmpty }
+    private var isThinking: Bool { message.status == .streaming && message.text.isEmpty }
 
     var body: some View {
         HStack(alignment: .top, spacing: 7) {
             IconTile(symbol: "sparkles", tint: tint, theme: theme, size: 20)
 
-            VStack(alignment: .leading, spacing: 4) {
-                if message.text.isEmpty {
-                    HStack(spacing: 5) {
-                        if message.status == .streaming {
-                            ProgressView().controlSize(.mini)
-                            Text("正在生成…")
-                                .font(.system(size: 10, design: theme.fontDesign))
-                                .foregroundStyle(theme.tertiaryText)
-                        } else if message.status == .failed {
-                            Text("生成失败")
-                                .font(.system(size: 10, design: theme.fontDesign))
-                                .foregroundStyle(theme.tertiaryText)
-                        } else {
-                            Text("（空回复）")
-                                .font(.system(size: 10, design: theme.fontDesign))
-                                .foregroundStyle(theme.tertiaryText)
-                        }
-                    }
-                } else {
-                    VStack(alignment: .leading, spacing: 3) {
-                        MarkdownView(text: message.text, theme: theme, fontSize: 11.5)
-                        if message.status == .failed {
-                            Text("已中断")
-                                .font(.system(size: 9, design: theme.fontDesign))
-                                .foregroundStyle(theme.tertiaryText)
-                        }
-                    }
+            VStack(alignment: .leading, spacing: 5) {
+                if hasReasoning {
+                    reasoningSection
                 }
+                answerSection
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
@@ -1027,23 +1264,156 @@ private struct AssistantBubble: View {
                     .strokeBorder(theme.cardBorder, lineWidth: theme.cardBorderWidth)
             )
             .overlay(alignment: .topTrailing) {
-                if hovering, !message.text.isEmpty {
-                    Button(action: copy) {
-                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 8.5, weight: .semibold))
-                            .foregroundStyle(copied ? theme.accent : theme.secondaryText)
-                            .frame(width: 20, height: 20)
-                            .background(Circle().fill(theme.chipBackground))
-                    }
-                    .buttonStyle(.plain)
-                    .padding(5)
-                    .help("复制整段回复")
+                if hovering {
+                    hoverActions
+                        .padding(5)
                 }
             }
             .onHover { hovering = $0 }
             .shadow(color: theme.cardShadow, radius: 4, x: 0, y: 2)
 
             Spacer(minLength: 32)
+        }
+    }
+
+    // MARK: 推理（思考过程）区域
+
+    private var reasoningSection: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Button {
+                withAnimation(.easeOut(duration: 0.16)) {
+                    reasoningExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    if isThinking {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: "brain.head.profile")
+                            .font(.system(size: 9, weight: .semibold))
+                    }
+                    Text(reasoningTitle)
+                        .font(.system(size: 9.5, weight: .medium, design: theme.fontDesign))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 7, weight: .bold))
+                        .rotationEffect(.degrees(reasoningExpanded ? 90 : 0))
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(theme.secondaryText)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(reasoningExpanded ? "收起思考过程" : "展开思考过程")
+
+            if reasoningExpanded {
+                Text(reasoningText)
+                    .font(.system(size: 10, design: theme.fontDesign))
+                    .foregroundStyle(theme.secondaryText)
+                    .lineSpacing(1.5)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 1)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(theme.chipBackground.opacity(0.5))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(theme.cardBorder, lineWidth: 0.5)
+        )
+    }
+
+    private var reasoningTitle: String {
+        if isThinking { return "思考中…" }
+        return reasoningExpanded ? "已思考（点击收起）" : "已思考（点击展开）"
+    }
+
+    // MARK: 正文区域
+
+    @ViewBuilder
+    private var answerSection: some View {
+        if !message.text.isEmpty {
+            VStack(alignment: .leading, spacing: 3) {
+                MarkdownView(text: message.text, theme: theme, fontSize: 11.5)
+                if message.status == .failed {
+                    Text("已中断")
+                        .font(.system(size: 9, design: theme.fontDesign))
+                        .foregroundStyle(theme.tertiaryText)
+                }
+            }
+        } else if hasReasoning {
+            // 推理和正文分开：只有思考过程时也不留空白，给出明确状态
+            if message.status == .streaming {
+                // 「思考中…」已由上方推理区域表达，这里不再重复
+                EmptyView()
+            } else if message.status == .failed {
+                Text("已中断")
+                    .font(.system(size: 9, design: theme.fontDesign))
+                    .foregroundStyle(theme.tertiaryText)
+            } else {
+                Text("（没有返回正文）")
+                    .font(.system(size: 9.5, design: theme.fontDesign))
+                    .foregroundStyle(theme.tertiaryText)
+            }
+        } else {
+            HStack(spacing: 5) {
+                if message.status == .streaming {
+                    ProgressView().controlSize(.mini)
+                    Text("正在生成…")
+                        .font(.system(size: 10, design: theme.fontDesign))
+                        .foregroundStyle(theme.tertiaryText)
+                } else if message.status == .failed {
+                    Text("生成失败")
+                        .font(.system(size: 10, design: theme.fontDesign))
+                        .foregroundStyle(theme.tertiaryText)
+                } else {
+                    Text("（空回复）")
+                        .font(.system(size: 10, design: theme.fontDesign))
+                        .foregroundStyle(theme.tertiaryText)
+                }
+            }
+        }
+    }
+
+    // MARK: 悬浮操作
+
+    @ViewBuilder
+    private var hoverActions: some View {
+        HStack(spacing: 4) {
+            if let onRegenerate {
+                Button(action: onRegenerate) {
+                    HStack(spacing: 3) {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 8, weight: .semibold))
+                        Text("重新生成")
+                            .font(.system(size: 8.5, weight: .medium))
+                    }
+                    .foregroundStyle(theme.secondaryText)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(theme.chipBackground))
+                    .overlay(Capsule().strokeBorder(theme.cardBorder, lineWidth: 0.5))
+                }
+                .buttonStyle(.plain)
+                .help("删除这条回复并重新生成")
+            }
+            if !message.text.isEmpty {
+                Button(action: copy) {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 8.5, weight: .semibold))
+                        .foregroundStyle(copied ? theme.accent : theme.secondaryText)
+                        .frame(width: 20, height: 20)
+                        .background(Circle().fill(theme.chipBackground))
+                }
+                .buttonStyle(.plain)
+                .help("复制整段回复")
+            }
         }
     }
 

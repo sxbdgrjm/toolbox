@@ -11,6 +11,7 @@ struct CardSurfaceModifier: ViewModifier {
     let interactive: Bool
     let glow: Color?
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
 
     func body(content: Content) -> some View {
@@ -46,7 +47,7 @@ struct CardSurfaceModifier: ViewModifier {
                 y: active ? theme.cardShadowY + 2 : theme.cardShadowY
             )
             .scaleEffect(active ? theme.hoverScale : 1)
-            .animation(.spring(response: 0.28, dampingFraction: 0.82), value: hovering)
+            .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.82), value: hovering)
             .onHover { inside in
                 guard interactive else { return }
                 hovering = inside
@@ -156,6 +157,7 @@ struct IconActionButton: View {
     var help: String?
     let action: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
 
     var body: some View {
@@ -185,7 +187,7 @@ struct IconActionButton: View {
                 )
         }
         .buttonStyle(.plain)
-        .animation(.easeOut(duration: 0.12), value: hovering)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
         .onHover { inside in
             hovering = inside
             if inside {
@@ -209,6 +211,7 @@ struct PillButton: View {
     var help: String?
     let action: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
 
     var body: some View {
@@ -251,7 +254,7 @@ struct PillButton: View {
         .buttonStyle(.plain)
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.42)
-        .animation(.easeOut(duration: 0.12), value: hovering)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovering)
         .onHover { inside in
             guard enabled else { return }
             hovering = inside

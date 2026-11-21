@@ -58,6 +58,7 @@ final class AlarmStore: ObservableObject {
         value.refreshFireDate()
         alarms.append(value)
         persist()
+        syncNotifications()
     }
 
     func update(_ alarm: Alarm) {
@@ -83,11 +84,13 @@ final class AlarmStore: ObservableObject {
 
         alarms[index] = value
         persist()
+        syncNotifications()
     }
 
     func delete(id: UUID) {
         alarms.removeAll { $0.id == id }
         persist()
+        syncNotifications()
     }
 
     func setEnabled(id: UUID, enabled: Bool) {
@@ -99,6 +102,7 @@ final class AlarmStore: ObservableObject {
             alarms[index].fireDate = nil
         }
         persist()
+        syncNotifications()
     }
 
     /// 取当前到点、需要触发的闹钟，并顺手把状态推进到下一次。
@@ -144,8 +148,19 @@ final class AlarmStore: ObservableObject {
 
         if changed {
             persist()
+            syncNotifications()
         }
         return due
+    }
+
+    // MARK: - 系统通知
+
+    /// 把闹钟列表同步给系统通知中心：
+    /// 新增 / 更新 / 启用时按 fireDate 排定，删除 / 关闭时取消。
+    /// 预览、自检用的内存 Store（loadsFromDisk == false）不打扰通知中心。
+    private func syncNotifications() {
+        guard loadsFromDisk else { return }
+        AlarmNotificationScheduler.shared.sync(with: alarms)
     }
 
     /// 给测试 / 预览用的示例数据。

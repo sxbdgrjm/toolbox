@@ -9,6 +9,7 @@ struct PasteModuleView: View {
 
     @State private var editorTitle = ""
     @State private var editorText = ""
+    @State private var editorGroup = ""
     @State private var editingID: UUID?
     @State private var expandedID: UUID?
 
@@ -76,10 +77,62 @@ struct PasteModuleView: View {
                 )
             .animation(.easeOut(duration: 0.15), value: contentFocused)
 
-            HStack(spacing: 8) {
+            // 支持的变量说明：粘贴前展开，未知变量原样保留。
+            VStack(alignment: .leading, spacing: 1) {
+                Text("变量：\(TemplateVariables.names.map { "{{\($0)}}" }.joined(separator: " "))")
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+                Text("点「粘贴」时展开；未知变量原样保留")
+            }
+            .font(.system(size: 9, design: .monospaced))
+            .foregroundStyle(theme.tertiaryText)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .help(TemplateVariables.hint)
+
+            HStack(spacing: 6) {
+                Image(systemName: "folder")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(theme.tertiaryText)
+
+                TextField("分组（可选）", text: $editorGroup)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 10.5, design: theme.fontDesign))
+                    .foregroundStyle(theme.primaryText)
+                    .frame(width: 92)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 4)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(theme.fieldFill)
+                    )
+
+                if !store.existingGroups.isEmpty {
+                    Menu {
+                        ForEach(store.existingGroups, id: \.self) { group in
+                            Button(group) { editorGroup = group }
+                        }
+                        if !editorGroup.isEmpty {
+                            Divider()
+                            Button("清空分组") { editorGroup = "" }
+                        }
+                    } label: {
+                        Image(systemName: "folder.badge.plus")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(theme.secondaryText)
+                            .frame(width: 21, height: 21)
+                            .background(Circle().fill(theme.chipBackground))
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("选择已有分组")
+                }
+
                 Text(editingID == nil ? "新建模板" : "编辑模板")
                     .font(.system(size: 10, design: theme.fontDesign))
                     .foregroundStyle(theme.tertiaryText)
+                    .lineLimit(1)
 
                 Spacer(minLength: 0)
 
@@ -113,7 +166,7 @@ struct PasteModuleView: View {
         }
     }
 
-    // MARK: 模板列表
+    // MARK: 模板列表（按分组分区）
 
     private var templateList: some View {
         ScrollView {
@@ -121,21 +174,25 @@ struct PasteModuleView: View {
                 if store.templates.isEmpty {
                     emptyState
                 } else {
-                    ForEach(store.sortedTemplates) { template in
-                        TemplateRowView(
-                            template: template,
-                            theme: theme,
-                            tint: pasteTint,
-                            expanded: expandedID == template.id,
-                            onPaste: {
-                                store.touch(id: template.id)
-                                onPaste(template.content)
-                            },
-                            onCopy: { copy(template.content) },
-                            onEdit: { startEdit(template) },
-                            onDelete: { delete(template) },
-                            onToggle: { toggleExpand(template) }
-                        )
+                    ForEach(store.groupedTemplates, id: \.title) { section in
+                        groupHeader(section.title, count: section.templates.count)
+
+                        ForEach(section.templates) { template in
+                            TemplateRowView(
+                                template: template,
+                                theme: theme,
+                                tint: pasteTint,
+                                expanded: expandedID == template.id,
+                                onPaste: {
+                                    store.touch(id: template.id)
+                                    onPaste(expand(template.content))
+                                },
+                                onCopy: { copy(template.content) },
+                                onEdit: { startEdit(template) },
+                                onDelete: { delete(template) },
+                                onToggle: { toggleExpand(template) }
+                            )
+                        }
                     }
                 }
             }
@@ -145,6 +202,25 @@ struct PasteModuleView: View {
         .scrollIndicators(.never)
     }
 
+    private func groupHeader(_ title: String, count: Int) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: title == TextTemplate.ungroupedTitle ? "tray" : "folder.fill")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(theme.tertiaryText)
+            Text(title)
+                .font(.system(size: 10.5, weight: .semibold, design: theme.fontDesign))
+                .foregroundStyle(theme.secondaryText)
+                .lineLimit(1)
+            Text("\(count)")
+                .font(.system(size: 9, weight: .medium, design: .monospaced))
+                .foregroundStyle(theme.tertiaryText)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 4)
+        .padding(.top, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private var emptyState: some View {
         VStack(spacing: 7) {
             IconTile(symbol: "doc.text", tint: pasteTint, theme: theme, size: 40)
@@ -152,11 +228,11 @@ struct PasteModuleView: View {
             Text("还没有模板")
                 .font(.system(size: 12, weight: .semibold, design: theme.fontDesign))
                 .foregroundStyle(theme.secondaryText)
-            Text("把常用文本存在这里，点「粘贴」一键发到当前输入框。")
+            Text("把常用文本存在这里，点「粘贴」一键发到当前输入框。\n支持 {{date}}、{{clipboard}} 等变量。")
                 .font(.system(size: 10, design: theme.fontDesign))
                 .foregroundStyle(theme.tertiaryText)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: 230)
+                .frame(maxWidth: 240)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 30)
@@ -167,10 +243,10 @@ struct PasteModuleView: View {
     private func save() {
         guard canSave else { return }
         if let editingID {
-            store.update(id: editingID, title: editorTitle, content: editorText)
+            store.update(id: editingID, title: editorTitle, content: editorText, group: editorGroup)
             onNotify("已更新模板")
         } else {
-            store.add(title: editorTitle, content: editorText)
+            store.add(title: editorTitle, content: editorText, group: editorGroup)
             onNotify("已保存模板")
         }
         resetEditor()
@@ -179,6 +255,7 @@ struct PasteModuleView: View {
     private func startEdit(_ template: TextTemplate) {
         editorTitle = template.title
         editorText = template.content
+        editorGroup = template.group ?? ""
         editingID = template.id
         titleFocused = true
     }
@@ -187,6 +264,12 @@ struct PasteModuleView: View {
         store.delete(id: template.id)
         if editingID == template.id { resetEditor() }
         onNotify("已删除模板")
+    }
+
+    /// 粘贴前展开变量：剪贴板内容在写入模板文本之前读取。
+    private func expand(_ content: String) -> String {
+        let clipboard = NSPasteboard.general.string(forType: .string) ?? ""
+        return TemplateVariables.expand(content, clipboard: clipboard)
     }
 
     private func copy(_ text: String) {
@@ -205,6 +288,7 @@ struct PasteModuleView: View {
     private func resetEditor() {
         editorTitle = ""
         editorText = ""
+        editorGroup = ""
         editingID = nil
         titleFocused = false
         contentFocused = false
@@ -240,14 +324,14 @@ private struct TemplateRowView: View {
 
                 HStack(spacing: 2) {
                     IconActionButton(symbol: "pencil", theme: theme, size: 22, help: "编辑", action: onEdit)
-                    IconActionButton(symbol: "doc.on.doc", theme: theme, size: 22, help: "复制", action: onCopy)
+                    IconActionButton(symbol: "doc.on.doc", theme: theme, size: 22, help: "复制模板原文", action: onCopy)
                     IconActionButton(symbol: "trash", theme: theme, size: 22, help: "删除", action: onDelete)
                 }
                 .opacity(hovering ? 1 : 0)
                 .allowsHitTesting(hovering)
                 .animation(.easeOut(duration: 0.14), value: hovering)
 
-                PillButton(title: "粘贴", theme: theme, prominent: true, help: "直接粘贴到当前输入框", action: onPaste)
+                PillButton(title: "粘贴", theme: theme, prominent: true, help: "粘贴到当前输入框（变量会展开）", action: onPaste)
             }
 
             Text(template.content)

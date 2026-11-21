@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import ServiceManagement
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
@@ -7,6 +8,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let hotKey = HotKeyManager()
     /// 禁止 App Nap：常驻 Agent 需要及时响应设置页通知与闹钟计时。
     private var backgroundActivity: NSObjectProtocol?
+    /// 开机自动启动：共享 defaults 中的期望值变化时重新注册 / 注销登录项。
+    private var launchAtLoginObserver: NSObjectProtocol?
+
+    /// 与主 App 设置页一致：共享 defaults 键 / 分布式通知名。
+    private static let launchAtLoginKey = "launchAtLogin"
+    private static let launchAtLoginChangedNotification = "local.toolbox.launchAtLoginChanged"
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         backgroundActivity = ProcessInfo.processInfo.beginActivity(
@@ -21,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupStatusItem()
         registerHotKey()
         observeMainAppEvents()
+        setupLaunchAtLogin()
 
         #if DEBUG
         // 调试：--drag-test 验证悬浮球拖动
@@ -101,6 +109,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         panelController?.prepareForTermination()
         hotKey.unregister()
+        if let launchAtLoginObserver {
+            DistributedNotificationCenter.default().removeObserver(launchAtLoginObserver)
+        }
+    }
+
+    // MARK: - 开机自动启动（登录项）
+
+    /// 启动时按共享 defaults 同步一次；设置页开关变化时通过分布式通知立即应用。
+    /// 失败只记录日志：ad-hoc 签名 / 用户拒绝时仍可手动启动，不影响其他功能。
+    private func setupLaunchAtLogin() {
+        applyLaunchAtLogin(desiredLaunchAtLogin())
+        launchAtLoginObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name(Self.launchAtLoginChangedNotification),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.applyLaunchAtLogin(self.desiredLaunchAtLogin())
+        }
+    }
+
+    private func desiredLaunchAtLogin() -> Bool {
+        UserDefaults(suiteName: SharedKeys.suiteName)?.bool(forKey: Self.launchAtLoginKey) ?? false
+    }
+
+    private func applyLaunchAtLogin(_ enabled: Bool) {
+        let service = SMAppService.mainApp
+        do {
+            if enabled {
+                guard service.status != .enabled else { return }
+                try service.register()
+                NSLog("ToolboxAgent: 已注册开机自动启动（登录项）")
+            } else {
+                // .requiresApproval 表示已在系统设置里注册但等待用户批准，同样需要注销。
+                guard service.status == .enabled || service.status == .requiresApproval else { return }
+                try service.unregister()
+                NSLog("ToolboxAgent: 已关闭开机自动启动（登录项）")
+            }
+        } catch {
+            NSLog(
+                "ToolboxAgent: 登录项\(enabled ? "注册" : "注销")失败（status=\(service.status.rawValue)）：\(error.localizedDescription)"
+            )
+        }
     }
 
     // MARK: - 与主 App 的通信
