@@ -8,16 +8,56 @@ struct ChatMessage: Identifiable, Codable, Hashable {
         case system
     }
 
+    enum Status: String, Codable {
+        case streaming
+        case completed
+        case failed
+    }
+
     let id: UUID
     let role: Role
     var text: String
     let date: Date
+    var status: Status
 
-    init(id: UUID = UUID(), role: Role, text: String, date: Date = Date()) {
+    init(
+        id: UUID = UUID(),
+        role: Role,
+        text: String,
+        date: Date = Date(),
+        status: Status = .completed
+    ) {
         self.id = id
         self.role = role
         self.text = text
         self.date = date
+        self.status = status
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case role
+        case text
+        case date
+        case status
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        role = try container.decode(Role.self, forKey: .role)
+        text = try container.decode(String.self, forKey: .text)
+        date = try container.decode(Date.self, forKey: .date)
+        status = try container.decodeIfPresent(Status.self, forKey: .status) ?? .completed
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(role, forKey: .role)
+        try container.encode(text, forKey: .text)
+        try container.encode(date, forKey: .date)
+        try container.encode(status, forKey: .status)
     }
 }
 
@@ -42,14 +82,20 @@ final class AIChatStore: ObservableObject {
     @Published var conversations: [Conversation] = []
     @Published var activeID: UUID?
 
+    private let fileURLOverride: URL?
+
     private var fileURL: URL {
+        if let fileURLOverride {
+            return fileURLOverride
+        }
         let dir = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Toolbox/modules/com.toolbox.ai", isDirectory: true)
         return dir.appendingPathComponent("conversations.json")
     }
 
-    init() {
+    init(fileURL: URL? = nil) {
+        fileURLOverride = fileURL
         load()
         if conversations.isEmpty {
             newConversation()
@@ -66,7 +112,16 @@ final class AIChatStore: ObservableObject {
     func load() {
         guard let data = try? Data(contentsOf: fileURL) else { return }
         do {
-            let decoded = try JSONDecoder().decode([Conversation].self, from: data)
+            var decoded = try JSONDecoder().decode([Conversation].self, from: data)
+            for index in decoded.indices {
+                decoded[index].messages = decoded[index].messages.compactMap { message in
+                    var message = message
+                    guard message.status == .streaming else { return message }
+                    if message.text.isEmpty { return nil }
+                    message.status = .completed
+                    return message
+                }
+            }
             conversations = decoded
             activeID = decoded.first?.id
         } catch {
@@ -113,10 +168,15 @@ final class AIChatStore: ObservableObject {
         persist()
     }
 
-    func append(role: ChatMessage.Role, text: String) {
+    func conversation(_ id: UUID) -> Conversation? {
+        conversations.first { $0.id == id }
+    }
+
+    func append(role: ChatMessage.Role, text: String, in conversationID: UUID) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        guard let index = conversations.firstIndex(where: { $0.id == activeID }) else { return }
+        guard !trimmed.isEmpty,
+              let index = conversations.firstIndex(where: { $0.id == conversationID })
+        else { return }
 
         conversations[index].messages.append(ChatMessage(role: role, text: trimmed))
         conversations[index].updatedAt = Date()
@@ -126,27 +186,35 @@ final class AIChatStore: ObservableObject {
         persist()
     }
 
-    /// 流式回复：先插入空消息，拿到 id 后逐段更新。
+    /// 流式回复：先插入占位消息，拿到 id 后逐段更新。
     @discardableResult
-    func beginAssistantMessage() -> UUID? {
-        guard let index = conversations.firstIndex(where: { $0.id == activeID }) else { return nil }
-        let message = ChatMessage(role: .assistant, text: "")
+    func beginAssistantMessage(in conversationID: UUID) -> UUID? {
+        guard let index = conversations.firstIndex(where: { $0.id == conversationID }) else { return nil }
+        let message = ChatMessage(role: .assistant, text: "", status: .streaming)
         conversations[index].messages.append(message)
         conversations[index].updatedAt = Date()
         persist()
         return message.id
     }
 
-    func updateMessage(id: UUID, text: String) {
-        guard let cIndex = conversations.firstIndex(where: { $0.id == activeID }),
+    func updateMessage(in conversationID: UUID, id: UUID, text: String) {
+        guard let cIndex = conversations.firstIndex(where: { $0.id == conversationID }),
               let mIndex = conversations[cIndex].messages.firstIndex(where: { $0.id == id })
         else { return }
         conversations[cIndex].messages[mIndex].text = text
         conversations[cIndex].updatedAt = Date()
     }
 
-    func removeMessage(id: UUID) {
-        guard let cIndex = conversations.firstIndex(where: { $0.id == activeID }) else { return }
+    func finishMessage(in conversationID: UUID, id: UUID, status: ChatMessage.Status) {
+        guard let cIndex = conversations.firstIndex(where: { $0.id == conversationID }),
+              let mIndex = conversations[cIndex].messages.firstIndex(where: { $0.id == id })
+        else { return }
+        conversations[cIndex].messages[mIndex].status = status
+        conversations[cIndex].updatedAt = Date()
+    }
+
+    func removeMessage(in conversationID: UUID, id: UUID) {
+        guard let cIndex = conversations.firstIndex(where: { $0.id == conversationID }) else { return }
         conversations[cIndex].messages.removeAll { $0.id == id }
         persist()
     }
@@ -168,7 +236,7 @@ struct AIChatView: View {
     @StateObject private var store = AIChatStore()
 
     @State private var input = ""
-    @State private var isSending = false
+    @State private var streamingConversationID: UUID?
     @State private var errorText: String?
     @State private var lastPrompt: String?
     @State private var showSettings = false
@@ -185,6 +253,8 @@ struct AIChatView: View {
 
     @State private var streamingTask: Task<Void, Never>?
     @FocusState private var inputFocused: Bool
+
+    private var isSending: Bool { streamingConversationID != nil }
 
     private let aiTint = Color(hex: 0x8B5CF6)
 
@@ -553,7 +623,7 @@ struct AIChatView: View {
                             .id(message.id)
                         }
                     }
-                    if isSending, store.active?.messages.last?.role != .assistant {
+                    if isSending, streamingConversationID == store.activeID, store.active?.messages.last?.role != .assistant {
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.mini)
                             Text("正在请求模型…")
@@ -684,8 +754,18 @@ struct AIChatView: View {
                 .animation(.easeOut(duration: 0.15), value: inputFocused)
 
             if isSending {
-                PillButton(title: "停止", theme: theme, systemImage: "stop.fill", help: "停止生成") {
-                    stopStreaming()
+                if streamingConversationID == store.activeID {
+                    PillButton(title: "停止", theme: theme, systemImage: "stop.fill", help: "停止生成") {
+                        stopStreaming()
+                    }
+                } else {
+                    PillButton(
+                        title: "生成中",
+                        theme: theme,
+                        systemImage: "hourglass",
+                        enabled: false,
+                        help: "另一个会话正在生成"
+                    ) {}
                 }
             } else {
                 PillButton(
@@ -706,46 +786,56 @@ struct AIChatView: View {
 
     private func send() {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !isSending else { return }
-        store.append(role: .user, text: text)
+        guard !text.isEmpty,
+              !isSending,
+              let conversationID = store.activeID
+        else { return }
+        store.append(role: .user, text: text, in: conversationID)
         input = ""
         errorText = nil
-        startStreaming()
+        startStreaming(in: conversationID)
     }
 
     private func retry() {
-        guard !isSending else { return }
+        guard !isSending, let conversationID = store.activeID else { return }
         errorText = nil
         // 丢掉上一轮的半截回复，重新生成
-        if let last = store.active?.messages.last, last.role == .assistant {
-            store.removeMessage(id: last.id)
+        if let last = store.conversation(conversationID)?.messages.last, last.role == .assistant {
+            store.removeMessage(in: conversationID, id: last.id)
         }
-        startStreaming()
+        startStreaming(in: conversationID)
     }
 
     private func stopStreaming() {
         streamingTask?.cancel()
     }
 
-    private func startStreaming() {
+    private func startStreaming(in conversationID: UUID) {
         guard !isSending else { return }
         errorText = nil
-        isSending = true
-        lastPrompt = store.active?.messages.last(where: { $0.role == .user })?.text
+        streamingConversationID = conversationID
+        lastPrompt = store.conversation(conversationID)?
+            .messages
+            .last(where: { $0.role == .user })?
+            .text
 
         let useWebSearch = webSearchEnabled
-        var history = (store.active?.messages ?? [])
+        var history = (store.conversation(conversationID)?.messages ?? [])
             .filter { !$0.text.isEmpty }
             .map { AIMessagePayload(role: $0.role.rawValue, content: $0.text) }
 
         streamingTask?.cancel()
         streamingTask = Task { @MainActor in
+            defer {
+                streamingConversationID = nil
+                streamingTask = nil
+            }
+
             var sources: [WebSearchResult] = []
 
             if useWebSearch {
                 guard let key = AIConfig.apiKey, !key.isEmpty else {
                     errorText = "联网搜索需要 API Key，请先到设置里填写。"
-                    isSending = false
                     return
                 }
                 do {
@@ -770,13 +860,11 @@ struct AIChatView: View {
                     }
                 } catch {
                     errorText = "联网搜索失败：\(error.localizedDescription)"
-                    isSending = false
                     return
                 }
             }
 
-            guard let assistantID = store.beginAssistantMessage() else {
-                isSending = false
+            guard let assistantID = store.beginAssistantMessage(in: conversationID) else {
                 return
             }
 
@@ -784,7 +872,7 @@ struct AIChatView: View {
             do {
                 _ = try await AIService.streamChat(history) { delta in
                     accumulated += delta
-                    store.updateMessage(id: assistantID, text: accumulated)
+                    store.updateMessage(in: conversationID, id: assistantID, text: accumulated)
                 }
 
                 if !sources.isEmpty {
@@ -792,23 +880,22 @@ struct AIChatView: View {
                         .map { "\n\($0.offset + 1). \($0.element.title) — \($0.element.url)" }
                         .joined(separator: "\n")
                     accumulated += "\n\n---\n**参考来源**\n" + footer
-                    store.updateMessage(id: assistantID, text: accumulated)
+                    store.updateMessage(in: conversationID, id: assistantID, text: accumulated)
                 }
 
+                store.finishMessage(in: conversationID, id: assistantID, status: .completed)
                 store.persistNow()
-                isSending = false
             } catch {
                 if accumulated.isEmpty {
-                    store.removeMessage(id: assistantID)
+                    store.removeMessage(in: conversationID, id: assistantID)
                 } else {
-                    store.persistNow()
+                    store.finishMessage(in: conversationID, id: assistantID, status: .failed)
                 }
                 if !isCancellation(error) {
                     errorText = error.localizedDescription
                 }
-                isSending = false
+                store.persistNow()
             }
-            streamingTask = nil
         }
     }
 
@@ -836,13 +923,30 @@ private struct AssistantBubble: View {
             VStack(alignment: .leading, spacing: 4) {
                 if message.text.isEmpty {
                     HStack(spacing: 5) {
-                        ProgressView().controlSize(.mini)
-                        Text("正在生成…")
-                            .font(.system(size: 10, design: theme.fontDesign))
-                            .foregroundStyle(theme.tertiaryText)
+                        if message.status == .streaming {
+                            ProgressView().controlSize(.mini)
+                            Text("正在生成…")
+                                .font(.system(size: 10, design: theme.fontDesign))
+                                .foregroundStyle(theme.tertiaryText)
+                        } else if message.status == .failed {
+                            Text("生成失败")
+                                .font(.system(size: 10, design: theme.fontDesign))
+                                .foregroundStyle(theme.tertiaryText)
+                        } else {
+                            Text("（空回复）")
+                                .font(.system(size: 10, design: theme.fontDesign))
+                                .foregroundStyle(theme.tertiaryText)
+                        }
                     }
                 } else {
-                    MarkdownView(text: message.text, theme: theme, fontSize: 11.5)
+                    VStack(alignment: .leading, spacing: 3) {
+                        MarkdownView(text: message.text, theme: theme, fontSize: 11.5)
+                        if message.status == .failed {
+                            Text("已中断")
+                                .font(.system(size: 9, design: theme.fontDesign))
+                                .foregroundStyle(theme.tertiaryText)
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 10)

@@ -42,8 +42,62 @@ enum SelfTest {
         print("[selftest] hosting size = \(hosting.frame.size)")
         if hosting.frame.size != size { passed = false }
 
+        if !testAIConversationIsolation() { passed = false }
+        if !testChatMessageMigration() { passed = false }
+
         renderPreviews()
         return passed
+    }
+    @MainActor
+    private static func testAIConversationIsolation() -> Bool {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("toolbox-selftest-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let store = AIChatStore(fileURL: tmp)
+        store.newConversation()
+        guard let conversationA = store.activeID else {
+            print("[selftest] AI isolation: no conversation")
+            return false
+        }
+
+        store.newConversation()
+        guard let conversationB = store.activeID else {
+            print("[selftest] AI isolation: no second conversation")
+            return false
+        }
+
+        store.append(role: .user, text: "在 A 里提问", in: conversationA)
+        guard let assistantID = store.beginAssistantMessage(in: conversationA) else {
+            print("[selftest] AI isolation: begin message failed")
+            return false
+        }
+
+        // 模拟发送后立刻切到 B，再继续往 A 写流式内容
+        store.select(conversationB)
+        store.updateMessage(in: conversationA, id: assistantID, text: "A 的回复")
+        store.finishMessage(in: conversationA, id: assistantID, status: .completed)
+
+        let aText = store.conversation(conversationA)?.messages.last?.text ?? ""
+        let bCount = store.conversation(conversationB)?.messages.count ?? -1
+        let ok = aText == "A 的回复" && bCount == 0
+        print("[selftest] AI isolation: A.last = \(aText), B.count = \(bCount) -> \(ok ? "OK" : "FAIL")")
+        return ok
+    }
+
+    @MainActor
+    private static func testChatMessageMigration() -> Bool {
+        // 旧版本 JSON 没有 status 字段，解码后应补成 completed
+        let legacy = #"{"id":"11111111-1111-1111-1111-111111111111","role":"assistant","text":"旧消息","date":700000000.0}"#
+        guard let data = legacy.data(using: .utf8),
+              let message = try? JSONDecoder().decode(ChatMessage.self, from: data)
+        else {
+            print("[selftest] chat migration: decode failed")
+            return false
+        }
+        let ok = message.status == .completed && message.text == "旧消息"
+        print("[selftest] chat migration: status = \(message.status.rawValue) -> \(ok ? "OK" : "FAIL")")
+        return ok
     }
 
     @MainActor
