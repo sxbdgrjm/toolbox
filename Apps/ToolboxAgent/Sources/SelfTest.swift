@@ -46,6 +46,7 @@ enum SelfTest {
         if !testChatMessageMigration() { passed = false }
         if !testAlarmPastTime() { passed = false }
         if !testPanelHeightRange() { passed = false }
+        if !testPasteOutcomeText() { passed = false }
 
         renderPreviews()
         return passed
@@ -126,6 +127,17 @@ enum SelfTest {
             && low.panelSize.height == PanelMetrics.minHeight
             && high.panelSize.height == PanelMetrics.maxHeight
         print("[selftest] panel height: default = \(defaultTheme.panelSize.height), low = \(low.panelSize.height), high = \(high.panelSize.height) -> \(ok ? "OK" : "FAIL")")
+        return ok
+    }
+
+    @MainActor
+    private static func testPasteOutcomeText() -> Bool {
+        let ok = PasteOutcome.pasted.statusText == "已粘贴"
+            && PasteOutcome.copiedNoAccessibility.statusText.contains("已复制")
+            && PasteOutcome.copiedEventFailed.statusText.contains("⌘V")
+            && PasteOutcome.pasted.isPasted
+            && !PasteOutcome.copiedNoAccessibility.isPasted
+        print("[selftest] paste outcome texts -> \(ok ? "OK" : "FAIL")")
         return ok
     }
 

@@ -458,17 +458,15 @@ final class PanelController {
             panel.resignKey()
         }
 
-        let didAutoPaste = PasteService.perform(text, activateTarget: needsRecovery ? target : nil)
-        if didAutoPaste {
-            model.statusText = "已粘贴"
+        let outcome = PasteService.perform(text, activateTarget: needsRecovery ? target : nil)
+        model.statusText = outcome.statusText
+        if outcome.isPasted {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { [weak self] in
                 guard let self else { return }
                 if !self.model.isCollapsed {
                     self.toggleForm()
                 }
             }
-        } else {
-            model.statusText = "已复制 · 授权辅助功能后可直接粘贴"
         }
     }
 
