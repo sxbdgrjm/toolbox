@@ -155,7 +155,7 @@ struct SettingsView: View {
     @State private var customConfig = CustomThemeConfig.default
     @State private var accentHex: String = "0071E3"
     @State private var panelWidth: Double = 376
-    @State private var panelHeight: Double = 428
+    @State private var panelHeight: Double = Double(PanelMetrics.defaultHeight)
     @State private var panelOpacity: Double = 1
     @State private var panelRadius: Double = 24
     @State private var modules: [ModuleToggle] = [
@@ -429,7 +429,7 @@ struct SettingsView: View {
                     pushThemeChange()
                 }
 
-                sliderRow("高度", value: $panelHeight, range: 380...680, step: 10) {
+                sliderRow("高度", value: $panelHeight, range: Double(PanelMetrics.minHeight)...Double(PanelMetrics.maxHeight), step: 10) {
                     String(format: "%.0f", $0)
                 }
                 .onChange(of: panelHeight) { _, value in
@@ -981,7 +981,7 @@ struct SettingsView: View {
             panelWidth = min(max(width, 300), 640)
         }
         if let height = defaults?.number(forKey: SharedKeys.panelHeight) {
-            panelHeight = min(max(height, 380), 680)
+            panelHeight = min(max(height, Double(PanelMetrics.minHeight)), Double(PanelMetrics.maxHeight))
         }
         if let opacity = defaults?.number(forKey: SharedKeys.panelOpacity) {
             panelOpacity = min(max(opacity, 0.6), 1.0)

@@ -207,6 +207,14 @@ enum TileStyle {
     case solid
 }
 
+/// 面板尺寸的唯一事实源：设置页、运行期、文档都必须引用这里。
+enum PanelMetrics {
+    static let width: CGFloat = 376
+    static let minHeight: CGFloat = 360
+    static let maxHeight: CGFloat = 720
+    static let defaultHeight: CGFloat = 560
+}
+
 /// 视图唯一可读的视觉层。所有颜色 / 圆角 / 阴影 / 弹簧参数都从这里取。
 struct ThemeTokens {
     var kind: ThemeKind
@@ -273,8 +281,8 @@ struct ThemeTokens {
         opacity: Double = 1,
         panelHeight: CGFloat? = nil
     ) -> ThemeTokens {
-        let height = min(max(panelHeight ?? 428, 360), 720)
-        let size = CGSize(width: 376, height: height)
+        let height = min(max(panelHeight ?? PanelMetrics.defaultHeight, PanelMetrics.minHeight), PanelMetrics.maxHeight)
+        let size = CGSize(width: PanelMetrics.width, height: height)
 
         switch kind {
         case .flat:

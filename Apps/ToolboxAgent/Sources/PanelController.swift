@@ -77,7 +77,7 @@ final class FloatingPanel: NSPanel {
                     newWidth = min(max(resizeStartWidth + dx, 300), 640)
                 }
                 if edge == .bottom || edge == .corner {
-                    newHeight = min(max(resizeStartHeight - dy, 360), 720)
+                    newHeight = min(max(resizeStartHeight - dy, PanelMetrics.minHeight), PanelMetrics.maxHeight)
                 }
 
                 let topEdge = frame.maxY

@@ -155,7 +155,8 @@ struct Alarm: Identifiable, Codable, Equatable {
             fireDate = now.addingTimeInterval(TimeInterval(max(countdownSeconds, 1)))
         case .scheduled:
             if repeatWeekdays.isEmpty {
-                fireDate = scheduledDate > now ? scheduledDate : scheduledDate.addingTimeInterval(1)
+                // 过去的时间不再“1 秒后触发”：不设置触发时间，由编辑器阻止保存
+                fireDate = scheduledDate > now ? scheduledDate : nil
             } else {
                 fireDate = computeNextFire(from: now)
             }

@@ -44,6 +44,8 @@ enum SelfTest {
 
         if !testAIConversationIsolation() { passed = false }
         if !testChatMessageMigration() { passed = false }
+        if !testAlarmPastTime() { passed = false }
+        if !testPanelHeightRange() { passed = false }
 
         renderPreviews()
         return passed
@@ -97,6 +99,33 @@ enum SelfTest {
         }
         let ok = message.status == .completed && message.text == "旧消息"
         print("[selftest] chat migration: status = \(message.status.rawValue) -> \(ok ? "OK" : "FAIL")")
+        return ok
+    }
+
+    @MainActor
+    private static func testAlarmPastTime() -> Bool {
+        var alarm = Alarm(
+            title: "past",
+            mode: .scheduled,
+            scheduledDate: Date().addingTimeInterval(-3600),
+            repeatWeekdays: []
+        )
+        alarm.isEnabled = true
+        alarm.refreshFireDate()
+        let ok = alarm.fireDate == nil
+        print("[selftest] alarm past time: fireDate = \(String(describing: alarm.fireDate)) -> \(ok ? "OK" : "FAIL")")
+        return ok
+    }
+
+    @MainActor
+    private static func testPanelHeightRange() -> Bool {
+        let defaultTheme = ThemeTokens.tokens(for: .frosted)
+        let low = ThemeTokens.tokens(for: .frosted, panelHeight: 100)
+        let high = ThemeTokens.tokens(for: .frosted, panelHeight: 2000)
+        let ok = defaultTheme.panelSize.height == PanelMetrics.defaultHeight
+            && low.panelSize.height == PanelMetrics.minHeight
+            && high.panelSize.height == PanelMetrics.maxHeight
+        print("[selftest] panel height: default = \(defaultTheme.panelSize.height), low = \(low.panelSize.height), high = \(high.panelSize.height) -> \(ok ? "OK" : "FAIL")")
         return ok
     }
 

@@ -205,6 +205,7 @@ private struct AlarmRowView: View {
 struct AlarmEditorView: View {
     @State private var alarm: Alarm
     @State private var presetsExpanded = false
+    @State private var validationMessage: String?
     let isNew: Bool
     let theme: ThemeTokens
     var onHideForPicker: () -> Void
@@ -246,6 +247,27 @@ struct AlarmEditorView: View {
             HairlineDivider(theme: theme)
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
+                    if let validationMessage {
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(validationMessage)
+                                .font(.system(size: 10, design: theme.fontDesign))
+                            Spacer(minLength: 0)
+                            Button("顺延到明天") {
+                                rollToTomorrow()
+                            }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(theme.accent)
+                        }
+                        .foregroundStyle(Color.orange)
+                        .padding(8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color.orange.opacity(0.12))
+                        )
+                    }
                     previewCard
                     modeCard
                     timeCard
@@ -271,7 +293,7 @@ struct AlarmEditorView: View {
                 .foregroundStyle(theme.primaryText)
             Spacer(minLength: 0)
             PillButton(title: "保存", theme: theme, systemImage: "checkmark", prominent: true) {
-                onSave(preparedAlarm())
+                saveTapped()
             }
         }
         .padding(.horizontal, 12)
@@ -827,6 +849,28 @@ struct AlarmEditorView: View {
         let green = Int(round(nsColor.greenComponent * 255))
         let blue = Int(round(nsColor.blueComponent * 255))
         return String(format: "%02X%02X%02X", red, green, blue)
+    }
+
+    private func saveTapped() {
+        var value = preparedAlarm()
+        if value.mode == .scheduled, value.repeatWeekdays.isEmpty {
+            let now = Date()
+            if value.scheduledDate <= now {
+                validationMessage = "所选时间已过，请改到未来时间，或点“顺延到明天”。"
+                return
+            }
+        }
+        validationMessage = nil
+        onSave(value)
+    }
+
+    private func rollToTomorrow() {
+        let calendar = Calendar.current
+        let base = max(alarm.scheduledDate, Date())
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: base) {
+            alarm.scheduledDate = tomorrow
+        }
+        validationMessage = nil
     }
 
     private func preparedAlarm() -> Alarm {
