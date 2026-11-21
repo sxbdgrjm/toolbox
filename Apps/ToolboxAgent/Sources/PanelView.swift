@@ -453,14 +453,14 @@ struct ExpandedView: View {
         if visibleModules.isEmpty {
             emptyState
         } else {
-            // 卡片保持固定高度（不再压缩），模块多时内容区滚动查看
+            // 正方形面板下用 3×2 铺满，比例更接近方块；窄面板仍用 2 列滚动
             ScrollView {
                 LazyVGrid(
-                    columns: [
-                        GridItem(.flexible(), spacing: 10),
-                        GridItem(.flexible(), spacing: 10),
-                    ],
-                    spacing: 10
+                    columns: Array(
+                        repeating: GridItem(.flexible(), spacing: columnSpacing),
+                        count: columnCount
+                    ),
+                    spacing: columnSpacing
                 ) {
                     ForEach(visibleModules) { module in
                         ModuleCardView(
@@ -478,13 +478,15 @@ struct ExpandedView: View {
                                 }
                             }
                         }
-                        .frame(height: 138)
+                        .frame(height: cardHeight)
                     }
 
-                    if visibleModules.count % 2 == 1 {
-                        Color.clear
-                            .frame(height: 138)
-                            .allowsHitTesting(false)
+                    if visibleModules.count % columnCount != 0 {
+                        ForEach(0..<(columnCount - visibleModules.count % columnCount), id: \.self) { _ in
+                            Color.clear
+                                .frame(height: cardHeight)
+                                .allowsHitTesting(false)
+                        }
                     }
                 }
                 .padding(.horizontal, 14)
@@ -494,6 +496,18 @@ struct ExpandedView: View {
             // 面板里不显示常驻滚动条（避免右侧白条），滚动本身照常可用
             .scrollIndicators(.never)
         }
+    }
+
+    private var columnCount: Int {
+        model.theme.panelSize.width >= 420 ? 3 : 2
+    }
+
+    private var columnSpacing: CGFloat {
+        columnCount == 3 ? 8 : 10
+    }
+
+    private var cardHeight: CGFloat {
+        columnCount == 3 ? 146 : 138
     }
 
     private var emptyState: some View {
