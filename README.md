@@ -230,6 +230,7 @@ toolbox/
 | 文档 | 内容 | 时效 |
 |---|---|---|
 | [docs/PLUGIN-AUTHORING-GUIDE.md](docs/PLUGIN-AUTHORING-GUIDE.md) | **插件作者指南**：五分钟写第一个插件、动作、权限、分享、排错 | 写插件先看 |
+| [docs/PLUGIN-AUTHORING-GUIDE.docx](docs/PLUGIN-AUTHORING-GUIDE.docx) | **插件作者指南 Word 版**（排版好，可直接转发） | 发给插件作者 |
 | [docs/PLUGIN-SPEC.md](docs/PLUGIN-SPEC.md) | **插件协议 v1**：完整字段、动作、权限、版本策略 | 协议参考 |
 | [docs/plugins/](docs/plugins/) | 可导入的示例插件（问候 / HTTP 状态） | 快速试导入 |
 

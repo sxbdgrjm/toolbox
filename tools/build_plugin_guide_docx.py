@@ -1,0 +1,449 @@
+from docx import Document
+from docx.shared import Pt, Inches, RGBColor, Mm
+from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
+from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.enum.section import WD_SECTION
+from docx.oxml.ns import qn
+from docx.oxml import OxmlElement
+import os
+import sys
+
+ROOT = "/path/to/toolbox"
+OUT = os.path.join(ROOT, "docs/PLUGIN-AUTHORING-GUIDE.docx")
+DESK = os.path.expanduser("~/Desktop/工具箱插件作者指南.docx")
+
+CJK = "PingFang SC"
+LATIN = "Helvetica Neue"
+MONO = "Menlo"
+ACCENT = RGBColor(0xD9, 0x77, 0x06)   # amber-600
+INK = RGBColor(0x1F, 0x29, 0x37)
+MUTED = RGBColor(0x6B, 0x72, 0x80)
+CODE_BG = "F5F5F7"
+HEAD_BG = "FFF4E5"
+
+
+def set_run(run, size=10.5, bold=False, color=None, mono=False, name=None):
+    run.font.name = name or (MONO if mono else LATIN)
+    run.font.size = Pt(size)
+    run.font.bold = bold
+    if color is not None:
+        run.font.color.rgb = color
+    rPr = run._element.get_or_add_rPr()
+    rFonts = rPr.find(qn("w:rFonts"))
+    if rFonts is None:
+        rFonts = OxmlElement("w:rFonts")
+        rPr.append(rFonts)
+    rFonts.set(qn("w:eastAsia"), CJK)
+    if mono:
+        rFonts.set(qn("w:ascii"), MONO)
+        rFonts.set(qn("w:hAnsi"), MONO)
+
+
+def body(doc, text, size=10.5, color=None, space_after=6, bold=False):
+    p = doc.add_paragraph()
+    p.paragraph_format.space_after = Pt(space_after)
+    p.paragraph_format.line_spacing = 1.45
+    set_run(p.add_run(text), size=size, color=color, bold=bold)
+    return p
+
+
+def bullet(doc, text, size=10.5):
+    p = doc.add_paragraph(style="List Bullet")
+    p.paragraph_format.space_after = Pt(3)
+    set_run(p.add_run(text), size=size)
+    return p
+
+
+def heading(doc, text, level=1):
+    p = doc.add_paragraph(style=f"Heading {level}")
+    set_run(
+        p.add_run(text),
+        size=16 if level == 1 else 12.5,
+        bold=True,
+        color=INK if level == 1 else ACCENT,
+    )
+    p.paragraph_format.space_before = Pt(14 if level == 1 else 10)
+    p.paragraph_format.space_after = Pt(6)
+    return p
+
+
+def shade(paragraph, fill):
+    pPr = paragraph._p.get_or_add_pPr()
+    shd = OxmlElement("w:shd")
+    shd.set(qn("w:val"), "clear")
+    shd.set(qn("w:color"), "auto")
+    shd.set(qn("w:fill"), fill)
+    pPr.append(shd)
+
+
+def code_block(doc, text):
+    p = doc.add_paragraph()
+    p.paragraph_format.space_before = Pt(4)
+    p.paragraph_format.space_after = Pt(8)
+    p.paragraph_format.left_indent = Inches(0.08)
+    p.paragraph_format.right_indent = Inches(0.08)
+    p.paragraph_format.line_spacing = 1.15
+    shade(p, CODE_BG)
+    lines = text.strip("\n").split("\n")
+    for index, line in enumerate(lines):
+        run = p.add_run(line if line else " ")
+        set_run(run, size=8.6, mono=True, color=RGBColor(0x37, 0x41, 0x51))
+        if index != len(lines) - 1:
+            run.add_break()
+    return p
+
+
+def set_cell_bg(cell, fill):
+    tcPr = cell._tc.get_or_add_tcPr()
+    shd = OxmlElement("w:shd")
+    shd.set(qn("w:val"), "clear")
+    shd.set(qn("w:color"), "auto")
+    shd.set(qn("w:fill"), fill)
+    tcPr.append(shd)
+
+
+def table(doc, headers, rows, widths=None):
+    t = doc.add_table(rows=1, cols=len(headers))
+    t.alignment = WD_TABLE_ALIGNMENT.CENTER
+    t.style = "Table Grid"
+    hdr = t.rows[0].cells
+    for i, h in enumerate(headers):
+        set_cell_bg(hdr[i], HEAD_BG)
+        para = hdr[i].paragraphs[0]
+        para.paragraph_format.space_after = Pt(2)
+        set_run(para.add_run(h), size=9.5, bold=True, color=INK)
+    for row in rows:
+        cells = t.add_row().cells
+        for i, value in enumerate(row):
+            para = cells[i].paragraphs[0]
+            para.paragraph_format.space_after = Pt(2)
+            set_run(para.add_run(str(value)), size=9.5, color=RGBColor(0x37, 0x41, 0x51))
+    if widths:
+        for row in t.rows:
+            for i, w in enumerate(widths):
+                row.cells[i].width = Inches(w)
+    doc.add_paragraph().paragraph_format.space_after = Pt(2)
+    return t
+
+
+def image(doc, path, width=6.0, caption=None):
+    if not os.path.exists(path):
+        return
+    p = doc.add_paragraph()
+    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.paragraph_format.space_before = Pt(6)
+    p.paragraph_format.space_after = Pt(4)
+    p.add_run().add_picture(path, width=Inches(width))
+    if caption:
+        c = doc.add_paragraph()
+        c.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        c.paragraph_format.space_after = Pt(10)
+        set_run(c.add_run(caption), size=9, color=MUTED)
+
+
+def page_field(paragraph):
+    run = paragraph.add_run()
+    fld_begin = OxmlElement("w:fldChar")
+    fld_begin.set(qn("w:fldCharType"), "begin")
+    instr = OxmlElement("w:instrText")
+    instr.set(qn("xml:space"), "preserve")
+    instr.text = "PAGE"
+    fld_end = OxmlElement("w:fldChar")
+    fld_end.set(qn("w:fldCharType"), "end")
+    run._r.append(fld_begin)
+    run._r.append(instr)
+    run._r.append(fld_end)
+
+
+doc = Document()
+
+# 页面与默认样式
+section = doc.sections[0]
+section.page_width = Mm(210)
+section.page_height = Mm(297)
+section.top_margin = Mm(22)
+section.bottom_margin = Mm(20)
+section.left_margin = Mm(22)
+section.right_margin = Mm(22)
+
+normal = doc.styles["Normal"]
+normal.font.name = LATIN
+normal.font.size = Pt(10.5)
+normal.element.rPr.rFonts.set(qn("w:eastAsia"), CJK)
+
+# 页脚
+footer = section.footer.paragraphs[0]
+footer.alignment = WD_ALIGN_PARAGRAPH.CENTER
+set_run(footer.add_run("工具箱插件作者指南 · 第 "), size=8.5, color=MUTED)
+page_field(footer)
+set_run(footer.add_run(" 页"), size=8.5, color=MUTED)
+
+# 封面
+cover = doc.add_paragraph()
+cover.paragraph_format.space_before = Pt(40)
+cover.paragraph_format.space_after = Pt(2)
+set_run(cover.add_run("工具箱插件作者指南"), size=28, bold=True, color=INK)
+
+sub = doc.add_paragraph()
+sub.paragraph_format.space_after = Pt(2)
+set_run(sub.add_run("写一个 .toolboxplugin，导入工具箱，分享给任何人"), size=13, color=ACCENT)
+
+meta = doc.add_paragraph()
+meta.paragraph_format.space_after = Pt(16)
+set_run(meta.add_run("版本 1.0 · 2026-11-22 · 适用于工具箱 v0.4+"), size=9.5, color=MUTED)
+
+rule = doc.add_paragraph()
+rule.paragraph_format.space_after = Pt(12)
+pPr = rule._p.get_or_add_pPr()
+pBdr = OxmlElement("w:pBdr")
+bottom = OxmlElement("w:bottom")
+bottom.set(qn("w:val"), "single")
+bottom.set(qn("w:sz"), "8")
+bottom.set(qn("w:space"), "1")
+bottom.set(qn("w:color"), "F59E0B")
+pBdr.append(bottom)
+pPr.append(pBdr)
+
+body(
+    doc,
+    "这份指南写给做插件的人：不需要懂 Swift，不需要改工具箱源代码。你只需要写一个 JSON 文件，"
+    "就能得到一张模块卡片；把它发给别人，对方导入即可使用。",
+    size=11,
+)
+
+heading(doc, "1. 插件是什么")
+bullet(doc, "一个后缀为 .toolboxplugin 的 JSON 文件，里面声明名称、图标、输入字段和按钮动作。")
+bullet(doc, "工具箱负责渲染界面和执行动作，不会运行你写的任意代码。")
+bullet(doc, "内置的文本模板、快速启动、计算器、计时器、闹钟、AI 是基础功能，不属于插件。")
+bullet(doc, "插件可以联网、读写剪贴板、打开文件或执行命令，但必须在 permissions 里显式声明。")
+
+image(doc, os.path.join(ROOT, "docs/assets/preview-plugin-home.png"), 5.6, "导入后，插件会作为一张卡片出现在首页")
+
+heading(doc, "2. 五分钟写第一个插件")
+
+heading(doc, "第 1 步：新建文本文件", 2)
+body(doc, "用 VS Code、Sublime 或系统「文本编辑」都可以，保存为纯文本。把下面内容粘进去：")
+code_block(doc, """
+{
+  "schemaVersion": 1,
+  "id": "com.yourname.hello",
+  "name": "问候卡片",
+  "version": "1.0.0",
+  "author": "你的名字",
+  "description": "输入名字，生成问候语。",
+  "icon": "hand.wave",
+  "tint": "F59E0B",
+  "permissions": ["clipboard"],
+  "fields": [
+    {
+      "id": "name",
+      "label": "名字",
+      "kind": "text",
+      "placeholder": "输入名字",
+      "defaultValue": "世界"
+    }
+  ],
+  "actions": [
+    {
+      "id": "preview",
+      "title": "预览问候",
+      "kind": "show_text",
+      "text": "你好，{{name}}！今天是 {{date}}。"
+    },
+    {
+      "id": "copy",
+      "title": "复制问候",
+      "kind": "copy",
+      "text": "你好，{{name}}！"
+    }
+  ]
+}
+""")
+
+heading(doc, "第 2 步：保存为 .toolboxplugin", 2)
+body(doc, "把文件名改成 com.yourname.hello.toolboxplugin。内容仍然是 JSON。id 必须是小写反向域名。")
+
+heading(doc, "第 3 步：导入", 2)
+body(doc, "打开「工具箱设置 → 插件 → 导入插件…」，选中文件。成功后首页多出一张卡片，设置页可启用、停用、导出、删除。")
+
+heading(doc, "第 4 步：分享", 2)
+body(doc, "把 .toolboxplugin 文件直接发给别人，对方同样导入即可。对方需要工具箱 v0.4 或更高版本。")
+
+heading(doc, "3. 插件由哪些部分组成")
+table(
+    doc,
+    ["部分", "作用"],
+    [
+        ["id / name / version", "唯一标识、显示名、版本号"],
+        ["icon / tint", "SF Symbol 图标名 + 十六进制颜色"],
+        ["permissions", "声明要使用的能力（网络 / 剪贴板 / 文件 / Shell）"],
+        ["fields", "用户能填写的输入框"],
+        ["actions", "用户可以点击的按钮，每个动作做一件事"],
+    ],
+    widths=[1.8, 4.3],
+)
+
+heading(doc, "字段类型", 2)
+table(
+    doc,
+    ["kind", "效果"],
+    [
+        ["text", "单行输入（默认）"],
+        ["textarea", "多行输入"],
+        ["number", "数字输入"],
+        ["secret", "密码样式输入"],
+    ],
+    widths=[1.6, 4.5],
+)
+
+heading(doc, "七种动作", 2)
+table(
+    doc,
+    ["kind", "做什么", "必填", "权限"],
+    [
+        ["open_url", "用浏览器打开链接", "url", "无"],
+        ["open_path", "打开文件或文件夹", "path", "files"],
+        ["copy", "复制文本到剪贴板", "text", "clipboard"],
+        ["paste", "粘贴到当前输入框", "text", "clipboard"],
+        ["show_text", "在插件页显示结果", "text", "无"],
+        ["http", "发送 HTTP 请求并显示响应", "url（可选 method / headers / body / output）", "network"],
+        ["shell", "执行本机命令", "command", "shell（每次确认）"],
+    ],
+    widths=[1.2, 2.8, 1.6, 1.2],
+)
+
+heading(doc, "模板变量", 2)
+table(
+    doc,
+    ["写法", "结果"],
+    [
+        ["{{字段id}}", "用户填写的对应内容"],
+        ["{{date}}", "2026-11-22"],
+        ["{{time}}", "14:30"],
+        ["{{datetime}}", "日期 + 时间"],
+        ["{{clipboard}}", "当前剪贴板文字"],
+        ["{{uuid}}", "新 UUID"],
+    ],
+    widths=[1.8, 4.3],
+)
+body(doc, "没写对的变量会原样保留，例如 {{unknown}}。")
+
+image(doc, os.path.join(ROOT, "docs/assets/preview-plugin-runner.png"), 5.6, "插件页由 manifest 自动生成：字段 + 动作 + 输出区")
+
+heading(doc, "4. 常见插件例子")
+
+heading(doc, "4.1 打开带搜索词的网页", 2)
+code_block(doc, """
+{
+  "id": "search",
+  "title": "搜索",
+  "kind": "open_url",
+  "url": "https://www.google.com/search?q={{query}}"
+}
+""")
+
+heading(doc, "4.2 请求接口并格式化 JSON", 2)
+code_block(doc, """
+{
+  "id": "weather",
+  "title": "查询天气",
+  "kind": "http",
+  "url": "https://api.example.com/weather?city={{city}}",
+  "method": "GET",
+  "headers": { "Accept": "application/json" },
+  "output": "json"
+}
+""")
+
+heading(doc, "4.3 复制一段带日期的话", 2)
+code_block(doc, """
+{
+  "id": "note",
+  "title": "复制今日记录",
+  "kind": "copy",
+  "text": "{{date}}：{{content}}"
+}
+""")
+
+heading(doc, "4.4 执行命令（谨慎）", 2)
+code_block(doc, """
+{
+  "id": "shell",
+  "title": "查看磁盘占用",
+  "kind": "shell",
+  "command": "df -h"
+}
+""")
+body(doc, "shell 等同于让插件执行本机命令，只给你信任的插件声明这个权限。", color=RGBColor(0xB9, 0x1C, 0x1C))
+
+heading(doc, "5. 导入、升级、分享")
+heading(doc, "导入", 2)
+body(doc, "设置 → 插件 →「导入插件…」→ 选择 .toolboxplugin。校验不通过会提示原因（缺少权限、动作缺字段、id 不合法等）。")
+
+heading(doc, "升级", 2)
+bullet(doc, "保持 id 不变，改 version；")
+bullet(doc, "重新导入会覆盖旧版本，旧文件自动备份为 plugin.json.bak-<时间戳>；")
+bullet(doc, "别人的旧版本不会自动更新，需要你重新发文件。")
+
+heading(doc, "分享", 2)
+bullet(doc, "只发 .toolboxplugin 文件；")
+bullet(doc, "不要包含 API Key、账号、本机路径等隐私信息；")
+bullet(doc, "对方需要工具箱 v0.4 或更高版本。")
+
+heading(doc, "6. 权限与安全")
+table(
+    doc,
+    ["权限", "意味着"],
+    [
+        ["network", "插件可以让工具箱发起网络请求"],
+        ["clipboard", "读写剪贴板"],
+        ["files", "打开本机文件或文件夹"],
+        ["shell", "执行本机命令（每次弹确认）"],
+    ],
+    widths=[1.8, 4.3],
+)
+body(doc, "插件不能加载动态库，也不能执行 Swift 代码。工具箱不会把 API Key 交给插件。导入陌生插件前，先看 permissions 和 actions。")
+
+heading(doc, "7. 排错")
+table(
+    doc,
+    ["现象", "原因 / 解决"],
+    [
+        ["导入失败：schemaVersion 过高", "使用当前工具箱支持的 schemaVersion: 1"],
+        ["导入失败：id 不合法", "必须是小写反向域名，如 com.name.plugin"],
+        ["导入失败：缺少权限", "在 permissions 补上 network / clipboard / files / shell"],
+        ["点动作没反应", "看插件页底部错误提示；确认字段 id 与 {{变量}} 一致"],
+        ["网络请求失败", "检查 URL 是否可访问、https 证书、接口是否需要 header"],
+        ["图标不显示", "icon 用 SF Symbol 名称，如 hand.wave、globe、terminal"],
+        ["颜色不对", "tint 是 6 位十六进制，不带 #，如 0EA5E9"],
+        ["卡片没出现", "设置页插件开关是否启用；首页是否需要滚动"],
+    ],
+    widths=[2.3, 3.8],
+)
+
+heading(doc, "8. 发布清单")
+for item in [
+    "id 唯一、反向域名、保持稳定；",
+    "name / description / version 填好；",
+    "permissions 只声明真正需要的；",
+    "每个动作的必填字段齐全；",
+    "自己导入测试过（预览、复制、联网等）；",
+    "没有把个人 Key 或隐私写进 JSON；",
+    "附一句使用说明发给对方。",
+]:
+    bullet(doc, "[ ] " + item)
+
+heading(doc, "9. 进阶")
+bullet(doc, "需要更多字段类型、动作类型（例如上传文件、定时任务）时，向工具箱提交需求；")
+bullet(doc, "想修改工具箱本身，请看《开发手册》（面向源代码开发者）；")
+bullet(doc, "完整协议字段、错误码、版本策略见《插件协议 v1》。")
+
+body(doc, "完整协议参考：docs/PLUGIN-SPEC.md    源代码开发手册：docs/DEVELOPER-HANDBOOK.md", size=9, color=MUTED)
+
+doc.save(OUT)
+print("saved", OUT)
+
+# 桌面副本，方便直接发人
+import shutil
+shutil.copyfile(OUT, DESK)
+print("copied", DESK)
