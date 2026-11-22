@@ -150,6 +150,24 @@ final class PluginStore: ObservableObject {
 
     // MARK: 安装 / 删除
 
+    /// 删除加载失败的插件目录（不经过 plugin(id:) 查询）。
+    func uninstallFailed(directoryName: String) {
+        guard directoryName == (directoryName as NSString).lastPathComponent,
+              !directoryName.isEmpty,
+              directoryName != ".",
+              directoryName != ".." else { return }
+        let target = directory.appendingPathComponent(directoryName, isDirectory: true)
+        let root = directory.standardizedFileURL.path
+        guard target.standardizedFileURL.path.hasPrefix(root + "/") else { return }
+        try? FileManager.default.removeItem(at: target)
+        load()
+        postChange()
+    }
+
+    static func secretAccount(pluginID: String, fieldID: String) -> String {
+        "plugin.\(pluginID).\(fieldID)"
+    }
+
     @discardableResult
     func install(from url: URL) throws -> PluginManifest {
         guard let data = try? Data(contentsOf: url) else {
@@ -181,8 +199,9 @@ final class PluginStore: ObservableObject {
         // 覆盖安装：保留旧版备份，便于回滚
         let manifestURL = target.appendingPathComponent("plugin.json")
         if FileManager.default.fileExists(atPath: manifestURL.path) {
-            let stamp = Int(Date().timeIntervalSince1970)
-            let backup = target.appendingPathComponent("plugin.json.bak-\(stamp)")
+            let stamp = Int(Date().timeIntervalSince1970 * 1000)
+            let suffix = UUID().uuidString.prefix(4)
+            let backup = target.appendingPathComponent("plugin.json.bak-\(stamp)-\(suffix)")
             try? FileManager.default.copyItem(at: manifestURL, to: backup)
         }
         let encoder = JSONEncoder()
@@ -205,6 +224,9 @@ final class PluginStore: ObservableObject {
 
     func uninstall(id: String) throws {
         guard let installed = plugin(id: id) else { return }
+        for field in installed.manifest.fields where field.resolvedKind == .secret {
+            Keychain.delete(account: Self.secretAccount(pluginID: id, fieldID: field.id))
+        }
         try FileManager.default.removeItem(at: installed.directory)
         defaults?.removeObject(forKey: enabledKey(id))
         defaults?.removeObject(forKey: pinnedKey(id))

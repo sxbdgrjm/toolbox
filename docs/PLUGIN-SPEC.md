@@ -50,7 +50,7 @@
 
 | 权限 | 允许的动作 |
 |---|---|
-| `network` | `http` |
+| `network` | `http`（仅公网 http(s)；字面 IP 与 DNS 解析都会校验，但无法完全防御 DNS rebinding） |
 | `clipboard` | `copy` / `paste` / `read_clipboard` |
 | `files` | `open_path` / `read_file` / `write_file` / `choose_file` |
 | `shell` | `shell` |
@@ -74,7 +74,7 @@
 | `defaultValue` | String | 否 | 默认值；toggle 用 `"true"` / `"false"` |
 | `options` | [String] | select 必填 | 下拉选项 |
 
-字段 `id` 不能使用保留字：`output` / `date` / `time` / `datetime` / `clipboard` / `uuid` / `home` / `username` / `os` / `app_version`。
+`secret` 字段的值只存 Keychain（不写 `values.json`），插件卸载时一并删除。字段 `id` 不能使用保留字：`output` / `date` / `time` / `datetime` / `clipboard` / `uuid` / `home` / `username` / `os` / `app_version`。
 
 ---
 
@@ -144,7 +144,7 @@
 | `body` | 可选；设置后默认 `Content-Type: application/json` |
 | `output` | `text` / `markdown` / `json`（JSON 会格式化） |
 
-需要 `network` 权限。仅允许公网 `http(s)`：会拒绝本机/内网地址（`127.*`、`10.*`、`192.168.*`、`172.16-31.*`、`169.254.*`、`localhost`），禁止重定向，响应上限 5MB。
+需要 `network` 权限。仅允许公网 `http(s)`：拒绝字面本机/内网地址与常见内网映射域名（`*.nip.io`、`localtest.me`、`metadata.google.internal` 等），请求前解析 DNS 并校验解析结果，禁止重定向，响应上限 5MB。仍无法完全防御 DNS rebinding，只应导入可信插件。
 
 ### 4.9 `shell`
 
@@ -257,7 +257,7 @@
 
 ### 4.17 `sequence`（顺序执行）
 
-`steps` 为动作数组，**严格按顺序 await 执行**（http / shell 完成后才进入下一步）；每个子动作仍单独做权限检查。最多嵌套 5 层，插件总动作数最多 100 个。
+`steps` 为动作数组，**严格按顺序 await 执行**（http / shell 完成后才进入下一步）；任一步失败会立即停止并保留第一个错误，不会继续执行后续步骤。每个子动作仍单独做权限检查。最多嵌套 5 层，插件总动作数最多 100 个。
 
 ```json
 { "id": "seq", "title": "先复制再通知", "kind": "sequence",
@@ -344,7 +344,7 @@
 | `{{date}}` | `yyyy-MM-dd` |
 | `{{time}}` | `HH:mm` |
 | `{{datetime}}` | `yyyy-MM-dd HH:mm` |
-| `{{clipboard}}` | 当前剪贴板文本 |
+| `{{clipboard}}` | 当前剪贴板文本；**必须声明 `clipboard` 权限**，否则渲染为空 |
 | `{{uuid}}` | 新 UUID |
 | `{{home}}` | 用户主目录 |
 | `{{username}}` | 当前用户名 |
@@ -370,6 +370,10 @@
 ---
 
 ## 8. 安全边界
+
+- `network` 权限的语义是「可访问公网域名」，不是「绝对禁止内网」；
+- `secret` 字段只存 Keychain，卸载时删除；
+- 加载失败的插件目录可在设置页直接删除；
 
 - 插件不能加载动态库、不能执行 Swift 代码，只能组合声明式动作；
 - 网络请求由宿主发起，目标由插件声明；

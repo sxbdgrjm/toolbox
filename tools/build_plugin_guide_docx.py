@@ -402,7 +402,7 @@ table(
         ["{{date}}", "2026-11-22"],
         ["{{time}}", "14:30"],
         ["{{datetime}}", "日期 + 时间"],
-        ["{{clipboard}}", "当前剪贴板文字"],
+        ["{{clipboard}}", "当前剪贴板文字（需 clipboard 权限，否则为空）"],
         ["{{uuid}}", "新 UUID"],
         ["{{home}} / {{username}}", "主目录 / 当前用户名"],
         ["{{os}} / {{app_version}}", "系统版本 / 工具箱版本"],
@@ -437,7 +437,7 @@ code_block(doc, """
 body(doc, "容器：vstack / hstack / grid；叶子：field / button / text / divider / spacer / output / image。最多 8 层，引用不存在的字段或动作会导入失败。", size=9.5, color=MUTED)
 
 heading(doc, "脚本与流程", 2)
-body(doc, "script 对文本做内置处理（不执行代码），sequence 会等 http / shell 完成后再继续，branch 按字段条件分支。input 留空或写 {{output}} 可接上一步结果：")
+body(doc, "script 对文本做内置处理（不执行代码），sequence 会等 http / shell 完成后再继续、任一步失败即停止，branch 按字段条件分支。input 留空或写 {{output}} 可接上一步结果：")
 code_block(doc, """
 {
   "id": "upper", "title": "转大写", "kind": "script",
@@ -555,7 +555,7 @@ table(
     doc,
     ["权限", "意味着"],
     [
-        ["network", "插件可以让工具箱发起网络请求"],
+        ["network", "发起公网 http(s) 请求（拦本机/内网，不能完全防 DNS rebinding）"],
         ["clipboard", "读写剪贴板"],
         ["files", "打开 / 读取 / 写入本机文件"],
         ["apps", "打开其他应用"],

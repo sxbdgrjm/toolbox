@@ -167,7 +167,7 @@ com.yourname.hello.toolboxplugin
 | `text` | 单行输入（默认） |
 | `textarea` | 多行输入 |
 | `number` | 数字输入 |
-| `secret` | 密码样式的输入（内容不显示） |
+| `secret` | 密码样式的输入（内容不显示，值存 Keychain，不写 values.json） |
 | `select` | 下拉选择，需要 `options: ["A", "B"]` |
 | `toggle` | 开关，值为 `"true"` / `"false"`，适合“是否追加”“是否通知” |
 | `date` | 日期选择，值 `yyyy-MM-dd` |
@@ -246,7 +246,7 @@ com.yourname.hello.toolboxplugin
 
 可用 op：`trim`、`uppercase`、`lowercase`、`replace`、`regex_replace`、`slice`、`split_take`、`json_get`、`json_pretty`、`base64_encode/decode`、`url_encode/decode`。
 
-`script` 的 `input` 留空时会自动接上一步的输出；任意字符串里也可以用 `{{output}}` 引用上一步结果。`sequence` 会等 http / shell 完成后才执行下一步。
+`script` 的 `input` 留空时会自动接上一步的输出；任意字符串里也可以用 `{{output}}` 引用上一步结果。`sequence` 会等 http / shell 完成后才执行下一步；任一步失败会停止，不会继续跑后面的动作。
 
 `sequence` / `branch` 可以组合多个动作：
 
@@ -272,7 +272,7 @@ com.yourname.hello.toolboxplugin
 | `{{date}}` | `2026-11-22` |
 | `{{time}}` | `14:30` |
 | `{{datetime}}` | 日期 + 时间 |
-| `{{clipboard}}` | 当前剪贴板文字 |
+| `{{clipboard}}` | 当前剪贴板文字（需声明 `clipboard` 权限，否则为空） |
 | `{{uuid}}` | 新 UUID |
 | `{{home}}` | 用户主目录 |
 | `{{username}}` | 当前用户名 |
@@ -403,7 +403,7 @@ com.yourname.hello.toolboxplugin
 
 | 权限 | 意味着 |
 |---|---|
-| `network` | 插件可以让工具箱发起网络请求 |
+| `network` | 发起公网 http(s) 请求（宿主会拦本机/内网与常见映射域名，但不能完全防 DNS rebinding） |
 | `clipboard` | 读写剪贴板 |
 | `files` | 打开/读取/写入本机文件 |
 | `apps` | 打开其他应用 |

@@ -109,7 +109,7 @@ cd ~/Desktop/toolbox
 
 **被看见的方式**：首页插件卡片按「置顶 → 最近使用 → 名称」排序，右键卡片可置顶；全局搜索能搜到每个插件动作，回车直接进入插件页。
 
-共 21 种动作，完整列表见 [docs/PLUGIN-SPEC.md](docs/PLUGIN-SPEC.md)（这是能力表，不代表插件能复刻内置模块）。变量 `{{字段}}`、`{{date}}`、`{{clipboard}}`、`{{output}}` 等会展开。网络、剪贴板、文件、应用、通知、朗读、快捷指令、Shell 都需要在 `permissions` 里声明；`open_url` 只允许 http/https/mailto，`shell` 执行前二次确认，`read_file` 由用户选文件，`write_file` 只能写插件自己的 output 目录。新插件导入后默认停用。
+共 21 种动作，完整列表见 [docs/PLUGIN-SPEC.md](docs/PLUGIN-SPEC.md)（这是能力表，不代表插件能复刻内置模块）。变量 `{{字段}}`、`{{date}}`、`{{clipboard}}`、`{{output}}` 等会展开。网络、剪贴板、文件、应用、通知、朗读、快捷指令、Shell 都需要在 `permissions` 里声明；`open_url` 只允许 http/https/mailto，`shell` 执行前二次确认，`read_file` 由用户选文件，`write_file` 只能写插件自己的 output 目录。新插件导入后默认停用；`secret` 字段只存 Keychain。`network` 权限只允许公网 http(s)，宿主会校验字面 IP 与 DNS 解析结果，但仍无法完全防御 DNS rebinding，只应导入可信插件。
 
 ## 权限与隐私
 

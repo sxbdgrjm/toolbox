@@ -1075,10 +1075,21 @@ struct SettingsView: View {
                 }
 
                 if !pluginStore.loadFailures.isEmpty {
-                    Text("有 \(pluginStore.loadFailures.count) 个插件加载失败：\(pluginStore.loadFailures.joined(separator: "、"))")
-                        .font(.system(size: 10))
-                        .foregroundStyle(Color(hex: 0xFF9F0A))
-                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(pluginStore.loadFailures, id: \.self) { name in
+                            HStack(spacing: 6) {
+                                Text("插件加载失败：\(name)")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(Color(hex: 0xFF9F0A))
+                                    .lineLimit(1)
+                                Button("删除") {
+                                    pluginStore.uninstallFailed(directoryName: name)
+                                    pluginStatus = "已删除加载失败的插件：\(name)"
+                                }
+                                .font(.system(size: 10))
+                            }
+                        }
+                    }
                 }
 
                 if !pluginStatus.isEmpty {

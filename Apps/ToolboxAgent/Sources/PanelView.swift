@@ -464,6 +464,7 @@ struct ExpandedView: View {
                     onNotify: { model.setStatus($0) },
                     onUsed: { pluginStore.markUsed(plugin.id) }
                 )
+                .id(plugin.id)
                 .onDisappear { actions.resignKey() }
                 .transition(
                     .asymmetric(

@@ -588,6 +588,10 @@ enum SelfTest {
             "http://0x7f000001",
             "http://127.1",
             "http://1.2.3.4.5",
+            "http://127.0.0.1.nip.io",
+            "http://foo.localhost.localdomain",
+            "http://localtest.me",
+            "http://metadata.google.internal",
             "file:///tmp/x",
         ]
         var ok = true
@@ -749,12 +753,29 @@ enum SelfTest {
             print("[selftest] cleanup failed: \(error)")
         }
 
+        // 加载失败目录可通过 uninstallFailed 删除
+        let failedDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("toolbox-plugin-failed-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: failedDir) }
+        let failedStore = PluginStore(directory: failedDir, observesChanges: false)
+        let badDirName = "com.example.broken"
+        let badDir = failedDir.appendingPathComponent(badDirName, isDirectory: true)
+        try? FileManager.default.createDirectory(at: badDir, withIntermediateDirectories: true)
+        try? Data("not json".utf8).write(to: badDir.appendingPathComponent("plugin.json"))
+        failedStore.load()
+        let detectedFailure = failedStore.loadFailures.contains(badDirName)
+        failedStore.uninstallFailed(directoryName: badDirName)
+        let failedRemoved = failedStore.loadFailures.isEmpty
+            && !FileManager.default.fileExists(atPath: badDir.path)
+
         let ok = flattenOK
             && upgradeOK
             && outputConditionOK
             && reservedFieldRejected
             && cleanupOK
-        print("[selftest] plugin flow/upgrade -> \(ok ? "OK" : "FAIL") (flatten=\(flattenOK), upgrade=\(upgradeOK), outputCond=\(outputConditionOK), reserved=\(reservedFieldRejected), cleanup=\(cleanupOK))")
+            && detectedFailure
+            && failedRemoved
+        print("[selftest] plugin flow/upgrade -> \(ok ? "OK" : "FAIL") (flatten=\(flattenOK), upgrade=\(upgradeOK), outputCond=\(outputConditionOK), reserved=\(reservedFieldRejected), cleanup=\(cleanupOK), failedDelete=\(failedRemoved))")
         return ok
     }
 
