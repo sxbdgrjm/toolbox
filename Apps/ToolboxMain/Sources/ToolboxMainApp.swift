@@ -1083,8 +1083,18 @@ struct SettingsView: View {
                                     .foregroundStyle(Color(hex: 0xFF9F0A))
                                     .lineLimit(1)
                                 Button("删除") {
-                                    pluginStore.uninstallFailed(directoryName: name)
-                                    pluginStatus = "已删除加载失败的插件：\(name)"
+                                    let alert = NSAlert()
+                                    alert.messageText = "删除加载失败的插件？"
+                                    alert.informativeText = "将删除目录「\(name)」及其中可能存在的 values.json、output 等数据，无法恢复。"
+                                    alert.addButton(withTitle: "删除")
+                                    alert.addButton(withTitle: "取消")
+                                    guard alert.runModal() == .alertFirstButtonReturn else { return }
+                                    do {
+                                        try pluginStore.uninstallFailed(directoryName: name)
+                                        pluginStatus = "已删除加载失败的插件：\(name)"
+                                    } catch {
+                                        pluginStatus = "删除失败：\(error.localizedDescription)"
+                                    }
                                 }
                                 .font(.system(size: 10))
                             }

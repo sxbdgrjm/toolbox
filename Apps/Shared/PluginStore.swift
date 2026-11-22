@@ -151,7 +151,7 @@ final class PluginStore: ObservableObject {
     // MARK: 安装 / 删除
 
     /// 删除加载失败的插件目录（不经过 plugin(id:) 查询）。
-    func uninstallFailed(directoryName: String) {
+    func uninstallFailed(directoryName: String) throws {
         guard directoryName == (directoryName as NSString).lastPathComponent,
               !directoryName.isEmpty,
               directoryName != ".",
@@ -159,7 +159,7 @@ final class PluginStore: ObservableObject {
         let target = directory.appendingPathComponent(directoryName, isDirectory: true)
         let root = directory.standardizedFileURL.path
         guard target.standardizedFileURL.path.hasPrefix(root + "/") else { return }
-        try? FileManager.default.removeItem(at: target)
+        try FileManager.default.removeItem(at: target)
         load()
         postChange()
     }

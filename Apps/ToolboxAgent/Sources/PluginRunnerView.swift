@@ -21,6 +21,7 @@ struct PluginRunnerView: View {
     @State private var errorText: String?
     @State private var didLoadStoredValues = false
     @State private var persistTask: Task<Void, Never>?
+    @State private var savedSecrets: [String: String] = [:]
 
     private static let speechSynthesizer = AVSpeechSynthesizer()
 
@@ -196,7 +197,7 @@ struct PluginRunnerView: View {
             .pickerStyle(.menu)
         case .toggle:
             Toggle("", isOn: Binding(
-                get: { (values[field.id] ?? field.defaultValue ?? "false") == "true" },
+                get: { (values[field.id] ?? field.defaultValue ?? "false").lowercased() == "true" },
                 set: { values[field.id] = $0 ? "true" : "false" }
             ))
             .labelsHidden()
@@ -218,11 +219,11 @@ struct PluginRunnerView: View {
                 Slider(
                     value: Binding(
                         get: { Double(binding.wrappedValue) ?? 50 },
-                        set: { values[field.id] = String(Int($0.rounded())) }
+                        set: { values[field.id] = String(format: "%.1f", $0) }
                     ),
                     in: 0...100
                 )
-                Text(binding.wrappedValue.isEmpty ? "50" : binding.wrappedValue)
+                Text(binding.wrappedValue.isEmpty ? "50.0" : binding.wrappedValue)
                     .font(.system(size: 9.5, design: .monospaced))
                     .foregroundStyle(theme.secondaryText)
                     .frame(width: 28, alignment: .trailing)
@@ -358,12 +359,17 @@ struct PluginRunnerView: View {
         for field in manifest.fields where next[field.id] == nil {
             next[field.id] = field.defaultValue ?? ""
         }
+        for field in manifest.fields where field.resolvedKind == .select {
+            let options = field.options ?? []
+            if let current = next[field.id], !options.contains(current), let first = options.first {
+                next[field.id] = first
+            }
+        }
         for field in manifest.fields where field.resolvedKind == .secret {
-            if next[field.id]?.isEmpty != false,
-               let secret = Keychain.get(
-                   account: PluginStore.secretAccount(pluginID: manifest.id, fieldID: field.id)
-               ) {
+            let account = PluginStore.secretAccount(pluginID: manifest.id, fieldID: field.id)
+            if next[field.id]?.isEmpty != false, let secret = Keychain.get(account: account) {
                 next[field.id] = secret
+                savedSecrets[field.id] = secret
             }
         }
         values = next
@@ -386,10 +392,16 @@ struct PluginRunnerView: View {
 
         for field in manifest.fields where field.resolvedKind == .secret {
             guard let value = values[field.id], !value.isEmpty else { continue }
-            Keychain.set(
+            guard savedSecrets[field.id] != value else { continue }
+            let saved = Keychain.set(
                 value,
                 account: PluginStore.secretAccount(pluginID: manifest.id, fieldID: field.id)
             )
+            if saved {
+                savedSecrets[field.id] = value
+            } else {
+                errorText = "Keychain 保存失败（可能被系统拒绝），secret 未持久化"
+            }
         }
 
         guard let directory = pluginDirectory else { return }
@@ -498,8 +510,13 @@ struct PluginRunnerView: View {
                 return false
             }
             do {
+                let data = try Data(contentsOf: url)
+                guard data.count <= 5 * 1024 * 1024 else {
+                    errorText = "文件超过 5MB，已拒绝读取"
+                    return false
+                }
                 outputFormat = .text
-                output = try String(contentsOf: url, encoding: .utf8)
+                output = String(data: data, encoding: .utf8) ?? ""
                 return true
             } catch {
                 errorText = "读取失败：\(error.localizedDescription)"
@@ -848,9 +865,14 @@ struct PluginRunnerView: View {
         runningActionID = action.id
         outputFormat = action.output ?? .text
         await withCheckedContinuation { continuation in
-            let delegate = PluginHTTPDelegate(limit: 5 * 1024 * 1024) { data, response, error in
+            let delegate = PluginHTTPDelegate(limit: 5 * 1024 * 1024) { data, response, error, limitExceeded in
                 DispatchQueue.main.async {
                     self.runningActionID = nil
+                    if limitExceeded {
+                        self.errorText = "响应超过 5MB，已取消"
+                        continuation.resume()
+                        return
+                    }
                     if let error {
                         self.errorText = error.localizedDescription
                         continuation.resume()
@@ -889,6 +911,7 @@ struct PluginRunnerView: View {
         let status: Int32
         let output: String
         let timedOut: Bool
+        let truncated: Bool
     }
 
     private func confirmAndRunShell(_ action: PluginAction) async -> Bool {
@@ -909,9 +932,17 @@ struct PluginRunnerView: View {
 
         runningActionID = action.id
         outputFormat = .text
-        let result = await Self.executeShell(command)
+        let outputDirectory: URL
+        if let pluginDirectory {
+            outputDirectory = pluginDirectory.appendingPathComponent("output", isDirectory: true)
+        } else {
+            outputDirectory = URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+        }
+        try? FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
+
+        let result = await Self.executeShell(command, workingDirectory: outputDirectory)
         runningActionID = nil
-        output = result.output
+        output = result.output + (result.truncated ? "\n（输出已截断）" : "")
         if result.timedOut {
             errorText = "命令超过 30 秒，已终止"
             return false
@@ -923,12 +954,13 @@ struct PluginRunnerView: View {
         return true
     }
 
-    /// 边跑边读 + 30s 超时 + 1MB 输出上限，避免死锁/OOM。
-    private static func executeShell(_ command: String) async -> ShellResult {
+    /// 边跑边读 + 30s 超时 + 1MB 输出上限；子进程放进独立进程组，超时整组终止。
+    private static func executeShell(_ command: String, workingDirectory: URL) async -> ShellResult {
         await withCheckedContinuation { continuation in
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/bin/sh")
             process.arguments = ["-c", command]
+            process.currentDirectoryURL = workingDirectory
             let pipe = Pipe()
             process.standardOutput = pipe
             process.standardError = pipe
@@ -937,6 +969,7 @@ struct PluginRunnerView: View {
             var collected = Data()
             var finished = false
             var timedOut = false
+            var truncated = false
 
             func finish(_ status: Int32) {
                 lock.lock()
@@ -945,12 +978,14 @@ struct PluginRunnerView: View {
                 handle.readabilityHandler = nil
                 let data = collected
                 let timeout = timedOut
+                let wasTruncated = truncated
                 lock.unlock()
                 continuation.resume(
                     returning: ShellResult(
                         status: status,
                         output: String(data: data, encoding: .utf8) ?? "",
-                        timedOut: timeout
+                        timedOut: timeout,
+                        truncated: wasTruncated
                     )
                 )
             }
@@ -959,10 +994,18 @@ struct PluginRunnerView: View {
                 let chunk = fileHandle.availableData
                 if chunk.isEmpty { return }
                 lock.lock()
-                collected.append(chunk)
-                let tooLarge = collected.count > 1_000_000
+                if !truncated {
+                    collected.append(chunk)
+                    if collected.count > 1_000_000 {
+                        collected = Data(collected.prefix(1_000_000))
+                        truncated = true
+                    }
+                }
+                let shouldStop = truncated
                 lock.unlock()
-                if tooLarge { process.terminate() }
+                if shouldStop {
+                    kill(-process.processIdentifier, SIGTERM)
+                }
             }
 
             process.terminationHandler = { proc in
@@ -971,6 +1014,8 @@ struct PluginRunnerView: View {
 
             do {
                 try process.run()
+                // 子进程与 sh 同组，超时时整组终止
+                setpgid(process.processIdentifier, process.processIdentifier)
             } catch {
                 finish(-1)
                 return
@@ -981,12 +1026,12 @@ struct PluginRunnerView: View {
                     lock.lock()
                     timedOut = true
                     lock.unlock()
-                    process.terminate()
+                    kill(-process.processIdentifier, SIGTERM)
                 }
             }
             DispatchQueue.global().asyncAfter(deadline: .now() + 35) {
                 if process.isRunning {
-                    kill(process.processIdentifier, SIGKILL)
+                    kill(-process.processIdentifier, SIGKILL)
                 }
             }
         }
@@ -1021,12 +1066,13 @@ struct PluginRunnerView: View {
 
 private final class PluginHTTPDelegate: NSObject, URLSessionDataDelegate {
     private let limit: Int
-    private let completion: (Data?, URLResponse?, Error?) -> Void
+    private let completion: (Data?, URLResponse?, Error?, Bool) -> Void
     private var data = Data()
     private var finished = false
+    private var limitExceeded = false
     var session: URLSession?
 
-    init(limit: Int, completion: @escaping (Data?, URLResponse?, Error?) -> Void) {
+    init(limit: Int, completion: @escaping (Data?, URLResponse?, Error?, Bool) -> Void) {
         self.limit = limit
         self.completion = completion
     }
@@ -1042,8 +1088,11 @@ private final class PluginHTTPDelegate: NSObject, URLSessionDataDelegate {
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard !limitExceeded else { return }
         self.data.append(data)
         if self.data.count > limit {
+            limitExceeded = true
+            self.data = Data(self.data.prefix(limit))
             dataTask.cancel()
         }
     }
@@ -1051,7 +1100,7 @@ private final class PluginHTTPDelegate: NSObject, URLSessionDataDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard !finished else { return }
         finished = true
-        completion(data, task.response, error)
+        completion(data, task.response, error, limitExceeded)
         self.session?.invalidateAndCancel()
         self.session = nil
     }

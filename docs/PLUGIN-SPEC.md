@@ -74,7 +74,7 @@
 | `defaultValue` | String | 否 | 默认值；toggle 用 `"true"` / `"false"` |
 | `options` | [String] | select 必填 | 下拉选项 |
 
-`secret` 字段的值只存 Keychain（不写 `values.json`），插件卸载时一并删除。字段 `id` 不能使用保留字：`output` / `date` / `time` / `datetime` / `clipboard` / `uuid` / `home` / `username` / `os` / `app_version`。
+`secret` 字段的值只存 Keychain（不写 `values.json`），插件卸载时一并删除。ad-hoc 构建本地重签后，系统可能弹一次钥匙串授权；拒绝后 secret 读取为空，需要重新输入。字段 `id` 不能使用保留字：`output` / `date` / `time` / `datetime` / `clipboard` / `uuid` / `home` / `username` / `os` / `app_version`。
 
 ---
 
@@ -144,15 +144,15 @@
 | `body` | 可选；设置后默认 `Content-Type: application/json` |
 | `output` | `text` / `markdown` / `json`（JSON 会格式化） |
 
-需要 `network` 权限。仅允许公网 `http(s)`：拒绝字面本机/内网地址与常见内网映射域名（`*.nip.io`、`localtest.me`、`metadata.google.internal` 等），请求前解析 DNS 并校验解析结果，禁止重定向，响应上限 5MB。仍无法完全防御 DNS rebinding，只应导入可信插件。
+需要 `network` 权限。仅允许公网 `http(s)`：拒绝字面本机/内网地址与内网映射域名（`*.nip.io`、`localtest.me`、`metadata.google.internal`、`*.internal`、`*.home.arpa` 等），请求前解析 DNS 并校验解析结果，禁止重定向，响应上限 5MB（超限提示「响应超过 5MB」）。仍无法完全防御 DNS rebinding，只应导入可信插件。
 
 ### 4.9 `shell`
 
-必填 `command`；经 `/bin/sh -c` 执行，输出合并 stdout/stderr。需要 `shell` 权限；执行前显示完整命令确认。超时 30 秒会被终止，输出上限 1MB，避免卡死或占满内存。
+必填 `command`；经 `/bin/sh -c` 执行，输出合并 stdout/stderr。需要 `shell` 权限；执行前显示完整命令确认。工作目录固定为插件自己的 `output/`（没有则 home），相对路径以它为基准。超时 30 秒会终止整个进程组（含子进程），输出上限 1MB，超限后停止读取并标注「输出已截断」。
 
 ### 4.10 `read_file`
 
-需要 `files` 权限。**不会按插件给的路径直接读取**：会弹出系统文件选择器，由用户选择要读取的文件。`path` 字段仅作为提示保留。
+需要 `files` 权限。**不会按插件给的路径直接读取**：会弹出系统文件选择器，由用户选择要读取的文件；超过 5MB 会拒绝。`path` 字段仅作为提示保留。
 
 ### 4.11 `write_file`
 

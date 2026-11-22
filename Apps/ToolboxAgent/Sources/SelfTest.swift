@@ -547,6 +547,27 @@ enum SelfTest {
             sizeRejected = true
         }
 
+        // P2-1 slice 溢出、P3-1 json_get 布尔、P3-2 url_encode 严格编码
+        var scriptEdgeOK = true
+        if let opsData = #"[{"op": "slice", "index": 1, "length": 9223372036854775807}]"#.data(using: .utf8),
+           let sliceOps = try? JSONDecoder().decode([PluginOp].self, from: opsData) {
+            scriptEdgeOK = scriptEdgeOK && PluginScript.apply("abc", ops: sliceOps) == "bc"
+        } else {
+            scriptEdgeOK = false
+        }
+        if let boolData = #"[{"op": "json_get", "path": "ok"}]"#.data(using: .utf8),
+           let boolOps = try? JSONDecoder().decode([PluginOp].self, from: boolData) {
+            scriptEdgeOK = scriptEdgeOK && PluginScript.apply(#"{"ok": true}"#, ops: boolOps) == "true"
+        } else {
+            scriptEdgeOK = false
+        }
+        if let urlData = #"[{"op": "url_encode"}]"#.data(using: .utf8),
+           let urlOps = try? JSONDecoder().decode([PluginOp].self, from: urlData) {
+            scriptEdgeOK = scriptEdgeOK && PluginScript.apply("a&b=c+d?e", ops: urlOps) == "a%26b%3Dc%2Bd%3Fe"
+        } else {
+            scriptEdgeOK = false
+        }
+
         let ok = scriptOK
             && layoutOK
             && badLayoutRejected
@@ -554,7 +575,8 @@ enum SelfTest {
             && deepRejected
             && shortcutRejected
             && sizeRejected
-        print("[selftest] plugin layout/script -> \(ok ? "OK" : "FAIL") (script=\(scriptOK), layout=\(layoutOK), badLayout=\(badLayoutRejected), nested=\(nestedPermissionRejected), deep=\(deepRejected), shortcut=\(shortcutRejected), size=\(sizeRejected))")
+            && scriptEdgeOK
+        print("[selftest] plugin layout/script -> \(ok ? "OK" : "FAIL") (script=\(scriptOK), layout=\(layoutOK), badLayout=\(badLayoutRejected), nested=\(nestedPermissionRejected), deep=\(deepRejected), shortcut=\(shortcutRejected), size=\(sizeRejected), edge=\(scriptEdgeOK))")
         return ok
     }
 
@@ -764,7 +786,7 @@ enum SelfTest {
         try? Data("not json".utf8).write(to: badDir.appendingPathComponent("plugin.json"))
         failedStore.load()
         let detectedFailure = failedStore.loadFailures.contains(badDirName)
-        failedStore.uninstallFailed(directoryName: badDirName)
+        try? failedStore.uninstallFailed(directoryName: badDirName)
         let failedRemoved = failedStore.loadFailures.isEmpty
             && !FileManager.default.fileExists(atPath: badDir.path)
 

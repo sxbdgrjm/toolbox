@@ -1,3 +1,4 @@
+import CoreFoundation
 import Foundation
 
 /// 插件的文本处理指令。用 JSON 数组描述，在宿主内安全执行，不加载任何代码。
@@ -42,20 +43,25 @@ enum PluginScript {
         case "append":
             return input + (op.value ?? "")
         case "replace":
-            return input.replacingOccurrences(of: op.from ?? "", with: op.to ?? "")
+            let from = op.from ?? ""
+            guard !from.isEmpty else { return input }
+            return input.replacingOccurrences(of: from, with: op.to ?? "")
         case "regex_replace":
             guard let from = op.from, let to = op.to,
                   let regex = try? NSRegularExpression(pattern: from) else { return nil }
             let range = NSRange(input.startIndex..., in: input)
             return regex.stringByReplacingMatches(in: input, range: range, withTemplate: to)
         case "slice":
-            let start = max(op.index ?? 0, 0)
             let chars = Array(input)
+            let start = min(max(op.index ?? 0, 0), chars.count)
             guard start < chars.count else { return "" }
-            let end = op.length.map { min(start + max($0, 0), chars.count) } ?? chars.count
-            return String(chars[start..<end])
+            let requested = op.length ?? (chars.count - start)
+            let safeLength = min(max(requested, 0), chars.count - start)
+            return String(chars[start..<(start + safeLength)])
         case "split_take":
-            let parts = input.components(separatedBy: op.separator ?? "\n")
+            let separator = op.separator ?? "\n"
+            guard !separator.isEmpty else { return input }
+            let parts = input.components(separatedBy: separator)
             let index = op.index ?? 0
             guard index >= 0 && index < parts.count else { return "" }
             return parts[index]
@@ -75,7 +81,8 @@ enum PluginScript {
             guard let data = Data(base64Encoded: input) else { return nil }
             return String(data: data, encoding: .utf8)
         case "url_encode":
-            return input.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)
+            let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+            return input.addingPercentEncoding(withAllowedCharacters: allowed)
         case "url_decode":
             return input.removingPercentEncoding
         default:
@@ -110,8 +117,11 @@ enum PluginScript {
         }
         switch current {
         case let string as String: return string
-        case let number as NSNumber: return number.stringValue
-        case let bool as Bool: return bool ? "true" : "false"
+        case let number as NSNumber:
+            if CFGetTypeID(number) == CFBooleanGetTypeID() {
+                return number.boolValue ? "true" : "false"
+            }
+            return number.stringValue
         default:
             if let data = try? JSONSerialization.data(withJSONObject: current),
                let text = String(data: data, encoding: .utf8) {

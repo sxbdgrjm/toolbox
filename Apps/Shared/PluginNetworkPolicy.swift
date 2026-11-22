@@ -77,7 +77,11 @@ enum PluginNetworkPolicy {
             "nip.io", "sslip.io", "xip.io", "localtest.me", "lvh.me",
             "localhost.localdomain", "metadata.google.internal", "traefik.me",
         ]
-        return blocked.contains { host == $0 || host.hasSuffix("." + $0) }
+        if blocked.contains(where: { host == $0 || host.hasSuffix("." + $0) }) {
+            return true
+        }
+        let internalSuffixes = [".internal", ".home.arpa", ".localdomain", ".lan"]
+        return internalSuffixes.contains { host.hasSuffix($0) }
     }
 
     // MARK: 解析
