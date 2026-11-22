@@ -211,11 +211,39 @@ body(
     size=11,
 )
 
+heading(doc, "0. 先看三句话")
+body(doc, "你可能想问：我不会编程，也能写插件吗？能。", size=11)
+bullet(doc, "插件就是一个普通文本文件，里面写几行“名称、按钮、按钮做什么”。")
+bullet(doc, "最快的做法不是从空白写，而是复制一个现成插件，改几个字。")
+bullet(doc, "分享就是把这一个文件发给对方，对方导入就能用。")
+
 heading(doc, "1. 插件是什么")
 bullet(doc, "一个后缀为 .toolboxplugin 的 JSON 文件，里面声明名称、图标、输入字段和按钮动作。")
 bullet(doc, "工具箱负责渲染界面和执行动作，不会运行你写的任意代码。")
 bullet(doc, "内置的文本模板、快速启动、计算器、计时器、闹钟、AI 是基础功能，不属于插件。")
 bullet(doc, "插件可以联网、读写剪贴板、打开文件或执行命令，但必须在 permissions 里显式声明。")
+
+heading(doc, "JSON 只要记住 5 条", 2)
+bullet(doc, "只用英文双引号 \"，不能用中文引号“”。")
+bullet(doc, "每一项后面用英文逗号 ,，但最后一项后面不要加逗号。")
+bullet(doc, "大括号 { } 和中括号 [ ] 必须成对。")
+bullet(doc, "冒号 : 左边是名字，右边是内容。")
+bullet(doc, "JSON 里不能写注释，也不能有多余的文字。")
+body(doc, "错误写法（中文引号 + 最后一项多逗号）：")
+code_block(doc, """
+{
+  “name”: “我的插件”,
+  “actions”: [ ],
+}
+""")
+body(doc, "正确写法：")
+code_block(doc, """
+{
+  "name": "我的插件",
+  "actions": [ ]
+}
+""")
+body(doc, "注意：上面只是语法示例，真正能用的插件还需要 id、version、permissions 等字段，请用第 2 步的完整模板。", size=9.5, color=MUTED)
 
 image(doc, os.path.join(ROOT, "docs/assets/preview-plugin-home.png"), 5.6, "导入后，插件会作为一张卡片出现在首页")
 
@@ -265,9 +293,35 @@ body(doc, "把文件名改成 com.yourname.hello.toolboxplugin。内容仍然是
 
 heading(doc, "第 3 步：导入", 2)
 body(doc, "打开「工具箱设置 → 插件 → 导入插件…」，选中文件。成功后首页多出一张卡片，设置页可启用、停用、导出、删除。")
+image(doc, os.path.join(ROOT, "docs/assets/preview-plugin-settings.png"), 5.8, "设置页的「插件」区：导入插件… / 打开目录")
 
 heading(doc, "第 4 步：分享", 2)
 body(doc, "把 .toolboxplugin 文件直接发给别人，对方同样导入即可。对方需要工具箱 v0.4 或更高版本。")
+
+heading(doc, "2.5 看不懂代码？先改一个现成的", 2)
+body(doc, "这是最容易成功的方式：不要从空白开始，直接改示例。")
+for step in [
+    "在工具箱文件夹里找到 docs/plugins/com.example.hello.toolboxplugin，复制到桌面。",
+    "右键 →「打开方式」→「文本编辑」。如果显示成一整段，点菜单「格式 → 制作纯文本」。",
+    "只改引号里的中文：name（插件名）、description（说明）、text（按钮生成的内容）。",
+    "文件 → 存储；文件名改成 你的名字.toolboxplugin，弹窗里点「使用 .toolboxplugin」。",
+    "按第 3 步导入，测试卡片、预览、复制三个动作。",
+]:
+    bullet(doc, step)
+
+body(doc, "改哪几个字：")
+table(
+    doc,
+    ["位置", "改成什么"],
+    [
+        ["name", "插件显示名，例如「今日待办」"],
+        ["description", "一句话说明，例如「复制今天的待办模板」"],
+        ["text", "按钮生成的内容，例如「{{date}} 待办：」"],
+        ["id", "建议改成 com.你的拼音.插件名，全小写、用点分隔"],
+    ],
+    widths=[1.6, 4.5],
+)
+body(doc, "其他字段（version、permissions、actions 结构）先不要动；改坏了就重新复制一份示例。", size=9.5, color=MUTED)
 
 heading(doc, "3. 插件由哪些部分组成")
 table(
@@ -433,7 +487,43 @@ for item in [
 ]:
     bullet(doc, "[ ] " + item)
 
-heading(doc, "9. 进阶")
+heading(doc, "9. 常见问题")
+faqs = [
+    (
+        "插件会不会弄坏我的电脑？",
+        "插件不能运行任意代码，只能组合声明式动作。唯一有风险的是 shell（执行本机命令），"
+        "需要作者声明 shell 权限，且每次执行都会弹确认框。",
+    ),
+    (
+        "不联网能用吗？",
+        "能。只有 http 动作需要网络权限；复制、打开文件、显示文字都不需要联网。",
+    ),
+    (
+        "能改图标和颜色吗？",
+        "能。icon 用 SF Symbols 的图标名，tint 用 6 位十六进制颜色，例如 F59E0B。",
+    ),
+    (
+        "别人能改我的插件吗？",
+        "能。插件是明文 JSON；如果不希望被改，约定署名或只发给信任的人。",
+    ),
+    (
+        "导入后首页没看到？",
+        "先看设置页插件开关是否启用；首页卡片多时需要滚动；确认导入时提示成功。",
+    ),
+    (
+        "能让工具箱多出全新界面吗？",
+        "不能。插件只能使用现有字段和七种动作；需要新控件要找工具箱作者扩展协议。",
+    ),
+    (
+        "需要给插件签名或公证吗？",
+        "不需要。插件只是数据文件，工具箱导入时做格式和权限校验。",
+    ),
+]
+for question, answer in faqs:
+    body(doc, "Q：" + question, bold=True, space_after=2)
+    body(doc, "A：" + answer, space_after=8)
+
+heading(doc, "10. 进阶")
 bullet(doc, "需要更多字段类型、动作类型（例如上传文件、定时任务）时，向工具箱提交需求；")
 bullet(doc, "想修改工具箱本身，请看《开发手册》（面向源代码开发者）；")
 bullet(doc, "完整协议字段、错误码、版本策略见《插件协议 v1》。")
