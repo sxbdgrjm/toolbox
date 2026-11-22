@@ -18,6 +18,7 @@ struct PluginRunnerView: View {
     @State private var runningActionID: String?
     @State private var errorText: String?
     @State private var didLoadStoredValues = false
+    @State private var persistTask: Task<Void, Never>?
 
     private static let speechSynthesizer = AVSpeechSynthesizer()
 
@@ -67,7 +68,11 @@ struct PluginRunnerView: View {
         }
         .scrollIndicators(.never)
         .onAppear(perform: loadDefaults)
-        .onChange(of: values) { _, _ in persistValues() }
+        .onChange(of: values) { _, _ in schedulePersist() }
+        .onDisappear {
+            persistTask?.cancel()
+            persistValues()
+        }
     }
 
     // MARK: 布局
@@ -334,22 +339,28 @@ struct PluginRunnerView: View {
     // MARK: 执行
 
     private func loadDefaults() {
-        var next = values
-        for field in manifest.fields where next[field.id] == nil {
-            next[field.id] = field.defaultValue ?? ""
-        }
+        var next: [String: String] = [:]
+        // 先恢复用户上次输入，再用 defaultValue 补缺失字段
         if let directory = pluginDirectory,
            let data = try? Data(contentsOf: directory.appendingPathComponent("values.json")),
            let stored = try? JSONDecoder().decode([String: String].self, from: data) {
             let secretIDs = Set(manifest.fields.filter { $0.resolvedKind == .secret }.map(\.id))
-            for (key, value) in stored where !secretIDs.contains(key) {
-                if next[key] == nil || next[key]?.isEmpty == true {
-                    next[key] = value
-                }
-            }
+            next = stored.filter { !secretIDs.contains($0.key) }
+        }
+        for field in manifest.fields where next[field.id] == nil {
+            next[field.id] = field.defaultValue ?? ""
         }
         values = next
         didLoadStoredValues = true
+    }
+
+    private func schedulePersist() {
+        persistTask?.cancel()
+        persistTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled else { return }
+            persistValues()
+        }
     }
 
     private func persistValues() {
@@ -732,7 +743,7 @@ struct PluginRunnerView: View {
 
     private func runHTTP(_ action: PluginAction) {
         guard let rawURL = URL(string: rendered(action.url ?? "")),
-              isSafeRemoteURL(rawURL) else {
+              PluginNetworkPolicy.isSafeRemoteURL(rawURL) else {
             errorText = "只允许访问公网 http(s) 地址（禁止本机/内网/重定向）"
             return
         }
@@ -780,25 +791,8 @@ struct PluginRunnerView: View {
             }
         }
         let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
+        delegate.session = session
         session.dataTask(with: request).resume()
-    }
-
-    private func isSafeRemoteURL(_ url: URL) -> Bool {
-        guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
-              let host = url.host?.lowercased(), !host.isEmpty else {
-            return false
-        }
-        if host == "localhost" || host.hasSuffix(".local") { return false }
-        if host.contains(":") { return host != "::1" }
-        let parts = host.split(separator: ".").compactMap { Int($0) }
-        if parts.count == 4 {
-            let first = parts[0]
-            if first == 10 || first == 127 { return false }
-            if first == 192 && parts[1] == 168 { return false }
-            if first == 169 && parts[1] == 254 { return false }
-            if first == 172 && (16...31).contains(parts[1]) { return false }
-        }
-        return true
     }
 
     private struct ShellResult {
@@ -938,6 +932,7 @@ private final class PluginHTTPDelegate: NSObject, URLSessionDataDelegate {
     private let completion: (Data?, URLResponse?, Error?) -> Void
     private var data = Data()
     private var finished = false
+    weak var session: URLSession?
 
     init(limit: Int, completion: @escaping (Data?, URLResponse?, Error?) -> Void) {
         self.limit = limit
@@ -965,5 +960,7 @@ private final class PluginHTTPDelegate: NSObject, URLSessionDataDelegate {
         guard !finished else { return }
         finished = true
         completion(data, task.response, error)
+        self.session?.invalidateAndCancel()
+        self.session = nil
     }
 }

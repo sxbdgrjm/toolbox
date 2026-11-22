@@ -64,6 +64,7 @@ enum SelfTest {
         if !testExportExcludesKey() { passed = false }
         if !testPluginProtocol() { passed = false }
         if !testPluginLayoutAndScript() { passed = false }
+        if !testPluginNetworkPolicy() { passed = false }
 
         renderPreviews()
         return passed
@@ -552,6 +553,45 @@ enum SelfTest {
             && shortcutRejected
             && sizeRejected
         print("[selftest] plugin layout/script -> \(ok ? "OK" : "FAIL") (script=\(scriptOK), layout=\(layoutOK), badLayout=\(badLayoutRejected), nested=\(nestedPermissionRejected), deep=\(deepRejected), shortcut=\(shortcutRejected), size=\(sizeRejected))")
+        return ok
+    }
+
+    @MainActor
+    private static func testPluginNetworkPolicy() -> Bool {
+        let safe = [
+            "https://example.com",
+            "http://api.example.com/path",
+        ]
+        let unsafe = [
+            "http://127.0.0.1",
+            "http://10.0.0.1",
+            "http://192.168.1.1",
+            "http://172.16.0.1",
+            "http://169.254.1.1",
+            "http://0.0.0.0",
+            "http://100.64.0.1",
+            "http://198.18.0.1",
+            "http://224.0.0.1",
+            "http://localhost",
+            "http://router.local",
+            "http://[::1]",
+            "http://[::ffff:127.0.0.1]",
+            "file:///tmp/x",
+        ]
+        var ok = true
+        for raw in safe {
+            if let url = URL(string: raw), !PluginNetworkPolicy.isSafeRemoteURL(url) {
+                ok = false
+                print("[selftest] network policy: \(raw) 应放行")
+            }
+        }
+        for raw in unsafe {
+            if let url = URL(string: raw), PluginNetworkPolicy.isSafeRemoteURL(url) {
+                ok = false
+                print("[selftest] network policy: \(raw) 应拒绝")
+            }
+        }
+        print("[selftest] plugin network policy -> \(ok ? "OK" : "FAIL")")
         return ok
     }
 
