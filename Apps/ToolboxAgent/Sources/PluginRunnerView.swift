@@ -17,6 +17,7 @@ struct PluginRunnerView: View {
     @State private var output = ""
     @State private var outputFormat: PluginAction.Output = .text
     @State private var runningActionID: String?
+    @State private var activeActionID: String?
     @State private var errorText: String?
     @State private var didLoadStoredValues = false
     @State private var persistTask: Task<Void, Never>?
@@ -270,7 +271,12 @@ struct PluginRunnerView: View {
 
     private func actionButton(_ action: PluginAction) -> some View {
         Button {
-            Task { await run(action) }
+            guard activeActionID == nil else { return }
+            activeActionID = action.id
+            Task {
+                defer { activeActionID = nil }
+                await run(action)
+            }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: action.systemImage ?? defaultSymbol(for: action.kind))
@@ -278,7 +284,7 @@ struct PluginRunnerView: View {
                 Text(action.title)
                     .font(.system(size: 11.5, weight: .semibold, design: theme.fontDesign))
                 Spacer(minLength: 0)
-                if runningActionID == action.id {
+                if runningActionID == action.id || activeActionID == action.id {
                     ProgressView().controlSize(.mini)
                 }
             }
@@ -291,7 +297,7 @@ struct PluginRunnerView: View {
             )
         }
         .buttonStyle(.plain)
-        .disabled(runningActionID != nil)
+        .disabled(activeActionID != nil || runningActionID != nil)
     }
 
     private var outputCard: some View {

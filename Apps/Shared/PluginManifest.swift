@@ -219,6 +219,7 @@ enum PluginValidationError: LocalizedError {
     case invalidTransform(String)
     case invalidLayout(String)
     case invalidCondition(String)
+    case reservedFieldID(String)
 
     var errorDescription: String? {
         switch self {
@@ -248,6 +249,8 @@ enum PluginValidationError: LocalizedError {
             return "布局无效：\(message)"
         case .invalidCondition(let message):
             return "条件无效：\(message)"
+        case .reservedFieldID(let id):
+            return "字段 id「\(id)」是保留字，请换一个名字（output / date / time / datetime / clipboard / uuid / home / username / os / app_version）。"
         }
     }
 }
@@ -257,6 +260,11 @@ extension PluginManifest {
         "base64_encode", "base64_decode",
         "url_encode", "url_decode",
         "json_pretty", "uppercase", "lowercase", "trim",
+    ]
+
+    static let reservedFieldIDs: Set<String> = [
+        "output", "date", "time", "datetime", "clipboard", "uuid",
+        "home", "username", "os", "app_version",
     ]
 
     static let layoutKinds: Set<String> = [
@@ -284,6 +292,9 @@ extension PluginManifest {
 
         var fieldIDs = Set<String>()
         for field in fields {
+            guard !Self.reservedFieldIDs.contains(field.id) else {
+                throw PluginValidationError.reservedFieldID(field.id)
+            }
             guard fieldIDs.insert(field.id).inserted else {
                 throw PluginValidationError.duplicateFieldID(field.id)
             }
@@ -300,6 +311,7 @@ extension PluginManifest {
         }
 
         func validateCondition(_ condition: PluginCondition) throws {
+            if condition.field == "__output__" { return }
             guard fieldIDs.contains(condition.field) else {
                 throw PluginValidationError.invalidCondition("字段不存在：\(condition.field)")
             }

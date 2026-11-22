@@ -279,13 +279,31 @@ struct SearchView: View {
         }
 
         for plugin in pluginStore.sortedPlugins(pluginStore.enabledPlugins) {
+            guard matches(plugin.manifest.name)
+                || matches(plugin.manifest.description ?? "")
+            else { continue }
+
+            items.append(
+                SearchResult(
+                    id: "plugin-\(plugin.id)",
+                    title: plugin.manifest.name,
+                    subtitle: plugin.manifest.description ?? "插件",
+                    symbol: plugin.manifest.displayIcon,
+                    tint: Color(hexValue: plugin.manifest.displayTintHex),
+                    hint: "打开",
+                    action: .plugin(plugin.id)
+                )
+            )
+
+            // 空搜索只列插件本身，避免首屏被动作撑爆
+            guard !query.isEmpty else { continue }
             for action in plugin.manifest.actions {
                 guard matches(plugin.manifest.name) || matches(action.title) else { continue }
                 items.append(
                     SearchResult(
                         id: "plugin-\(plugin.id)-\(action.id)",
-                        title: action.title,
-                        subtitle: "插件：\(plugin.manifest.name)",
+                        title: "\(plugin.manifest.name) · \(action.title)",
+                        subtitle: "打开插件后执行",
                         symbol: action.systemImage ?? plugin.manifest.displayIcon,
                         tint: Color(hexValue: plugin.manifest.displayTintHex),
                         hint: "打开",

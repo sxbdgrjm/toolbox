@@ -174,7 +174,7 @@ com.yourname.hello.toolboxplugin
 | `slider` | 0–100 滑块 |
 | `color` | 颜色选择，值 6 位十六进制 |
 
-字段里的 `id` 就是模板变量名：`{{name}}`、`{{city}}`。
+字段里的 `id` 就是模板变量名：`{{name}}`、`{{city}}`。不要用保留字（output / date / time / datetime / clipboard / uuid / home / username / os / app_version），导入时会报错。
 
 ### 常用动作
 

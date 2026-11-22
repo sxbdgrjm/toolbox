@@ -74,6 +74,8 @@
 | `defaultValue` | String | 否 | 默认值；toggle 用 `"true"` / `"false"` |
 | `options` | [String] | select 必填 | 下拉选项 |
 
+字段 `id` 不能使用保留字：`output` / `date` / `time` / `datetime` / `clipboard` / `uuid` / `home` / `username` / `os` / `app_version`。
+
 ---
 
 ## 4. 动作（Action）

@@ -512,9 +512,11 @@ struct ExpandedView: View {
         let visibleModules = model.isManagingModules
             ? ModuleKind.allCases
             : ModuleKind.allCases.filter { model.isModuleEnabled($0) }
-        let visiblePlugins = pluginStore.sortedPlugins(
-            model.isManagingModules ? pluginStore.plugins : pluginStore.enabledPlugins
-        )
+        let visiblePlugins = model.isManagingModules
+            ? pluginStore.plugins.sorted {
+                $0.manifest.name.localizedStandardCompare($1.manifest.name) == .orderedAscending
+            }
+            : pluginStore.sortedPlugins(pluginStore.enabledPlugins)
 
         // 7–9 个时压缩卡片高度，尽量一屏放下；更多时回落到滚动
         let totalCount = visibleModules.count + visiblePlugins.count

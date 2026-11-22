@@ -581,6 +581,13 @@ enum SelfTest {
             "http://[fe80::1]",
             "http://[fc00::1]",
             "http://[ff00::1]",
+            "http://[::ffff:7f00:1]",
+            "http://[::ffff:0a00:1]",
+            "http://[::ffff:c0a8:101]",
+            "http://2130706433",
+            "http://0x7f000001",
+            "http://127.1",
+            "http://1.2.3.4.5",
             "file:///tmp/x",
         ]
         var ok = true
@@ -678,8 +685,76 @@ enum SelfTest {
             print("[selftest] plugin upgrade failed: \(error)")
         }
 
-        let ok = flattenOK && upgradeOK
-        print("[selftest] plugin flow/upgrade -> \(ok ? "OK" : "FAIL") (flatten=\(flattenOK), upgrade=\(upgradeOK))")
+        // branch 条件允许 __output__
+        let branchJSON = #"""
+        {
+          "schemaVersion": 1,
+          "id": "com.example.branchout",
+          "name": "输出分支",
+          "version": "1.0.0",
+          "permissions": [],
+          "fields": [],
+          "actions": [{
+            "id": "b", "title": "分支", "kind": "branch",
+            "condition": { "field": "__output__", "op": "contains", "value": "ok" },
+            "then": [{ "id": "t", "title": "显示", "kind": "show_text", "text": "ok" }]
+          }]
+        }
+        """#
+        var outputConditionOK = false
+        if let data = branchJSON.data(using: .utf8),
+           let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data) {
+            outputConditionOK = (try? manifest.validate()) != nil
+        }
+
+        // 保留字段 id 应被拒绝
+        let reservedFieldJSON = branchJSON
+            .replacingOccurrences(of: #""fields": []"#, with: #""fields": [{"id": "output", "label": "输出"}]"#)
+        var reservedFieldRejected = false
+        if let data = reservedFieldJSON.data(using: .utf8),
+           let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data) {
+            reservedFieldRejected = (try? manifest.validate()) == nil
+        }
+
+        // 卸载清理置顶 / 最近使用
+        let cleanupDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("toolbox-plugin-cleanup-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: cleanupDir) }
+        let cleanupStore = PluginStore(directory: cleanupDir, observesChanges: false)
+        let cleanupID = "com.example.cleanup"
+        let cleanupJSON = #"""
+        {
+          "schemaVersion": 1,
+          "id": "com.example.cleanup",
+          "name": "清理测试",
+          "version": "1.0.0",
+          "permissions": [],
+          "fields": [],
+          "actions": [{"id": "s", "title": "显示", "kind": "show_text", "text": "hi"}]
+        }
+        """#
+        var cleanupOK = false
+        do {
+            guard let data = cleanupJSON.data(using: .utf8) else { return false }
+            try cleanupStore.install(data: data)
+            cleanupStore.setEnabled(cleanupID, true)
+            cleanupStore.togglePinned(cleanupID)
+            cleanupStore.markUsed(cleanupID)
+            try cleanupStore.uninstall(id: cleanupID)
+            try cleanupStore.install(data: data)
+            cleanupOK = !cleanupStore.isEnabled(cleanupID)
+                && !cleanupStore.isPinned(cleanupID)
+                && cleanupStore.lastUsed[cleanupID] == nil
+        } catch {
+            print("[selftest] cleanup failed: \(error)")
+        }
+
+        let ok = flattenOK
+            && upgradeOK
+            && outputConditionOK
+            && reservedFieldRejected
+            && cleanupOK
+        print("[selftest] plugin flow/upgrade -> \(ok ? "OK" : "FAIL") (flatten=\(flattenOK), upgrade=\(upgradeOK), outputCond=\(outputConditionOK), reserved=\(reservedFieldRejected), cleanup=\(cleanupOK))")
         return ok
     }
 

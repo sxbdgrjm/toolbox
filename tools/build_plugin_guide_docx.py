@@ -352,6 +352,8 @@ table(
     widths=[1.6, 4.5],
 )
 
+body(doc, "字段 id 不能使用保留字：output / date / time / datetime / clipboard / uuid / home / username / os / app_version。", size=9.5, color=MUTED)
+
 heading(doc, "常用动作", 2)
 table(
     doc,

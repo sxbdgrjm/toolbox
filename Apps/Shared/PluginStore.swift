@@ -207,7 +207,11 @@ final class PluginStore: ObservableObject {
         guard let installed = plugin(id: id) else { return }
         try FileManager.default.removeItem(at: installed.directory)
         defaults?.removeObject(forKey: enabledKey(id))
+        defaults?.removeObject(forKey: pinnedKey(id))
+        defaults?.removeObject(forKey: usedKey(id))
         enabledIDs.remove(id)
+        pinnedIDs.remove(id)
+        lastUsed.removeValue(forKey: id)
         load()
         postChange()
     }
