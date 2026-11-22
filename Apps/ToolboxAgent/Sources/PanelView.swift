@@ -375,6 +375,8 @@ struct ExpandedView: View {
                     Text(homeSubtitle)
                         .font(.system(size: 10, design: theme.fontDesign))
                         .foregroundStyle(theme.secondaryText)
+                        .lineLimit(1)
+                        .lineLimit(1)
                 }
             }
 
@@ -422,6 +424,9 @@ struct ExpandedView: View {
         let builtin = ModuleKind.allCases.filter { model.isModuleEnabled($0) }.count
         let plugins = pluginStore.enabledPlugins.count
         let count = builtin + plugins
+        if model.theme.panelSize.width < 390 {
+            return "\(count) 个已就绪 · 点击进入"
+        }
         return "\(count) 个模块 / 插件已就绪 · 点击卡片进入"
     }
 
@@ -506,7 +511,7 @@ struct ExpandedView: View {
         let rows = max(1, Int(ceil(Double(totalCount) / Double(columnCount))))
         let availableHeight = max(theme.panelSize.height - 100, 220)
         let dynamicHeight = (availableHeight - columnSpacing * CGFloat(rows - 1)) / CGFloat(rows)
-        let gridCardHeight = min(cardHeight, max(84, dynamicHeight))
+        let gridCardHeight = min(cardHeight, max(104, dynamicHeight))
         let compactCard = gridCardHeight < 112
 
         if visibleModules.isEmpty && visiblePlugins.isEmpty {
@@ -713,6 +718,7 @@ private struct ModuleCardView: View {
             .padding(12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .contentShape(RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         .cardSurface(theme, glow: theme.cardGlow ? module.tint : nil)
@@ -826,6 +832,7 @@ private struct PluginCardView: View {
             .padding(12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .contentShape(RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         .cardSurface(theme, glow: theme.cardGlow ? Color(hexValue: manifest.displayTintHex) : nil)

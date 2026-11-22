@@ -223,6 +223,7 @@ toolbox/
 | [docs/history/2026-11-21-代码审查与产品优化建议.md](docs/history/2026-11-21-代码审查与产品优化建议.md) | 完整审查报告（P0/P1/P2、视觉与功能建议） | 历史快照 |
 | [docs/06-visual-refresh.md](docs/06-visual-refresh.md) | 2026-11-07 视觉重设计说明 | 参考 |
 | [docs/01-architecture.md](docs/01-architecture.md) | 早期架构规划（双进程/窗口/粘贴/存储） | **历史稿** |
+| [docs/DEVELOPER-HANDBOOK.md](docs/DEVELOPER-HANDBOOK.md) | **开发手册**：架构、数据、构建、模块/插件开发规范、调试、发布 | 接手/扩展必读 |
 | [docs/PLUGIN-SPEC.md](docs/PLUGIN-SPEC.md) | **插件协议 v1**：字段、动作、权限、分享与导入 | 写插件前必读 |
 | [docs/plugins/](docs/plugins/) | 可导入的示例插件（问候 / HTTP 状态） | 快速试导入 |
 | [docs/02-plugin-protocol.md](docs/02-plugin-protocol.md) | 早期模块协议规划（未实现） | **历史稿** |

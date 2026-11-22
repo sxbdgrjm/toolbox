@@ -361,6 +361,7 @@ enum SelfTest {
         renderPreview(theme: .frosted, name: "preview-frosted.png")
         renderPreview(theme: .frosted, name: "preview-frosted-dark.png", dark: true)
         renderPreview(theme: .frosted, name: "preview-frosted-tall.png", height: 560)
+        renderPreview(theme: .frosted, name: "preview-small.png", height: 360)
         renderPreview(theme: .custom, name: "preview-custom.png")
         renderPreview(theme: .frosted, name: "preview-search.png", searching: true, query: "git")
 
