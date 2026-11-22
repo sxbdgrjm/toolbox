@@ -301,6 +301,12 @@ struct PluginRunnerView: View {
         .disabled(activeActionID != nil || runningActionID != nil)
     }
 
+    private var displayMarkdownOutput: String {
+        let limit = 50_000
+        guard output.count > limit else { return output }
+        return String(output.prefix(limit)) + "\n\n…（仅显示前 50KB，可复制全部）"
+    }
+
     private var displayOutput: String {
         let limit = 200_000
         guard output.count > limit else { return output }
@@ -329,7 +335,7 @@ struct PluginRunnerView: View {
             }
 
             if outputFormat == .markdown {
-                MarkdownView(text: displayOutput, theme: theme, fontSize: 11)
+                MarkdownView(text: displayMarkdownOutput, theme: theme, fontSize: 11)
             } else {
                 Text(displayOutput)
                     .font(.system(size: 10.5, design: .monospaced))
@@ -373,9 +379,14 @@ struct PluginRunnerView: View {
         }
         for field in manifest.fields where field.resolvedKind == .secret {
             let account = PluginStore.secretAccount(pluginID: manifest.id, fieldID: field.id)
+            let presence = PluginStore.storedSecretPresence(pluginID: manifest.id, fieldID: field.id)
+            guard presence != false else { continue }
             if next[field.id]?.isEmpty != false, let secret = Keychain.get(account: account) {
                 next[field.id] = secret
                 savedSecrets[field.id] = secret
+                PluginStore.setStoredSecretPresence(true, pluginID: manifest.id, fieldID: field.id)
+            } else if presence == nil {
+                PluginStore.setStoredSecretPresence(false, pluginID: manifest.id, fieldID: field.id)
             }
         }
         values = next
@@ -405,6 +416,7 @@ struct PluginRunnerView: View {
             )
             if saved {
                 savedSecrets[field.id] = value
+                PluginStore.setStoredSecretPresence(true, pluginID: manifest.id, fieldID: field.id)
             } else {
                 errorText = "Keychain 保存失败（可能被系统拒绝），secret 未持久化"
             }
@@ -964,6 +976,15 @@ struct PluginRunnerView: View {
     }
 
     /// 边跑边读 + 30s 超时 + 1MB 输出上限；子进程放进独立进程组，超时整组终止。
+    /// setpgid 失败时用 pkill -P 兜底清理直接子进程。
+    private static func killProcessTree(_ pid: Int32, signal: Int32) {
+        let killer = Process()
+        killer.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
+        killer.arguments = [signal == SIGKILL ? "-KILL" : "-TERM", "-P", String(pid)]
+        try? killer.run()
+        killer.waitUntilExit()
+    }
+
     private static func executeShell(_ command: String, workingDirectory: URL) async -> ShellResult {
         await withCheckedContinuation { continuation in
             let process = Process()
@@ -984,8 +1005,9 @@ struct PluginRunnerView: View {
             func stopGroup(_ signal: Int32) {
                 if groupCreated {
                     kill(-process.processIdentifier, signal)
-                } else if process.isRunning {
-                    process.terminate()
+                } else {
+                    if process.isRunning { process.terminate() }
+                    Self.killProcessTree(process.processIdentifier, signal: signal)
                 }
             }
 
@@ -1027,9 +1049,17 @@ struct PluginRunnerView: View {
             }
 
             process.terminationHandler = { proc in
-                // sh 退出后清理组内残留的后台子进程
+                // sh 退出后清理组内残留；TERM 无效的 2 秒后补 SIGKILL
                 if groupCreated {
                     kill(-proc.processIdentifier, SIGTERM)
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+                        kill(-proc.processIdentifier, SIGKILL)
+                    }
+                } else {
+                    Self.killProcessTree(proc.processIdentifier, signal: SIGTERM)
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+                        Self.killProcessTree(proc.processIdentifier, signal: SIGKILL)
+                    }
                 }
                 finish(proc.terminationStatus)
             }
@@ -1052,7 +1082,12 @@ struct PluginRunnerView: View {
                 stopGroup(SIGTERM)
             }
             DispatchQueue.global().asyncAfter(deadline: .now() + 35) {
-                stopGroup(SIGKILL)
+                // 不管 sh 是否已退出，都要对组内残留补一次 SIGKILL
+                if groupCreated {
+                    kill(-process.processIdentifier, SIGKILL)
+                } else {
+                    Self.killProcessTree(process.processIdentifier, signal: SIGKILL)
+                }
             }
         }
     }

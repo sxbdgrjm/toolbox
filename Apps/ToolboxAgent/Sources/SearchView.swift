@@ -363,6 +363,7 @@ struct SearchView: View {
         switch result.action {
         case .module(let module):
             model.isSearching = false
+            model.activePluginID = nil
             withAnimation(.easeOut(duration: 0.16)) {
                 model.activeModule = module
             }

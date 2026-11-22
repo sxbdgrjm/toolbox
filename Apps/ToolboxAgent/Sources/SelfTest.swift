@@ -792,6 +792,65 @@ enum SelfTest {
         let failedRemoved = failedStore.loadFailures.isEmpty
             && !FileManager.default.fileExists(atPath: badDir.path)
 
+        // 嵌套动作 id 重复应拒绝
+        let duplicateNestedJSON = #"""
+        {
+          "schemaVersion": 1,
+          "id": "com.example.dupnested",
+          "name": "重复嵌套",
+          "version": "1.0.0",
+          "permissions": [],
+          "fields": [],
+          "actions": [{
+            "id": "seq", "title": "流程", "kind": "sequence",
+            "steps": [
+              {"id": "same", "title": "A", "kind": "show_text", "text": "a"},
+              {"id": "same", "title": "B", "kind": "show_text", "text": "b"}
+            ]
+          }]
+        }
+        """#
+        var nestedDuplicateRejected = false
+        if let data = duplicateNestedJSON.data(using: .utf8),
+           let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data) {
+            nestedDuplicateRejected = (try? manifest.validate()) == nil
+        }
+
+        // layout 漏字段应拒绝
+        let missingLayoutJSON = #"""
+        {
+          "schemaVersion": 1,
+          "id": "com.example.missingfield",
+          "name": "漏字段",
+          "version": "1.0.0",
+          "permissions": [],
+          "fields": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}],
+          "actions": [{"id": "s", "title": "显示", "kind": "show_text", "text": "x"}],
+          "layout": {"type": "vstack", "children": [{"type": "field", "field": "a"}]}
+        }
+        """#
+        var missingFieldRejected = false
+        if let data = missingLayoutJSON.data(using: .utf8),
+           let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data) {
+            missingFieldRejected = (try? manifest.validate()) == nil
+        }
+
+        // 目录名与插件 id 不一致应进入 loadFailures
+        let mismatchDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("toolbox-plugin-mismatch-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: mismatchDir) }
+        let wrongDir = mismatchDir.appendingPathComponent("wrong-name", isDirectory: true)
+        try? FileManager.default.createDirectory(at: wrongDir, withIntermediateDirectories: true)
+        let mismatchManifest = #"""
+        {"schemaVersion": 1, "id": "com.example.mismatch", "name": "目录不匹配", "version": "1.0.0", "permissions": [], "fields": [], "actions": [{"id": "s", "title": "显示", "kind": "show_text", "text": "x"}]}
+        """#
+        if let data = mismatchManifest.data(using: .utf8) {
+            try? data.write(to: wrongDir.appendingPathComponent("plugin.json"))
+        }
+        let mismatchStore = PluginStore(directory: mismatchDir, observesChanges: false)
+        let mismatchRejected = mismatchStore.loadFailures.contains("wrong-name")
+            && mismatchStore.plugins.isEmpty
+
         let ok = flattenOK
             && upgradeOK
             && outputConditionOK
@@ -799,7 +858,10 @@ enum SelfTest {
             && cleanupOK
             && detectedFailure
             && failedRemoved
-        print("[selftest] plugin flow/upgrade -> \(ok ? "OK" : "FAIL") (flatten=\(flattenOK), upgrade=\(upgradeOK), outputCond=\(outputConditionOK), reserved=\(reservedFieldRejected), cleanup=\(cleanupOK), failedDelete=\(failedRemoved))")
+            && nestedDuplicateRejected
+            && missingFieldRejected
+            && mismatchRejected
+        print("[selftest] plugin flow/upgrade -> \(ok ? "OK" : "FAIL") (flatten=\(flattenOK), upgrade=\(upgradeOK), outputCond=\(outputConditionOK), reserved=\(reservedFieldRejected), cleanup=\(cleanupOK), failedDelete=\(failedRemoved), nestedId=\(nestedDuplicateRejected), layoutFields=\(missingFieldRejected), dirMismatch=\(mismatchRejected))")
         return ok
     }
 

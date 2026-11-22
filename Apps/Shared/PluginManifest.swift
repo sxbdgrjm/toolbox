@@ -304,11 +304,6 @@ extension PluginManifest {
         }
 
         var actionIDs = Set<String>()
-        for action in actions {
-            guard actionIDs.insert(action.id).inserted else {
-                throw PluginValidationError.duplicateActionID(action.id)
-            }
-        }
 
         func validateCondition(_ condition: PluginCondition) throws {
             if condition.field == "__output__" { return }
@@ -320,6 +315,9 @@ extension PluginManifest {
         func validateAction(_ action: PluginAction, depth: Int = 0) throws {
             guard depth <= 5 else {
                 throw PluginValidationError.invalidLayout("动作嵌套超过 5 层")
+            }
+            guard actionIDs.insert(action.id).inserted else {
+                throw PluginValidationError.duplicateActionID(action.id)
             }
             if let permission = action.requiredPermission,
                !permissions.contains(permission) {
@@ -387,6 +385,7 @@ extension PluginManifest {
             try validateAction(action)
         }
 
+        var layoutFieldIDs = Set<String>()
         func validateLayout(_ layout: PluginLayout, depth: Int) throws {
             guard depth < 8 else {
                 throw PluginValidationError.invalidLayout("嵌套层数超过 8 层")
@@ -396,6 +395,7 @@ extension PluginManifest {
                 guard let id = layout.field, fieldIDs.contains(id) else {
                     throw PluginValidationError.invalidLayout("字段不存在：\(layout.field ?? "nil")")
                 }
+                layoutFieldIDs.insert(id)
             case .button:
                 guard let id = layout.action, actionIDs.contains(id) else {
                     throw PluginValidationError.invalidLayout("动作不存在：\(layout.action ?? "nil")")
@@ -410,6 +410,12 @@ extension PluginManifest {
 
         if let layout {
             try validateLayout(layout, depth: 0)
+            let missing = fieldIDs.subtracting(layoutFieldIDs)
+            if !missing.isEmpty {
+                throw PluginValidationError.invalidLayout(
+                    "字段未放入 layout：\(missing.sorted().joined(separator: "、"))"
+                )
+            }
         }
     }
 }

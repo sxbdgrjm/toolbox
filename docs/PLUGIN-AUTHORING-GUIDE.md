@@ -230,7 +230,7 @@ com.yourname.hello.toolboxplugin
 }
 ```
 
-容器：`vstack` / `hstack` / `grid`（`columns`）；叶子：`field`、`button`、`text`、`divider`、`spacer`、`output`、`image`。最多嵌套 8 层，引用不存在的字段/动作会导入失败。
+容器：`vstack` / `hstack` / `grid`（`columns`）；叶子：`field`、`button`、`text`、`divider`、`spacer`、`output`、`image`。最多嵌套 8 层，引用不存在的字段/动作会导入失败；**有 layout 时所有字段都必须放进去**，漏写字段会导入失败。
 
 ### 脚本与流程
 

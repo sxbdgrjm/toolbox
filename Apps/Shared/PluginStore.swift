@@ -123,6 +123,8 @@ final class PluginStore: ObservableObject {
         var loaded: [InstalledPlugin] = []
         var failures: [String] = []
         for url in urls.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            guard isDirectory else { continue }
             let manifestURL = url.appendingPathComponent("plugin.json")
             guard let data = try? Data(contentsOf: manifestURL),
                   let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data),
@@ -130,6 +132,11 @@ final class PluginStore: ObservableObject {
             else {
                 failures.append(url.lastPathComponent)
                 NSLog("PluginStore: 插件加载失败 \(url.lastPathComponent)")
+                continue
+            }
+            guard manifest.id == url.lastPathComponent else {
+                failures.append(url.lastPathComponent)
+                NSLog("PluginStore: 目录名与插件 id 不一致 \(url.lastPathComponent) != \(manifest.id)")
                 continue
             }
             loaded.append(InstalledPlugin(manifest: manifest, directory: url))
@@ -166,6 +173,23 @@ final class PluginStore: ObservableObject {
 
     static func secretAccount(pluginID: String, fieldID: String) -> String {
         "plugin.\(pluginID).\(fieldID)"
+    }
+
+    private static let sharedDefaults = UserDefaults(suiteName: SharedKeys.suiteName)
+
+    private static func secretPresenceKey(pluginID: String, fieldID: String) -> String {
+        "plugin.\(pluginID).\(fieldID).hasSecret"
+    }
+
+    /// nil 表示尚未探测过；false 表示已确认没有 secret。
+    static func storedSecretPresence(pluginID: String, fieldID: String) -> Bool? {
+        let key = secretPresenceKey(pluginID: pluginID, fieldID: fieldID)
+        guard sharedDefaults?.object(forKey: key) != nil else { return nil }
+        return sharedDefaults?.bool(forKey: key)
+    }
+
+    static func setStoredSecretPresence(_ present: Bool, pluginID: String, fieldID: String) {
+        sharedDefaults?.set(present, forKey: secretPresenceKey(pluginID: pluginID, fieldID: fieldID))
     }
 
     @discardableResult
@@ -226,6 +250,7 @@ final class PluginStore: ObservableObject {
         guard let installed = plugin(id: id) else { return }
         for field in installed.manifest.fields where field.resolvedKind == .secret {
             Keychain.delete(account: Self.secretAccount(pluginID: id, fieldID: field.id))
+            Self.setStoredSecretPresence(false, pluginID: id, fieldID: field.id)
         }
         try FileManager.default.removeItem(at: installed.directory)
         defaults?.removeObject(forKey: enabledKey(id))
