@@ -452,6 +452,7 @@ struct ExpandedView: View {
                     manifest: plugin.manifest,
                     theme: theme,
                     actions: actions,
+                    pluginDirectory: plugin.directory,
                     onNotify: { model.setStatus($0) }
                 )
                 .onDisappear { actions.resignKey() }

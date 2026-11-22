@@ -375,8 +375,8 @@ table(
     doc,
     ["kind", "做什么", "必填", "权限"],
     [
-        ["read_file", "读取文本文件并显示", "path", "files"],
-        ["write_file", "写入/追加文本文件", "path，可选 text / append", "files"],
+        ["read_file", "让用户选文件并显示", "无（弹选择器）", "files"],
+        ["write_file", "写入插件 output/（相对路径）", "path（相对），可选 text / append", "files"],
         ["choose_file", "文件选择器，输出路径", "无，可选 extensions", "files"],
         ["notify", "系统通知，可延迟", "text，可选 notifyTitle / delayMinutes", "notifications"],
         ["speak", "朗读文本", "text，可选 rate", "speech"],
@@ -386,7 +386,7 @@ table(
         ["branch", "按字段条件走 then / else", "condition + then / else", "子动作各自权限"],
         ["open_settings", "打开系统设置", "可选 pane", "无"],
         ["run_shortcut", "运行快捷指令", "shortcut", "无"],
-        ["shell", "执行本机命令", "command", "shell（每次确认）"],
+        ["shell", "执行本机命令（30s 超时 / 1MB 上限）", "command", "shell（每次确认）"],
     ],
     widths=[1.2, 2.8, 1.6, 1.2],
 )
@@ -534,7 +534,7 @@ code_block(doc, """
 
 heading(doc, "5. 导入、升级、分享")
 heading(doc, "导入", 2)
-body(doc, "设置 → 插件 →「导入插件…」→ 选择 .toolboxplugin。校验不通过会提示原因（缺少权限、动作缺字段、id 不合法等）。")
+body(doc, "设置 → 插件 →「导入插件…」→ 选择 .toolboxplugin。导入前会确认权限、动作与将访问的域名/快捷指令；校验不通过会提示原因。新插件导入后默认停用，需要在列表里手动开启。")
 
 heading(doc, "升级", 2)
 bullet(doc, "保持 id 不变，改 version；")
@@ -557,6 +557,7 @@ table(
         ["apps", "打开其他应用"],
         ["notifications", "发系统通知（首次会请求授权）"],
         ["speech", "朗读文字"],
+        ["shortcuts", "运行快捷指令"],
         ["shell", "执行本机命令（每次弹确认）"],
     ],
     widths=[1.8, 4.3],

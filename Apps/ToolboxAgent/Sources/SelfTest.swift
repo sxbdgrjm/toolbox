@@ -340,7 +340,9 @@ enum SelfTest {
         var installed = true
         do {
             try store.install(data: data)
-            installed = store.plugins.count == 1 && store.isEnabled(manifest.id)
+            installed = store.plugins.count == 1 && !store.isEnabled(manifest.id)
+            store.setEnabled(manifest.id, true)
+            installed = installed && store.isEnabled(manifest.id)
             store.setEnabled(manifest.id, false)
             installed = installed && !store.isEnabled(manifest.id)
             try store.uninstall(id: manifest.id)
@@ -397,6 +399,7 @@ enum SelfTest {
             badTransformThrows = (try? badManifest.validate()) == nil
         }
 
+        print("[selftest] plugin base: installed=\(installed) rendered=\(rendered) unknown=\(unknownKept)")
         let ok = rendered == "你好，测试"
             && unknownKept
             && installed
@@ -487,8 +490,68 @@ enum SelfTest {
             nestedPermissionRejected = (try? manifest.validate()) == nil
         }
 
-        let ok = scriptOK && layoutOK && badLayoutRejected && nestedPermissionRejected
-        print("[selftest] plugin layout/script -> \(ok ? "OK" : "FAIL") (script=\(scriptOK), layout=\(layoutOK), badLayout=\(badLayoutRejected), nested=\(nestedPermissionRejected))")
+        // 深层 sequence 应在导入时被拒绝（最多 5 层）
+        func nestedSequence(depth: Int) -> String {
+            var action = #"{"id": "leaf", "title": "叶子", "kind": "copy", "text": "x"}"#
+            for index in 0..<depth {
+                action = "{\"id\": \"n\(index)\", \"title\": \"层\", \"kind\": \"sequence\", \"steps\": [\(action)]}"
+            }
+            return """
+            {
+              "schemaVersion": 1,
+              "id": "com.example.deep",
+              "name": "深层",
+              "version": "1.0.0",
+              "permissions": ["clipboard"],
+              "fields": [],
+              "actions": [\(action)]
+            }
+            """
+        }
+        var deepRejected = false
+        if let data = nestedSequence(depth: 8).data(using: .utf8),
+           let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data) {
+            deepRejected = (try? manifest.validate()) == nil
+        }
+
+        // run_shortcut 需要 shortcuts 权限
+        let shortcutJSON = #"""
+        {
+          "schemaVersion": 1,
+          "id": "com.example.shortcut",
+          "name": "快捷指令",
+          "version": "1.0.0",
+          "permissions": [],
+          "fields": [],
+          "actions": [{"id": "run", "title": "运行", "kind": "run_shortcut", "shortcut": "测试"}]
+        }
+        """#
+        var shortcutRejected = false
+        if let data = shortcutJSON.data(using: .utf8),
+           let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data) {
+            shortcutRejected = (try? manifest.validate()) == nil
+        }
+
+        // 超大文件应被拒绝
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("toolbox-plugin-size-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let sizeStore = PluginStore(directory: tempDir, observesChanges: false)
+        var sizeRejected = false
+        do {
+            try sizeStore.install(data: Data(count: 2 * 1024 * 1024 + 1))
+        } catch {
+            sizeRejected = true
+        }
+
+        let ok = scriptOK
+            && layoutOK
+            && badLayoutRejected
+            && nestedPermissionRejected
+            && deepRejected
+            && shortcutRejected
+            && sizeRejected
+        print("[selftest] plugin layout/script -> \(ok ? "OK" : "FAIL") (script=\(scriptOK), layout=\(layoutOK), badLayout=\(badLayoutRejected), nested=\(nestedPermissionRejected), deep=\(deepRejected), shortcut=\(shortcutRejected), size=\(sizeRejected))")
         return ok
     }
 

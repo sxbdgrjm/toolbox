@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import SwiftUI
+import UniformTypeIdentifiers
 import UserNotifications
 
 /// 通用插件运行器：按 manifest 渲染输入字段与动作，不执行插件的任意代码。
@@ -8,6 +9,7 @@ struct PluginRunnerView: View {
     let manifest: PluginManifest
     let theme: ThemeTokens
     let actions: PanelActions
+    var pluginDirectory: URL? = nil
     var onNotify: (String) -> Void = { _ in }
 
     @State private var values: [String: String] = [:]
@@ -15,13 +17,21 @@ struct PluginRunnerView: View {
     @State private var outputFormat: PluginAction.Output = .text
     @State private var runningActionID: String?
     @State private var errorText: String?
-    @State private var speechSynthesizer = AVSpeechSynthesizer()
+    @State private var didLoadStoredValues = false
+
+    private static let speechSynthesizer = AVSpeechSynthesizer()
 
     private var tint: Color { Color(hexValue: manifest.displayTintHex) }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
+                if !manifest.permissions.isEmpty {
+                    Text("权限：\(manifest.permissionSummary)")
+                        .font(.system(size: 9.5, design: theme.fontDesign))
+                        .foregroundStyle(theme.tertiaryText)
+                }
+
                 if let layout = manifest.layout {
                     renderLayout(layout)
                     if !layoutHasOutput(layout), !output.isEmpty {
@@ -57,6 +67,7 @@ struct PluginRunnerView: View {
         }
         .scrollIndicators(.never)
         .onAppear(perform: loadDefaults)
+        .onChange(of: values) { _, _ in persistValues() }
     }
 
     // MARK: 布局
@@ -248,11 +259,6 @@ struct PluginRunnerView: View {
                 actionButton(action)
             }
 
-            if !manifest.permissions.isEmpty {
-                Text("权限：\(manifest.permissionSummary)")
-                    .font(.system(size: 9, design: theme.fontDesign))
-                    .foregroundStyle(theme.tertiaryText)
-            }
         }
     }
 
@@ -332,7 +338,26 @@ struct PluginRunnerView: View {
         for field in manifest.fields where next[field.id] == nil {
             next[field.id] = field.defaultValue ?? ""
         }
+        if let directory = pluginDirectory,
+           let data = try? Data(contentsOf: directory.appendingPathComponent("values.json")),
+           let stored = try? JSONDecoder().decode([String: String].self, from: data) {
+            let secretIDs = Set(manifest.fields.filter { $0.resolvedKind == .secret }.map(\.id))
+            for (key, value) in stored where !secretIDs.contains(key) {
+                if next[key] == nil || next[key]?.isEmpty == true {
+                    next[key] = value
+                }
+            }
+        }
         values = next
+        didLoadStoredValues = true
+    }
+
+    private func persistValues() {
+        guard didLoadStoredValues, let directory = pluginDirectory else { return }
+        let secretIDs = Set(manifest.fields.filter { $0.resolvedKind == .secret }.map(\.id))
+        let stored = values.filter { !secretIDs.contains($0.key) }
+        guard let data = try? JSONEncoder().encode(stored) else { return }
+        try? data.write(to: directory.appendingPathComponent("values.json"), options: .atomic)
     }
 
     private func rendered(_ template: String) -> String {
@@ -343,8 +368,14 @@ struct PluginRunnerView: View {
         )
     }
 
-    private func run(_ action: PluginAction) {
-        errorText = nil
+    private func run(_ action: PluginAction, depth: Int = 0) {
+        if depth == 0 {
+            errorText = nil
+        }
+        guard depth <= 5 else {
+            errorText = "动作嵌套超过 5 层，已停止"
+            return
+        }
         if let permission = action.requiredPermission,
            !manifest.permissions.contains(permission) {
             errorText = "插件未声明「\(permission.displayName)」权限，动作已拒绝执行。"
@@ -367,8 +398,11 @@ struct PluginRunnerView: View {
             actions.paste(rendered(action.text ?? ""))
 
         case .openURL:
-            guard let url = URL(string: rendered(action.url ?? "")) else {
-                errorText = "URL 无效"
+            let raw = rendered(action.url ?? "")
+            guard let url = URL(string: raw),
+                  let scheme = url.scheme?.lowercased(),
+                  ["http", "https", "mailto"].contains(scheme) else {
+                errorText = "只允许打开 http / https / mailto 链接"
                 return
             }
             if NSWorkspace.shared.open(url) {
@@ -399,10 +433,16 @@ struct PluginRunnerView: View {
             openApp(action)
 
         case .readFile:
-            let path = expandedPath(rendered(action.path ?? ""))
+            // 不按插件给的路径直接读：让用户选择文件，避免读私钥/凭据
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = true
+            panel.canChooseDirectories = false
+            panel.allowsMultipleSelection = false
+            NSApp.activate(ignoringOtherApps: true)
+            guard panel.runModal() == .OK, let url = panel.url else { return }
             do {
                 outputFormat = .text
-                output = try String(contentsOfFile: path, encoding: .utf8)
+                output = try String(contentsOf: url, encoding: .utf8)
             } catch {
                 errorText = "读取失败：\(error.localizedDescription)"
             }
@@ -426,12 +466,12 @@ struct PluginRunnerView: View {
             runScript(action)
 
         case .sequence:
-            for step in action.steps ?? [] { run(step) }
+            for step in action.steps ?? [] { run(step, depth: depth + 1) }
 
         case .branch:
             let matched = evaluate(action.condition)
             for step in (matched ? (action.thenActions ?? []) : (action.elseActions ?? [])) {
-                run(step)
+                run(step, depth: depth + 1)
             }
 
         case .saveFile:
@@ -511,7 +551,9 @@ struct PluginRunnerView: View {
 
     private func runShortcut(_ action: PluginAction) {
         let name = rendered(action.shortcut ?? "")
-        guard let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        guard let encoded = name.addingPercentEncoding(withAllowedCharacters: allowed),
               let url = URL(string: "shortcuts://run-shortcut?name=\(encoded)") else {
             errorText = "快捷指令名称无效"
             return
@@ -542,16 +584,34 @@ struct PluginRunnerView: View {
     }
 
     private func writeFile(_ action: PluginAction) {
-        let path = expandedPath(rendered(action.path ?? ""))
+        let rawPath = rendered(action.path ?? "")
+        guard !rawPath.hasPrefix("/") else {
+            errorText = "write_file 只允许相对路径，写入插件自己的 output 目录"
+            return
+        }
+        let root: URL
+        if let pluginDirectory {
+            root = pluginDirectory.appendingPathComponent("output", isDirectory: true)
+        } else {
+            root = PluginStore.defaultDirectory
+                .appendingPathComponent(manifest.id, isDirectory: true)
+                .appendingPathComponent("output", isDirectory: true)
+        }
+        let url = root.appendingPathComponent(rawPath).standardizedFileURL
+        let rootStandard = root.standardizedFileURL
+        guard url.path == rootStandard.path || url.path.hasPrefix(rootStandard.path + "/") else {
+            errorText = "write_file 路径越界，只能写入插件 output 目录"
+            return
+        }
+
         let text = rendered(action.text ?? "")
         do {
-            let url = URL(fileURLWithPath: path)
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
-            if action.append == true, FileManager.default.fileExists(atPath: path),
-               let handle = FileHandle(forWritingAtPath: path) {
+            if action.append == true, FileManager.default.fileExists(atPath: url.path),
+               let handle = FileHandle(forWritingAtPath: url.path) {
                 handle.seekToEndOfFile()
                 handle.write(text.data(using: .utf8) ?? Data())
                 handle.closeFile()
@@ -559,7 +619,7 @@ struct PluginRunnerView: View {
                 try text.write(to: url, atomically: true, encoding: .utf8)
             }
             outputFormat = .text
-            output = "已写入：\(path)"
+            output = "已写入：\(url.path)"
             onNotify("已写入 \(url.lastPathComponent)")
         } catch {
             errorText = "写入失败：\(error.localizedDescription)"
@@ -572,7 +632,7 @@ struct PluginRunnerView: View {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         if let extensions = action.extensions, !extensions.isEmpty {
-            panel.allowedFileTypes = extensions
+            panel.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0) }
         }
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK, let url = panel.url else { return }
@@ -625,7 +685,7 @@ struct PluginRunnerView: View {
         if let rate = action.rate {
             utterance.rate = Float(max(0.1, min(rate, 1.0)))
         }
-        speechSynthesizer.speak(utterance)
+        Self.speechSynthesizer.speak(utterance)
         onNotify("正在朗读")
     }
 
@@ -671,8 +731,9 @@ struct PluginRunnerView: View {
     }
 
     private func runHTTP(_ action: PluginAction) {
-        guard let rawURL = URL(string: rendered(action.url ?? "")) else {
-            errorText = "URL 无效"
+        guard let rawURL = URL(string: rendered(action.url ?? "")),
+              isSafeRemoteURL(rawURL) else {
+            errorText = "只允许访问公网 http(s) 地址（禁止本机/内网/重定向）"
             return
         }
         let method = (action.method ?? "GET").uppercased()
@@ -691,39 +752,73 @@ struct PluginRunnerView: View {
 
         runningActionID = action.id
         outputFormat = action.output ?? .text
-        Task { @MainActor in
-            defer { runningActionID = nil }
-            do {
-                let (data, response) = try await URLSession.shared.data(for: request)
-                guard let http = response as? HTTPURLResponse else {
-                    errorText = "请求失败"
+        let delegate = PluginHTTPDelegate(limit: 5 * 1024 * 1024) { data, response, error in
+            DispatchQueue.main.async {
+                self.runningActionID = nil
+                if let error {
+                    self.errorText = error.localizedDescription
                     return
                 }
-                var text = String(data: data, encoding: .utf8) ?? ""
-                if action.output == .json || action.output == .markdown {
-                    if let object = try? JSONSerialization.jsonObject(with: data),
-                       let pretty = try? JSONSerialization.data(
-                           withJSONObject: object,
-                           options: [.prettyPrinted, .sortedKeys]
-                       ) {
-                        text = String(data: pretty, encoding: .utf8) ?? text
-                    }
+                guard let http = response as? HTTPURLResponse else {
+                    self.errorText = "请求失败"
+                    return
+                }
+                let payload = data ?? Data()
+                var text = String(data: payload, encoding: .utf8) ?? ""
+                if action.output == .json || action.output == .markdown,
+                   let object = try? JSONSerialization.jsonObject(with: payload),
+                   let pretty = try? JSONSerialization.data(
+                       withJSONObject: object,
+                       options: [.prettyPrinted, .sortedKeys]
+                   ) {
+                    text = String(data: pretty, encoding: .utf8) ?? text
                 }
                 if http.statusCode >= 400 {
-                    errorText = "HTTP \(http.statusCode)"
+                    self.errorText = "HTTP \(http.statusCode)"
                 }
-                output = text
-            } catch {
-                errorText = error.localizedDescription
+                self.output = text
             }
         }
+        let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
+        session.dataTask(with: request).resume()
+    }
+
+    private func isSafeRemoteURL(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = url.host?.lowercased(), !host.isEmpty else {
+            return false
+        }
+        if host == "localhost" || host.hasSuffix(".local") { return false }
+        if host.contains(":") { return host != "::1" }
+        let parts = host.split(separator: ".").compactMap { Int($0) }
+        if parts.count == 4 {
+            let first = parts[0]
+            if first == 10 || first == 127 { return false }
+            if first == 192 && parts[1] == 168 { return false }
+            if first == 169 && parts[1] == 254 { return false }
+            if first == 172 && (16...31).contains(parts[1]) { return false }
+        }
+        return true
+    }
+
+    private struct ShellResult {
+        let status: Int32
+        let output: String
+        let timedOut: Bool
     }
 
     private func confirmAndRunShell(_ action: PluginAction) {
         let command = rendered(action.command ?? "")
         let alert = NSAlert()
         alert.messageText = "运行 Shell 命令？"
-        alert.informativeText = command
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 460, height: 160))
+        scroll.hasVerticalScroller = true
+        let textView = NSTextView(frame: scroll.bounds)
+        textView.isEditable = false
+        textView.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        textView.string = command
+        scroll.documentView = textView
+        alert.accessoryView = scroll
         alert.addButton(withTitle: "运行")
         alert.addButton(withTitle: "取消")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -731,27 +826,82 @@ struct PluginRunnerView: View {
         runningActionID = action.id
         outputFormat = .text
         Task { @MainActor in
-            defer { runningActionID = nil }
-            let result = await Task.detached(priority: .userInitiated) { () -> (Int32, String) in
-                let process = Process()
-                process.executableURL = URL(fileURLWithPath: "/bin/sh")
-                process.arguments = ["-c", command]
-                let pipe = Pipe()
-                process.standardOutput = pipe
-                process.standardError = pipe
-                do {
-                    try process.run()
-                    process.waitUntilExit()
-                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                    return (process.terminationStatus, String(data: data, encoding: .utf8) ?? "")
-                } catch {
-                    return (-1, error.localizedDescription)
-                }
-            }.value
+            let result = await Self.executeShell(command)
+            runningActionID = nil
+            output = result.output
+            if result.timedOut {
+                errorText = "命令超过 30 秒，已终止"
+            } else if result.status != 0 {
+                errorText = "命令退出码 \(result.status)"
+            }
+        }
+    }
 
-            output = result.1
-            if result.0 != 0 {
-                errorText = "命令退出码 \(result.0)"
+    /// 边跑边读 + 30s 超时 + 1MB 输出上限，避免死锁/OOM。
+    private static func executeShell(_ command: String) async -> ShellResult {
+        await withCheckedContinuation { continuation in
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/sh")
+            process.arguments = ["-c", command]
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            process.standardError = pipe
+            let handle = pipe.fileHandleForReading
+            let lock = NSLock()
+            var collected = Data()
+            var finished = false
+            var timedOut = false
+
+            func finish(_ status: Int32) {
+                lock.lock()
+                guard !finished else { lock.unlock(); return }
+                finished = true
+                handle.readabilityHandler = nil
+                let data = collected
+                let timeout = timedOut
+                lock.unlock()
+                continuation.resume(
+                    returning: ShellResult(
+                        status: status,
+                        output: String(data: data, encoding: .utf8) ?? "",
+                        timedOut: timeout
+                    )
+                )
+            }
+
+            handle.readabilityHandler = { fileHandle in
+                let chunk = fileHandle.availableData
+                if chunk.isEmpty { return }
+                lock.lock()
+                collected.append(chunk)
+                let tooLarge = collected.count > 1_000_000
+                lock.unlock()
+                if tooLarge { process.terminate() }
+            }
+
+            process.terminationHandler = { proc in
+                finish(proc.terminationStatus)
+            }
+
+            do {
+                try process.run()
+            } catch {
+                finish(-1)
+                return
+            }
+
+            DispatchQueue.global().asyncAfter(deadline: .now() + 30) {
+                if process.isRunning {
+                    lock.lock()
+                    timedOut = true
+                    lock.unlock()
+                    process.terminate()
+                }
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 35) {
+                if process.isRunning {
+                    kill(process.processIdentifier, SIGKILL)
+                }
             }
         }
     }
@@ -780,5 +930,40 @@ struct PluginRunnerView: View {
         case .openSettings: return "gearshape"
         case .runShortcut: return "command"
         }
+    }
+}
+
+private final class PluginHTTPDelegate: NSObject, URLSessionDataDelegate {
+    private let limit: Int
+    private let completion: (Data?, URLResponse?, Error?) -> Void
+    private var data = Data()
+    private var finished = false
+
+    init(limit: Int, completion: @escaping (Data?, URLResponse?, Error?) -> Void) {
+        self.limit = limit
+        self.completion = completion
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        self.data.append(data)
+        if self.data.count > limit {
+            dataTask.cancel()
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard !finished else { return }
+        finished = true
+        completion(data, task.response, error)
     }
 }

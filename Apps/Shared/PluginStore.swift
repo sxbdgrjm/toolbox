@@ -13,6 +13,7 @@ final class PluginStore: ObservableObject {
     }
 
     @Published private(set) var plugins: [InstalledPlugin] = []
+    @Published private(set) var loadFailures: [String] = []
 
     private let defaults = UserDefaults(suiteName: SharedKeys.suiteName)
     private let directory: URL
@@ -76,27 +77,41 @@ final class PluginStore: ObservableObject {
         )) ?? []
 
         var loaded: [InstalledPlugin] = []
+        var failures: [String] = []
         for url in urls.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
             let manifestURL = url.appendingPathComponent("plugin.json")
             guard let data = try? Data(contentsOf: manifestURL),
                   let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data),
                   (try? manifest.validate()) != nil
-            else { continue }
+            else {
+                failures.append(url.lastPathComponent)
+                NSLog("PluginStore: 插件加载失败 \(url.lastPathComponent)")
+                continue
+            }
             loaded.append(InstalledPlugin(manifest: manifest, directory: url))
         }
         plugins = loaded
+        loadFailures = failures
     }
 
     // MARK: 安装 / 删除
 
     @discardableResult
     func install(from url: URL) throws -> PluginManifest {
-        let data = try Data(contentsOf: url)
+        guard let data = try? Data(contentsOf: url) else {
+            throw PluginValidationError.unreadable
+        }
+        guard data.count <= 2 * 1024 * 1024 else {
+            throw PluginValidationError.unreadable
+        }
         return try install(data: data)
     }
 
     @discardableResult
     func install(data: Data) throws -> PluginManifest {
+        guard data.count <= 2 * 1024 * 1024 else {
+            throw PluginValidationError.unreadable
+        }
         let manifest: PluginManifest
         do {
             manifest = try JSONDecoder().decode(PluginManifest.self, from: data)
@@ -120,7 +135,11 @@ final class PluginStore: ObservableObject {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(manifest).write(to: manifestURL, options: .atomic)
 
-        defaults?.set(true, forKey: enabledKey(manifest.id))
+        // 新安装默认停用，由用户手动开启；覆盖安装保留用户原有开关。
+        if defaults?.object(forKey: enabledKey(manifest.id)) == nil {
+            defaults?.set(false, forKey: enabledKey(manifest.id))
+        }
+        pruneBackups(in: target)
         load()
         postChange()
         return manifest
@@ -144,6 +163,24 @@ final class PluginStore: ObservableObject {
     }
 
     // MARK: 私有
+
+    private func pruneBackups(in directory: URL) {
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        )) ?? []
+        let backups = files
+            .filter { $0.lastPathComponent.hasPrefix("plugin.json.bak-") }
+            .sorted { lhs, rhs in
+                let left = (try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                let right = (try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                return left > right
+            }
+        for backup in backups.dropFirst(3) {
+            try? FileManager.default.removeItem(at: backup)
+        }
+    }
 
     private func enabledKey(_ id: String) -> String {
         "plugin.\(id).enabled"

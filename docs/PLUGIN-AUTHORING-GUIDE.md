@@ -194,8 +194,8 @@ com.yourname.hello.toolboxplugin
 
 | `kind` | 做什么 | 必填 | 权限 |
 |---|---|---|---|
-| `read_file` | 读取文本文件并显示 | `path` | `files` |
-| `write_file` | 写入/追加文本文件 | `path`，可选 `text`、`append` | `files` |
+| `read_file` | 让用户选文件并显示 | 无（会弹选择器） | `files` |
+| `write_file` | 写入插件自己的 output/ | `path`（相对路径），可选 `text`、`append` | `files` |
 | `choose_file` | 打开文件选择器，输出路径 | 无，可选 `extensions` | `files` |
 | `notify` | 发系统通知，可延迟 | `text`，可选 `notifyTitle`、`delayMinutes` | `notifications` |
 | `speak` | 朗读文本 | `text`，可选 `rate` | `speech` |
@@ -205,7 +205,7 @@ com.yourname.hello.toolboxplugin
 | `branch` | 按字段条件走 then / else | `condition` + `then` / `else` | 子动作各自权限 |
 | `open_settings` | 打开系统设置 | 可选 `pane` | 无 |
 | `run_shortcut` | 运行快捷指令 | `shortcut` | 无 |
-| `shell` | 执行本机命令 | `command` | `shell`（每次确认） |
+| `shell` | 执行本机命令（30s 超时 / 1MB 输出上限） | `command` | `shell`（每次确认） |
 
 ### 自由布局（可选）
 
@@ -274,7 +274,7 @@ com.yourname.hello.toolboxplugin
 | `{{uuid}}` | 新 UUID |
 | `{{home}}` | 用户主目录 |
 | `{{username}}` | 当前用户名 |
-| `{{os}}` | 系统版本 |
+| `{{os}}` | 系统版本（属于本机信息，导入时提示） |
 | `{{app_version}}` | 工具箱版本 |
 
 没写对的变量会原样保留，例如 `{{unknown}}`。
@@ -378,7 +378,7 @@ com.yourname.hello.toolboxplugin
 
 设置 → 插件 →「导入插件…」→ 选择 `.toolboxplugin`。
 
-校验不通过会直接提示原因（缺少权限、动作缺字段、id 不合法等）。
+导入前会弹出确认（id、权限、动作、将访问的域名 / 快捷指令）；校验不通过会提示原因。新插件导入后默认停用，需要在列表里手动开启。
 
 ### 升级
 
@@ -404,6 +404,7 @@ com.yourname.hello.toolboxplugin
 | `apps` | 打开其他应用 |
 | `notifications` | 发系统通知（首次会请求授权） |
 | `speech` | 朗读文字 |
+| `shortcuts` | 运行快捷指令 |
 | `shell` | 执行本机命令（每次弹确认） |
 
 - 插件不能加载动态库、不能执行 Swift 代码；

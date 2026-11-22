@@ -13,6 +13,7 @@ enum PluginPermission: String, Codable, CaseIterable, Hashable {
     case apps
     case notifications
     case speech
+    case shortcuts
 
     var displayName: String {
         switch self {
@@ -23,6 +24,7 @@ enum PluginPermission: String, Codable, CaseIterable, Hashable {
         case .apps: return "应用"
         case .notifications: return "通知"
         case .speech: return "朗读"
+        case .shortcuts: return "快捷指令"
         }
     }
 }
@@ -137,8 +139,9 @@ struct PluginAction: Codable, Identifiable, Hashable {
         case .notify: return .notifications
         case .speak: return .speech
         case .openURL, .showText, .transform, .script, .sequence, .branch,
-             .openSettings, .runShortcut:
+             .openSettings:
             return nil
+        case .runShortcut: return .shortcuts
         }
     }
 }
@@ -275,6 +278,9 @@ extension PluginManifest {
         guard !actions.isEmpty else {
             throw PluginValidationError.emptyActions
         }
+        guard actions.count <= 100 else {
+            throw PluginValidationError.invalidLayout("动作数量超过 100 个")
+        }
 
         var fieldIDs = Set<String>()
         for field in fields {
@@ -299,7 +305,10 @@ extension PluginManifest {
             }
         }
 
-        func validateAction(_ action: PluginAction) throws {
+        func validateAction(_ action: PluginAction, depth: Int = 0) throws {
+            guard depth <= 5 else {
+                throw PluginValidationError.invalidLayout("动作嵌套超过 5 层")
+            }
             if let permission = action.requiredPermission,
                !permissions.contains(permission) {
                 throw PluginValidationError.missingPermission(permission, action.title)
@@ -344,14 +353,14 @@ extension PluginManifest {
                 guard let steps = action.steps, !steps.isEmpty else {
                     throw PluginValidationError.missingField(action.title, "steps")
                 }
-                for step in steps { try validateAction(step) }
+                for step in steps { try validateAction(step, depth: depth + 1) }
             case .branch:
                 guard let condition = action.condition else {
                     throw PluginValidationError.missingField(action.title, "condition")
                 }
                 try validateCondition(condition)
                 for step in (action.thenActions ?? []) + (action.elseActions ?? []) {
-                    try validateAction(step)
+                    try validateAction(step, depth: depth + 1)
                 }
             case .runShortcut:
                 guard let shortcut = action.shortcut, !shortcut.isEmpty else {

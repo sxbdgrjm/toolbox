@@ -57,8 +57,9 @@
 | `apps` | `open_app` |
 | `notifications` | `notify` |
 | `speech` | `speak` |
+| `shortcuts` | `run_shortcut` |
 
-导入时设置页会显示权限摘要；`shell` 动作执行前宿主还会再弹一次系统确认框。
+导入时设置页会显示权限摘要并弹出确认（列出 id、权限、动作、将访问的域名与快捷指令名）；新插件导入后默认停用。`shell` 动作执行前宿主还会显示完整命令并二次确认。
 
 ---
 
@@ -89,7 +90,7 @@
 
 ### 4.1 `open_url`
 
-必填 `url`；用系统默认浏览器打开。
+必填 `url`；仅允许 `http` / `https` / `mailto`，其他 scheme 会被拒绝。用系统默认浏览器打开。
 
 ```json
 { "id": "open", "title": "打开官网", "kind": "open_url", "url": "https://example.com/{{path}}" }
@@ -141,19 +142,15 @@
 | `body` | 可选；设置后默认 `Content-Type: application/json` |
 | `output` | `text` / `markdown` / `json`（JSON 会格式化） |
 
-需要 `network` 权限。
+需要 `network` 权限。仅允许公网 `http(s)`：会拒绝本机/内网地址（`127.*`、`10.*`、`192.168.*`、`172.16-31.*`、`169.254.*`、`localhost`），禁止重定向，响应上限 5MB。
 
 ### 4.9 `shell`
 
-必填 `command`；经 `/bin/sh -c` 执行，输出合并 stdout/stderr。需要 `shell` 权限，执行前有确认框。
+必填 `command`；经 `/bin/sh -c` 执行，输出合并 stdout/stderr。需要 `shell` 权限；执行前显示完整命令确认。超时 30 秒会被终止，输出上限 1MB，避免卡死或占满内存。
 
 ### 4.10 `read_file`
 
-必填 `path`；读取 UTF-8 文本并输出；需要 `files` 权限。
-
-```json
-{ "id": "read", "title": "读取文件", "kind": "read_file", "path": "~/.zshrc" }
-```
+需要 `files` 权限。**不会按插件给的路径直接读取**：会弹出系统文件选择器，由用户选择要读取的文件。`path` 字段仅作为提示保留。
 
 ### 4.11 `write_file`
 
@@ -163,10 +160,10 @@
 | `text` | 要写入的内容，支持变量 |
 | `append` | 可选 Bool，`true` 时追加而不是覆盖 |
 
-需要 `files` 权限。
+需要 `files` 权限。**只能写相对路径**，根目录固定为插件自己的 `output/`（`~/Library/Application Support/Toolbox/plugins/<id>/output`）；绝对路径或 `..` 越界会被拒绝。
 
 ```json
-{ "id": "save", "title": "保存记录", "kind": "write_file", "path": "~/Notes/inbox.md", "append": true, "text": "- [ ] {{text}}\n" }
+{ "id": "save", "title": "保存记录", "kind": "write_file", "path": "inbox.md", "append": true, "text": "- [ ] {{text}}\n" }
 ```
 
 ### 4.12 `choose_file`
@@ -258,7 +255,7 @@
 
 ### 4.17 `sequence`（顺序执行）
 
-`steps` 为动作数组，按顺序执行；每个子动作仍单独做权限检查。
+`steps` 为动作数组，按顺序执行；每个子动作仍单独做权限检查。最多嵌套 5 层，插件总动作数最多 100 个。
 
 ```json
 { "id": "seq", "title": "先复制再通知", "kind": "sequence",
@@ -362,7 +359,8 @@
 2. 用户 2：主 App → 插件 →「导入插件…」选择文件；
 3. 宿主校验 schemaVersion、id 格式、字段/动作 id 唯一、权限、动作必填字段；
 4. 成功后出现在首页卡片、设置页列表，可启用/停用/导出/删除；
-5. 安装位置：`~/Library/Application Support/Toolbox/plugins/<id>/plugin.json`。
+5. 安装位置：`~/Library/Application Support/Toolbox/plugins/<id>/plugin.json`；
+6. 文件大小上限 2MB，新导入的插件**默认停用**，需在设置页手动开启。
 
 同名 `id` 再次导入会覆盖，旧版本备份为 `plugin.json.bak-<时间戳>`。
 

@@ -49,7 +49,7 @@ cd ~/Desktop/toolbox
 | 登录项 | **已实现** | 主 App → 数据与启动 | 「开机自动启动」开关（SMAppService） |
 | 数据备份 | **已实现** | 主 App → 数据与启动 | 导出/导入 JSON（不含 API Key） |
 | 剪贴板历史 | **未实现** | 无 | 规划中 |
-| 插件 | **已实现** | 主 App → 插件 / 首页卡片 | 导入 `.toolboxplugin`；21 种动作、自由布局、脚本/流程、7 类权限 |
+| 插件 | **已实现** | 主 App → 插件 / 首页卡片 | 导入 `.toolboxplugin`；21 种动作、自由布局、脚本/流程、8 类权限 |
 
 ### 悬浮窗操作速查
 
@@ -96,14 +96,14 @@ cd ~/Desktop/toolbox
 
 ## 写一个插件（v0.4 新增）
 
-插件就是一个 JSON 文件（后缀 `.toolboxplugin`），由宿主解释其中的**字段**和**动作**，不执行任意代码。
+插件就是一个 JSON 文件（后缀 `.toolboxplugin`），由宿主解释其中的**字段、布局和动作**；不加载第三方代码或动态库。唯一能执行命令的是 `shell` 动作，每次运行前都会显示完整命令并要求确认。
 
 1. 按 [docs/PLUGIN-SPEC.md](docs/PLUGIN-SPEC.md) 写 JSON（可参考 [示例](docs/plugins/com.example.hello.toolboxplugin)）；
 2. 主 App → **插件** →「导入插件…」选择文件；
 3. 插件出现在首页卡片与设置页列表，可启用/停用、导出、删除；
 4. 把 `.toolboxplugin` 发给别人，对方同样导入即可。
 
-支持的动作：`open_url` / `open_path` / `copy` / `paste` / `show_text` / `http` / `shell`；变量 `{{字段}}`、`{{date}}`、`{{clipboard}}` 等会展开。网络、剪贴板、文件、Shell 都需要在 `permissions` 里声明，`shell` 执行前还会二次确认。
+共 21 种动作，完整列表见 [docs/PLUGIN-SPEC.md](docs/PLUGIN-SPEC.md)。变量 `{{字段}}`、`{{date}}`、`{{clipboard}}` 等会展开。网络、剪贴板、文件、应用、通知、朗读、快捷指令、Shell 都需要在 `permissions` 里声明；`open_url` 只允许 http/https/mailto，`shell` 执行前二次确认，`read_file` 由用户选文件，`write_file` 只能写插件自己的 output 目录。新插件导入后默认停用。
 
 ## 权限与隐私
 

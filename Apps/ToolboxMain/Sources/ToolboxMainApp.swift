@@ -1074,6 +1074,13 @@ struct SettingsView: View {
                     )
                 }
 
+                if !pluginStore.loadFailures.isEmpty {
+                    Text("有 \(pluginStore.loadFailures.count) 个插件加载失败：\(pluginStore.loadFailures.joined(separator: "、"))")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Color(hex: 0xFF9F0A))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 if !pluginStatus.isEmpty {
                     Text(pluginStatus)
                         .font(.system(size: 10))
@@ -1094,12 +1101,54 @@ struct SettingsView: View {
             .json,
         ]
         guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        guard let data = try? Data(contentsOf: url),
+              data.count <= 2 * 1024 * 1024,
+              let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data),
+              (try? manifest.validate()) != nil
+        else {
+            pluginStatus = "导入失败：文件无效、超过 2MB 或协议校验未通过"
+            return
+        }
+
+        let hosts = pluginHosts(in: manifest)
+        let shortcuts = manifest.actions.compactMap { $0.kind == .runShortcut ? $0.shortcut : nil }
+        var details = [
+            "id：\(manifest.id)",
+            "权限：\(manifest.permissionSummary)",
+            "动作：\(manifest.actions.map(\.title).joined(separator: "、"))",
+        ]
+        if !hosts.isEmpty {
+            details.append("将访问：\(hosts.joined(separator: "、"))")
+        }
+        if !shortcuts.isEmpty {
+            details.append("将运行快捷指令：\(shortcuts.joined(separator: "、"))")
+        }
+        details.append("导入后默认停用，需在列表里手动启用。")
+
+        let alert = NSAlert()
+        alert.messageText = "导入插件「\(manifest.name)」？"
+        alert.informativeText = details.joined(separator: "\n")
+        alert.addButton(withTitle: "导入")
+        alert.addButton(withTitle: "取消")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
         do {
-            let manifest = try pluginStore.install(from: url)
-            pluginStatus = "已导入：\(manifest.name)（\(manifest.id)）"
+            let installed = try pluginStore.install(data: data)
+            pluginStatus = "已导入并停用：\(installed.name)，在列表里开启后生效"
         } catch {
             pluginStatus = "导入失败：\(error.localizedDescription)"
         }
+    }
+
+    private func pluginHosts(in manifest: PluginManifest) -> [String] {
+        var hosts: [String] = []
+        for action in manifest.actions where action.kind == .http {
+            if let raw = action.url, let host = URL(string: raw)?.host, !hosts.contains(host) {
+                hosts.append(host)
+            }
+        }
+        return hosts
     }
 
     private func exportPlugin(_ plugin: PluginStore.InstalledPlugin) {
