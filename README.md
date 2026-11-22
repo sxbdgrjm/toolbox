@@ -49,7 +49,7 @@ cd ~/Desktop/toolbox
 | 登录项 | **已实现** | 主 App → 数据与启动 | 「开机自动启动」开关（SMAppService） |
 | 数据备份 | **已实现** | 主 App → 数据与启动 | 导出/导入 JSON（不含 API Key） |
 | 剪贴板历史 | **未实现** | 无 | 规划中 |
-| 模块协议 | **未实现** | 无 | 当前是 `ModuleKind` 枚举 + switch，非动态插件 |
+| 插件 | **已实现** | 主 App → 插件 / 首页卡片 | 导入 `.toolboxplugin`；JSON 声明字段 + 动作；网络/剪贴板/文件/Shell 权限 |
 
 ### 悬浮窗操作速查
 
@@ -92,7 +92,18 @@ cd ~/Desktop/toolbox
 
 ### 与 Raycast / Alfred 的取舍
 
-本项目不是 Raycast / Alfred 的插件生态替代品。差异在于“非激活悬浮窗 + 六模块同屏 + 主题化外观”；代价是模块固定、无插件协议、未公证。
+本项目不是 Raycast / Alfred 的插件生态替代品。差异在于“非激活悬浮窗 + 六模块同屏 + 主题化外观”；代价是插件为 JSON 声明式、不支持第三方原生代码，且未公证。
+
+## 写一个插件（v0.4 新增）
+
+插件就是一个 JSON 文件（后缀 `.toolboxplugin`），由宿主解释其中的**字段**和**动作**，不执行任意代码。
+
+1. 按 [docs/PLUGIN-SPEC.md](docs/PLUGIN-SPEC.md) 写 JSON（可参考 [示例](docs/plugins/com.example.hello.toolboxplugin)）；
+2. 主 App → **插件** →「导入插件…」选择文件；
+3. 插件出现在首页卡片与设置页列表，可启用/停用、导出、删除；
+4. 把 `.toolboxplugin` 发给别人，对方同样导入即可。
+
+支持的动作：`open_url` / `open_path` / `copy` / `paste` / `show_text` / `http` / `shell`；变量 `{{字段}}`、`{{date}}`、`{{clipboard}}` 等会展开。网络、剪贴板、文件、Shell 都需要在 `permissions` 里声明，`shell` 执行前还会二次确认。
 
 ## 权限与隐私
 
@@ -107,7 +118,7 @@ cd ~/Desktop/toolbox
 ## 已知限制
 
 - **未公证**：ad-hoc 签名，首次打开如被 Gatekeeper 拦截，右键 →「打开」；重新构建/移动路径后需重新授权辅助功能；
-- **模块非插件化**：`ModuleKind` 枚举 + switch，尚无 `ToolboxModule` 协议与动态加载；
+- **内置模块固定为六项**；新功能通过 JSON 插件扩展，不能加载第三方 Swift 代码或动态库；
 - **计算器无科学函数/单位换算**；
 - **全局搜索不含闹钟/计时器**；
 - `docs/01–05` 是 2026-10-31 的**历史规划稿**，与当前实现不一致，实现以本 README、DEVLOG 与代码为准（已加历史稿标记）。
@@ -160,6 +171,10 @@ codesign --verify --deep --strict /Applications/ToolboxAgent.app
 |---|---|---|
 | ![calc](docs/assets/preview-module-calculator.png) | ![ai](docs/assets/preview-module-ai.png) | ![settings](docs/assets/preview-settings.png) |
 
+| 插件卡片 | 插件运行器 |
+|---|---|
+| ![plugin-home](docs/assets/preview-plugin-home.png) | ![plugin-runner](docs/assets/preview-plugin-runner.png) |
+
 | 计时器 | 深色 / 加高 | 窗口徽标 |
 |---|---|---|
 | ![timer](docs/assets/preview-timer-frosted.png) | ![dark](docs/assets/preview-frosted-dark.png) | ![ball](docs/assets/preview-ball.png) |
@@ -208,6 +223,8 @@ toolbox/
 | [docs/history/2026-11-21-代码审查与产品优化建议.md](docs/history/2026-11-21-代码审查与产品优化建议.md) | 完整审查报告（P0/P1/P2、视觉与功能建议） | 历史快照 |
 | [docs/06-visual-refresh.md](docs/06-visual-refresh.md) | 2026-11-07 视觉重设计说明 | 参考 |
 | [docs/01-architecture.md](docs/01-architecture.md) | 早期架构规划（双进程/窗口/粘贴/存储） | **历史稿** |
+| [docs/PLUGIN-SPEC.md](docs/PLUGIN-SPEC.md) | **插件协议 v1**：字段、动作、权限、分享与导入 | 写插件前必读 |
+| [docs/plugins/](docs/plugins/) | 可导入的示例插件（问候 / HTTP 状态） | 快速试导入 |
 | [docs/02-plugin-protocol.md](docs/02-plugin-protocol.md) | 早期模块协议规划（未实现） | **历史稿** |
 | [docs/03-mvp-plan.md](docs/03-mvp-plan.md) | 早期里程碑与验收 | **历史稿** |
 | [docs/04-theme-and-motion.md](docs/04-theme-and-motion.md) | 早期主题与动效规划 | **历史稿** |

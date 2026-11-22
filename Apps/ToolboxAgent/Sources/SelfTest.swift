@@ -19,6 +19,7 @@ enum SelfTest {
                 store: previewData.paste,
                 launcherStore: previewData.launcher,
                 aiStore: previewData.ai,
+                pluginStore: previewData.plugin,
                 actions: actions
             )
         )
@@ -61,6 +62,7 @@ enum SelfTest {
         if !testHeightMigration() { passed = false }
         if !testTemplateVariables() { passed = false }
         if !testExportExcludesKey() { passed = false }
+        if !testPluginProtocol() { passed = false }
 
         renderPreviews()
         return passed
@@ -301,6 +303,58 @@ enum SelfTest {
     }
 
     @MainActor
+    private static func testPluginProtocol() -> Bool {
+        let json = #"""
+        {
+          "schemaVersion": 1,
+          "id": "com.example.hello",
+          "name": "示例插件",
+          "version": "1.0.0",
+          "description": "测试用",
+          "permissions": ["clipboard"],
+          "fields": [{"id": "name", "label": "名字", "defaultValue": "世界"}],
+          "actions": [
+            {"id": "copy", "title": "复制问候", "kind": "copy", "text": "你好，{{name}}"}
+          ]
+        }
+        """#
+        guard let data = json.data(using: .utf8),
+              let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data),
+              (try? manifest.validate()) != nil
+        else {
+            print("[selftest] plugin protocol: decode/validate failed")
+            return false
+        }
+
+        let rendered = PluginTemplate.render(
+            "你好，{{name}}",
+            values: ["name": "测试"]
+        )
+        let unknownKept = PluginTemplate.render("{{unknown}}", values: [:]) == "{{unknown}}"
+
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("toolbox-plugin-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = PluginStore(directory: dir, observesChanges: false)
+        var installed = true
+        do {
+            try store.install(data: data)
+            installed = store.plugins.count == 1 && store.isEnabled(manifest.id)
+            store.setEnabled(manifest.id, false)
+            installed = installed && !store.isEnabled(manifest.id)
+            try store.uninstall(id: manifest.id)
+            installed = installed && store.plugins.isEmpty
+        } catch {
+            print("[selftest] plugin protocol: install failed \(error)")
+            installed = false
+        }
+
+        let ok = rendered == "你好，测试" && unknownKept && installed
+        print("[selftest] plugin protocol -> \(ok ? "OK" : "FAIL")")
+        return ok
+    }
+
+    @MainActor
     private static func renderPreviews() {
         // 首页：三套主题 + 深色 + 加高
         renderPreview(theme: .flat, name: "preview-flat.png")
@@ -330,6 +384,7 @@ enum SelfTest {
         renderBallPreview(theme: .custom, name: "preview-ball-custom.png", shadow: true)
 
         renderMarkdownPreview()
+        renderPluginPreview()
         renderAlarmPopupPreview()
         renderAlarmEditorPreview()
 
@@ -340,7 +395,7 @@ enum SelfTest {
     }
 
     @MainActor
-    private static func previewStores() -> (paste: PasteStore, launcher: LauncherStore, ai: AIChatStore) {
+    private static func previewStores() -> (paste: PasteStore, launcher: LauncherStore, ai: AIChatStore, plugin: PluginStore) {
         // 预览只能用合成数据 + 临时目录，绝不读取用户真实数据（避免把对话/路径写进仓库图片）。
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("toolbox-preview-\(UUID().uuidString)", isDirectory: true)
@@ -368,7 +423,11 @@ enum SelfTest {
                 ai.finishMessage(in: id, id: messageID, status: .completed)
             }
         }
-        return (paste, launcher, ai)
+        let plugin = PluginStore(
+            directory: dir.appendingPathComponent("plugins", isDirectory: true),
+            observesChanges: false
+        )
+        return (paste, launcher, ai, plugin)
     }
 
     @MainActor
@@ -402,6 +461,7 @@ enum SelfTest {
         let previewData = previewStores()
         let (paste, launcher) = (previewData.paste, previewData.launcher)
         let aiStore = previewData.ai
+        let pluginStore = previewData.plugin
         let alarmStore = AlarmStore(loadsFromDisk: false)
         alarmStore.fillSamplesForPreview()
         let content = ZStack {
@@ -412,6 +472,7 @@ enum SelfTest {
                 launcherStore: launcher,
                 alarmStore: alarmStore,
                 aiStore: aiStore,
+                pluginStore: pluginStore,
                 actions: PanelActions(),
                 solidBackground: false,
                 isPreview: true
@@ -430,6 +491,73 @@ enum SelfTest {
         )
     }
 
+
+    @MainActor
+    private static func renderPluginPreview() {
+        let theme = ThemeTokens.tokens(for: .frosted)
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("toolbox-plugin-preview-\(UUID().uuidString)", isDirectory: true)
+        let store = PluginStore(directory: dir, observesChanges: false)
+        let json = #"""
+        {
+          "schemaVersion": 1,
+          "id": "com.example.hello",
+          "name": "问候生成器",
+          "version": "1.0.0",
+          "author": "toolbox",
+          "description": "输入名字，生成一句问候并复制到剪贴板。",
+          "icon": "hand.wave",
+          "tint": "F59E0B",
+          "permissions": ["clipboard"],
+          "fields": [
+            { "id": "name", "label": "名字", "kind": "text", "placeholder": "输入名字", "defaultValue": "世界" }
+          ],
+          "actions": [
+            { "id": "preview", "title": "预览问候", "kind": "show_text", "systemImage": "eye", "text": "你好，{{name}}！今天是 {{date}}。" },
+            { "id": "copy", "title": "复制问候", "kind": "copy", "systemImage": "doc.on.doc", "text": "你好，{{name}}！—— 来自工具箱插件" }
+          ]
+        }
+        """#
+        guard let data = json.data(using: .utf8), (try? store.install(data: data)) != nil else { return }
+
+        let previewData = previewStores()
+        let alarmStore = AlarmStore(loadsFromDisk: false)
+
+        func render(_ model: PanelModel, name: String) {
+            let content = ZStack {
+                PreviewWallpaper(dark: false)
+                PanelView(
+                    model: model,
+                    store: previewData.paste,
+                    launcherStore: previewData.launcher,
+                    alarmStore: alarmStore,
+                    aiStore: previewData.ai,
+                    pluginStore: store,
+                    actions: PanelActions(),
+                    solidBackground: false,
+                    isPreview: true
+                )
+                .frame(width: theme.panelSize.width, height: theme.panelSize.height)
+                .clipShape(RoundedRectangle(cornerRadius: theme.cornerRadius, style: .continuous))
+                .shadow(color: .black.opacity(0.24), radius: 18, y: 9)
+            }
+            .frame(width: theme.panelSize.width + 56, height: theme.panelSize.height + 56)
+            writePNG(
+                content,
+                name: name,
+                size: CGSize(width: theme.panelSize.width + 56, height: theme.panelSize.height + 56)
+            )
+        }
+
+        let home = PanelModel()
+        home.themeKind = .frosted
+        render(home, name: "preview-plugin-home.png")
+
+        let runner = PanelModel()
+        runner.themeKind = .frosted
+        runner.activePluginID = "com.example.hello"
+        render(runner, name: "preview-plugin-runner.png")
+    }
     @MainActor
     private static func renderMarkdownPreview() {
         let theme = ThemeTokens.tokens(for: .frosted)

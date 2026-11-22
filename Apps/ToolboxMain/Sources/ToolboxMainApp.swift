@@ -342,6 +342,8 @@ struct SettingsView: View {
 
     @StateObject private var visibility = VisibilityTracker()
     @StateObject private var keyStatus = AIKeyStatusTracker()
+    @StateObject private var pluginStore = PluginStore.shared
+    @State private var pluginStatus = ""
     @StateObject private var panelState = PanelStateTracker()
     @StateObject private var transfer = DataTransferStatus()
 
@@ -528,6 +530,7 @@ struct SettingsView: View {
                 }
                 appearanceSection
                 moduleSection
+                pluginSection
                 panelSection
                 aiSection
                 dataSection
@@ -974,6 +977,152 @@ struct SettingsView: View {
     }
 
     // MARK: AI
+
+    private var pluginSection: some View {
+        SettingsSectionCard(
+            symbol: "puzzlepiece.extension.fill",
+            title: "插件",
+            subtitle: "导入 .toolboxplugin · 声明式字段与动作",
+            tint: accent
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("已安装 \(pluginStore.plugins.count) 个插件")
+                            .font(.system(size: 12, weight: .medium))
+                        Text("插件只包含 JSON 声明，不执行任意代码；来源与权限自担。")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    SettingsGhostButton(title: "导入插件…", symbol: "square.and.arrow.down") {
+                        importPlugin()
+                    }
+                    SettingsGhostButton(title: "打开目录", symbol: "folder") {
+                        try? FileManager.default.createDirectory(
+                            at: PluginStore.defaultDirectory,
+                            withIntermediateDirectories: true
+                        )
+                        NSWorkspace.shared.open(PluginStore.defaultDirectory)
+                    }
+                }
+
+                if pluginStore.plugins.isEmpty {
+                    Text("还没有插件。用文本编辑器按 docs/PLUGIN-SPEC.md 写一个 JSON，后缀改成 .toolboxplugin 即可分享给别人导入。")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(Array(pluginStore.plugins.enumerated()), id: \.element.id) { index, plugin in
+                            HStack(spacing: 10) {
+                                SettingsIconTile(
+                                    symbol: plugin.manifest.displayIcon,
+                                    gradient: [Color(hexValue: plugin.manifest.displayTintHex), Color(hexValue: plugin.manifest.displayTintHex).opacity(0.7)],
+                                    size: 28,
+                                    symbolSize: 12,
+                                    symbolColor: .white,
+                                    borderColor: .white.opacity(0.2),
+                                    glowOpacity: 0.2
+                                )
+
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(plugin.manifest.name)
+                                        .font(.system(size: 12, weight: .medium))
+                                    Text("v\(plugin.manifest.version) · \(plugin.manifest.id) · \(plugin.manifest.permissionSummary)")
+                                        .font(.system(size: 9.5))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+
+                                Spacer(minLength: 6)
+
+                                Toggle("", isOn: Binding(
+                                    get: { pluginStore.isEnabled(plugin.id) },
+                                    set: { pluginStore.setEnabled(plugin.id, $0) }
+                                ))
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .controlSize(.mini)
+
+                                Button("导出") {
+                                    exportPlugin(plugin)
+                                }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+
+                                Button("删除") {
+                                    deletePlugin(plugin)
+                                }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 10))
+                                .foregroundStyle(Color(hex: 0xD7263D))
+                            }
+                            .padding(.vertical, 7)
+                            .padding(.horizontal, 10)
+
+                            if index != pluginStore.plugins.count - 1 {
+                                Divider().opacity(0.5).padding(.leading, 48)
+                            }
+                        }
+                    }
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Color.primary.opacity(0.045))
+                    )
+                }
+
+                if !pluginStatus.isEmpty {
+                    Text(pluginStatus)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private func importPlugin() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [
+            UTType(filenameExtension: PluginStore.pluginFileExtension) ?? .json,
+            .json,
+        ]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let manifest = try pluginStore.install(from: url)
+            pluginStatus = "已导入：\(manifest.name)（\(manifest.id)）"
+        } catch {
+            pluginStatus = "导入失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func exportPlugin(_ plugin: PluginStore.InstalledPlugin) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "\(plugin.manifest.id).\(PluginStore.pluginFileExtension)"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try pluginStore.exportData(for: plugin.id)
+            try data.write(to: url, options: .atomic)
+            pluginStatus = "已导出：\(url.lastPathComponent)"
+        } catch {
+            pluginStatus = "导出失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func deletePlugin(_ plugin: PluginStore.InstalledPlugin) {
+        do {
+            try pluginStore.uninstall(id: plugin.id)
+            pluginStatus = "已删除：\(plugin.manifest.name)"
+        } catch {
+            pluginStatus = "删除失败：\(error.localizedDescription)"
+        }
+    }
 
     private var aiSection: some View {
         SettingsSectionCard(

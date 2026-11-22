@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "com.example.httpstatus",
+  "name": "HTTP 状态查询",
+  "version": "1.0.0",
+  "author": "toolbox",
+  "description": "查询 httpbin 状态码，演示 network 权限与 http 动作。",
+  "icon": "network",
+  "tint": "0EA5E9",
+  "permissions": ["network"],
+  "fields": [
+    {
+      "id": "code",
+      "label": "状态码",
+      "kind": "number",
+      "defaultValue": "200"
+    }
+  ],
+  "actions": [
+    {
+      "id": "fetch",
+      "title": "请求 httpbin",
+      "kind": "http",
+      "systemImage": "arrow.down.circle",
+      "url": "https://httpbin.org/status/{{code}}",
+      "method": "GET",
+      "output": "text"
+    }
+  ]
+}

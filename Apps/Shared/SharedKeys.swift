@@ -39,6 +39,7 @@ enum SharedKeys {
     static let aiKeySavedNotification = "local.toolbox.aiKeySaved"
     static let aiHasKey = "ai.hasKey"
     static let aiConfigChangedNotification = "local.toolbox.aiConfigChanged"
+    static let pluginsChangedNotification = "local.toolbox.pluginsChanged"
 
     static func moduleEnabledKey(_ moduleID: String) -> String {
         "module.\(moduleID).enabled"

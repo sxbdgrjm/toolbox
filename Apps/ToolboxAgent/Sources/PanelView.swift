@@ -45,6 +45,7 @@ struct PanelView: View {
     @ObservedObject var launcherStore: LauncherStore
     @ObservedObject var alarmStore: AlarmStore = AlarmStore.shared
     var aiStore: AIChatStore = .shared
+    @ObservedObject var pluginStore: PluginStore = .shared
     let actions: PanelActions
     var solidBackground: Bool = false
     var isPreview: Bool = false
@@ -68,6 +69,7 @@ struct PanelView: View {
                             launcherStore: launcherStore,
                             alarmStore: alarmStore,
                             aiStore: aiStore,
+                            pluginStore: pluginStore,
                             actions: actions,
                             theme: theme,
                             isPreview: isPreview
@@ -269,6 +271,7 @@ struct ExpandedView: View {
     @ObservedObject var launcherStore: LauncherStore
     @ObservedObject var alarmStore: AlarmStore = AlarmStore.shared
     var aiStore: AIChatStore = .shared
+    @ObservedObject var pluginStore: PluginStore = .shared
     let actions: PanelActions
     let theme: ThemeTokens
     var isPreview: Bool = false
@@ -304,6 +307,33 @@ struct ExpandedView: View {
                         .font(.system(size: 14, weight: .semibold, design: theme.fontDesign))
                         .foregroundStyle(theme.primaryText)
                     Text("模板 · 启动项 · 模块 · 操作")
+                        .font(.system(size: 10, design: theme.fontDesign))
+                        .foregroundStyle(theme.secondaryText)
+                        .lineLimit(1)
+                }
+            } else if let pluginID = model.activePluginID,
+                      let plugin = pluginStore.plugin(id: pluginID) {
+                IconActionButton(
+                    symbol: "chevron.left",
+                    theme: theme,
+                    size: 28,
+                    help: "返回模块列表"
+                ) {
+                    withAnimation(.easeOut(duration: 0.16)) { model.activePluginID = nil }
+                }
+
+                IconTile(
+                    symbol: plugin.manifest.displayIcon,
+                    tint: Color(hexValue: plugin.manifest.displayTintHex),
+                    theme: theme,
+                    size: 30
+                )
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(plugin.manifest.name)
+                        .font(.system(size: 14, weight: .semibold, design: theme.fontDesign))
+                        .foregroundStyle(theme.primaryText)
+                    Text("插件 · v\(plugin.manifest.version)")
                         .font(.system(size: 10, design: theme.fontDesign))
                         .foregroundStyle(theme.secondaryText)
                         .lineLimit(1)
@@ -350,7 +380,7 @@ struct ExpandedView: View {
 
             Spacer(minLength: 6)
 
-            if !model.isSearching, model.activeModule == nil {
+            if !model.isSearching, model.activeModule == nil, model.activePluginID == nil {
                 IconActionButton(symbol: "magnifyingglass", theme: theme, help: "搜索（⌘F）") {
                     openSearch()
                 }
@@ -389,8 +419,10 @@ struct ExpandedView: View {
         if model.isManagingModules {
             return "点卡片开关模块 · 再点一次完成"
         }
-        let count = ModuleKind.allCases.filter { model.isModuleEnabled($0) }.count
-        return "\(count) 个模块已就绪 · 点击卡片进入"
+        let builtin = ModuleKind.allCases.filter { model.isModuleEnabled($0) }.count
+        let plugins = pluginStore.enabledPlugins.count
+        let count = builtin + plugins
+        return "\(count) 个模块 / 插件已就绪 · 点击卡片进入"
     }
 
     // MARK: 内容
@@ -409,6 +441,21 @@ struct ExpandedView: View {
                     closeSearch()
                 }
                 .transition(.opacity)
+            } else if let pluginID = model.activePluginID,
+                      let plugin = pluginStore.plugin(id: pluginID) {
+                PluginRunnerView(
+                    manifest: plugin.manifest,
+                    theme: theme,
+                    actions: actions,
+                    onNotify: { model.setStatus($0) }
+                )
+                .onDisappear { actions.resignKey() }
+                .transition(
+                    .asymmetric(
+                        insertion: .opacity.combined(with: .offset(y: 8)),
+                        removal: .opacity
+                    )
+                )
             } else if let module = model.activeModule {
                 detail(module)
                     .onDisappear { actions.resignKey() }
@@ -425,6 +472,7 @@ struct ExpandedView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(.easeOut(duration: 0.16), value: model.activeModule)
+        .animation(.easeOut(duration: 0.16), value: model.activePluginID)
         .animation(.easeOut(duration: 0.14), value: model.isSearching)
     }
 
@@ -449,8 +497,19 @@ struct ExpandedView: View {
         let visibleModules = model.isManagingModules
             ? ModuleKind.allCases
             : ModuleKind.allCases.filter { model.isModuleEnabled($0) }
+        let visiblePlugins = model.isManagingModules
+            ? pluginStore.plugins
+            : pluginStore.enabledPlugins
 
-        if visibleModules.isEmpty {
+        // 7–9 个时压缩卡片高度，尽量一屏放下；更多时回落到滚动
+        let totalCount = visibleModules.count + visiblePlugins.count
+        let rows = max(1, Int(ceil(Double(totalCount) / Double(columnCount))))
+        let availableHeight = max(theme.panelSize.height - 100, 220)
+        let dynamicHeight = (availableHeight - columnSpacing * CGFloat(rows - 1)) / CGFloat(rows)
+        let gridCardHeight = min(cardHeight, max(84, dynamicHeight))
+        let compactCard = gridCardHeight < 112
+
+        if visibleModules.isEmpty && visiblePlugins.isEmpty {
             emptyState
         } else {
             // 正方形面板下用 3×2 铺满，比例更接近方块；窄面板仍用 2 列滚动
@@ -466,6 +525,7 @@ struct ExpandedView: View {
                         ModuleCardView(
                             module: module,
                             theme: theme,
+                            compact: compactCard,
                             isManaging: model.isManagingModules,
                             isEnabled: model.isModuleEnabled(module),
                             badge: badge(for: module)
@@ -478,13 +538,34 @@ struct ExpandedView: View {
                                 }
                             }
                         }
-                        .frame(height: cardHeight)
+                        .frame(height: gridCardHeight)
                     }
 
-                    if visibleModules.count % columnCount != 0 {
-                        ForEach(0..<(columnCount - visibleModules.count % columnCount), id: \.self) { _ in
+                    ForEach(visiblePlugins) { plugin in
+                        PluginCardView(
+                            manifest: plugin.manifest,
+                            theme: theme,
+                            compact: compactCard,
+                            isManaging: model.isManagingModules,
+                            isEnabled: pluginStore.isEnabled(plugin.id)
+                        ) {
+                            if model.isManagingModules {
+                                pluginStore.setEnabled(plugin.id, !pluginStore.isEnabled(plugin.id))
+                            } else {
+                                withAnimation(.easeOut(duration: 0.16)) {
+                                    model.activePluginID = plugin.id
+                                    model.activeModule = nil
+                                }
+                            }
+                        }
+                        .frame(height: gridCardHeight)
+                    }
+
+                    let totalVisible = visibleModules.count + visiblePlugins.count
+                    if totalVisible % columnCount != 0 {
+                        ForEach(0..<(columnCount - totalVisible % columnCount), id: \.self) { _ in
                             Color.clear
-                                .frame(height: cardHeight)
+                                .frame(height: gridCardHeight)
                                 .allowsHitTesting(false)
                         }
                     }
@@ -584,6 +665,9 @@ struct ExpandedView: View {
     // MARK: 底部
 
     private var footerHint: String {
+        if model.activePluginID != nil {
+            return "插件 · 按 manifest 声明的字段与动作运行"
+        }
         switch model.activeModule {
         case .paste: return "拖动标题移动 · 点「粘贴」插入模板"
         case .launcher: return "拖动标题移动 · 点条目打开"
@@ -615,6 +699,7 @@ struct ExpandedView: View {
 private struct ModuleCardView: View {
     let module: ModuleKind
     let theme: ThemeTokens
+    var compact: Bool = false
     let isManaging: Bool
     let isEnabled: Bool
     let badge: String
@@ -640,12 +725,12 @@ private struct ModuleCardView: View {
     private var stackedContent: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 8) {
-                IconTile(symbol: module.symbol, tint: module.tint, theme: theme, size: 34)
+                IconTile(symbol: module.symbol, tint: module.tint, theme: theme, size: compact ? 28 : 34)
                 Spacer(minLength: 0)
                 trailingAccessory
             }
 
-            Spacer(minLength: 8)
+            Spacer(minLength: compact ? 3 : 8)
 
             Text(module.title)
                 .font(.system(size: 13.5, weight: .semibold, design: theme.fontDesign))
@@ -654,11 +739,11 @@ private struct ModuleCardView: View {
             Text(module.homeSubtitle)
                 .font(.system(size: 10, design: theme.fontDesign))
                 .foregroundStyle(theme.secondaryText)
-                .lineLimit(2)
+                .lineLimit(compact ? 1 : 2)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 2)
 
-            Spacer(minLength: 6)
+            Spacer(minLength: compact ? 3 : 6)
 
             Text(badge)
                 .font(.system(size: 9.5, weight: .medium, design: theme.fontDesign))
@@ -678,5 +763,73 @@ private struct ModuleCardView: View {
                 .foregroundStyle(theme.tertiaryText)
                 .offset(x: hovering ? 2 : 0)
         }
+    }
+}
+
+// MARK: - 插件卡片
+
+private struct PluginCardView: View {
+    let manifest: PluginManifest
+    let theme: ThemeTokens
+    var compact: Bool = false
+    let isManaging: Bool
+    let isEnabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top, spacing: 8) {
+                    IconTile(
+                        symbol: manifest.displayIcon,
+                        tint: Color(hexValue: manifest.displayTintHex),
+                        theme: theme,
+                        size: 34
+                    )
+                    Spacer(minLength: 0)
+                    if isManaging {
+                        Image(systemName: isEnabled ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(isEnabled ? theme.accent : theme.tertiaryText)
+                    } else {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(theme.tertiaryText)
+                    }
+                }
+
+                Spacer(minLength: compact ? 3 : 8)
+
+                Text(manifest.name)
+                    .font(.system(size: 13.5, weight: .semibold, design: theme.fontDesign))
+                    .foregroundStyle(theme.primaryText)
+                    .lineLimit(1)
+
+                if let description = manifest.description, !description.isEmpty {
+                    Text(description)
+                        .font(.system(size: 10, design: theme.fontDesign))
+                        .foregroundStyle(theme.secondaryText)
+                        .lineLimit(compact ? 1 : 2)
+                        .padding(.top, 2)
+                }
+
+                Spacer(minLength: compact ? 3 : 6)
+
+                HStack(spacing: 4) {
+                    Image(systemName: "puzzlepiece.extension")
+                        .font(.system(size: 8.5))
+                    Text("插件 · v\(manifest.version)")
+                        .font(.system(size: 9.5, weight: .medium, design: theme.fontDesign))
+                }
+                .foregroundStyle(theme.tertiaryText)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .contentShape(RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .cardSurface(theme, glow: theme.cardGlow ? Color(hexValue: manifest.displayTintHex) : nil)
+        .opacity(isManaging && !isEnabled ? 0.55 : 1)
+        .help(isManaging ? "点击开启 / 关闭该插件" : manifest.name)
     }
 }
