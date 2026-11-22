@@ -62,7 +62,6 @@ enum SelfTest {
         if !testSearchEndpointNormalization() { passed = false }
         if !testCalculatorPercentage() { passed = false }
         if !testHeightMigration() { passed = false }
-        if !testTemplateVariables() { passed = false }
         if !testExportExcludesKey() { passed = false }
         if !testPluginProtocol() { passed = false }
         if !testPluginLayoutAndScript() { passed = false }
@@ -256,20 +255,6 @@ enum SelfTest {
             && missing == PanelMetrics.defaultHeight
             && isSquare
         print("[selftest] height migration: legacy = \(legacy), customized = \(customized), missing = \(missing) -> \(ok ? "OK" : "FAIL")")
-        return ok
-    }
-
-    @MainActor
-    private static func testTemplateVariables() -> Bool {
-        let clipboard = "clipboard-value"
-        let expanded = TemplateVariables.expand(
-            "日期 {{date}} / 未知 {{unknown}} / 板 {{clipboard}}",
-            clipboard: clipboard
-        )
-        let ok = expanded.contains("{{unknown}}")
-            && expanded.contains(clipboard)
-            && !expanded.contains("{{date}}")
-        print("[selftest] template variables -> \(ok ? "OK" : "FAIL")")
         return ok
     }
 

@@ -513,12 +513,7 @@ final class PanelController {
             panel.resignKey()
         }
 
-        // 统一在这里展开模板变量：模板页、搜索结果、全局粘贴都走同一条链路。
-        let expanded = TemplateVariables.expand(
-            text,
-            clipboard: NSPasteboard.general.string(forType: .string) ?? ""
-        )
-        PasteService.perform(expanded, activateTarget: needsRecovery ? target : nil) { [weak self] outcome in
+        PasteService.perform(text, activateTarget: needsRecovery ? target : nil) { [weak self] outcome in
             guard let self else { return }
             self.model.setStatus(outcome.statusText)
             guard outcome.isPasted else { return }

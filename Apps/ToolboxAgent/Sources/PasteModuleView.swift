@@ -77,40 +77,6 @@ struct PasteModuleView: View {
                 )
             .animation(.easeOut(duration: 0.15), value: contentFocused)
 
-            // 变量说明 + 插入菜单：比只列变量名更直观
-            HStack(spacing: 6) {
-                Menu {
-                    ForEach(TemplateVariables.all) { variable in
-                        Button("\(variable.token)  \(variable.summary)") {
-                            editorText += variable.token
-                            contentFocused = true
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "curlybraces")
-                        Text("插入变量")
-                    }
-                    .font(.system(size: 9.5, weight: .medium, design: theme.fontDesign))
-                    .foregroundStyle(theme.secondaryText)
-                }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-
-                Text("点「粘贴」时展开；未知变量原样保留")
-                    .font(.system(size: 9, design: theme.fontDesign))
-                    .foregroundStyle(theme.tertiaryText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .help(TemplateVariables.hint)
-            }
-
-            Text("例：{{date}} 提交日报 · {{clipboard}} 引用剪贴板内容")
-                .font(.system(size: 9, design: theme.fontDesign))
-                .foregroundStyle(theme.tertiaryText)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-
             HStack(spacing: 6) {
                 Image(systemName: "folder")
                     .font(.system(size: 9, weight: .medium))
@@ -206,7 +172,7 @@ struct PasteModuleView: View {
                                 expanded: expandedID == template.id,
                                 onPaste: {
                                     store.touch(id: template.id)
-                                    onPaste(expand(template.content))
+                                    onPaste(template.content)
                                 },
                                 onCopy: { copy(template.content) },
                                 onEdit: { startEdit(template) },
@@ -249,7 +215,7 @@ struct PasteModuleView: View {
             Text("还没有模板")
                 .font(.system(size: 12, weight: .semibold, design: theme.fontDesign))
                 .foregroundStyle(theme.secondaryText)
-            Text("把常用文本存在这里，点「粘贴」一键发到当前输入框。\n支持 {{date}}、{{clipboard}} 等变量。")
+            Text("把常用文本存在这里，点「粘贴」一键发到当前输入框。")
                 .font(.system(size: 10, design: theme.fontDesign))
                 .foregroundStyle(theme.tertiaryText)
                 .multilineTextAlignment(.center)
@@ -285,12 +251,6 @@ struct PasteModuleView: View {
         store.delete(id: template.id)
         if editingID == template.id { resetEditor() }
         onNotify("已删除模板")
-    }
-
-    /// 粘贴前展开变量：剪贴板内容在写入模板文本之前读取。
-    private func expand(_ content: String) -> String {
-        let clipboard = NSPasteboard.general.string(forType: .string) ?? ""
-        return TemplateVariables.expand(content, clipboard: clipboard)
     }
 
     private func copy(_ text: String) {
@@ -352,7 +312,7 @@ private struct TemplateRowView: View {
                 .allowsHitTesting(hovering)
                 .animation(.easeOut(duration: 0.14), value: hovering)
 
-                PillButton(title: "粘贴", theme: theme, prominent: true, help: "粘贴到当前输入框（变量会展开）", action: onPaste)
+                PillButton(title: "粘贴", theme: theme, prominent: true, help: "粘贴到当前输入框", action: onPaste)
             }
 
             Text(template.content)
