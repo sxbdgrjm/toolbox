@@ -349,8 +349,60 @@ enum SelfTest {
             installed = false
         }
 
-        let ok = rendered == "你好，测试" && unknownKept && installed
-        print("[selftest] plugin protocol -> \(ok ? "OK" : "FAIL")")
+        let expandedJSON = #"""
+        {
+          "schemaVersion": 1,
+          "id": "com.example.expanded",
+          "name": "扩展示例",
+          "version": "1.0.0",
+          "permissions": ["notifications", "clipboard"],
+          "fields": [
+            {"id": "style", "label": "风格", "kind": "select", "options": ["A", "B"]},
+            {"id": "flag", "label": "开关", "kind": "toggle"}
+          ],
+          "actions": [
+            {"id": "n", "title": "通知", "kind": "notify", "text": "hi"},
+            {"id": "t", "title": "转换", "kind": "transform", "mode": "uppercase", "text": "x"}
+          ]
+        }
+        """#
+
+        var expandedOK = false
+        if let expandedData = expandedJSON.data(using: .utf8),
+           let expanded = try? JSONDecoder().decode(PluginManifest.self, from: expandedData),
+           (try? expanded.validate()) != nil,
+           expanded.fields.first?.resolvedKind == .select,
+           expanded.fields.last?.resolvedKind == .toggle {
+            expandedOK = true
+        }
+
+        let missingPermissionJSON = expandedJSON.replacingOccurrences(
+            of: #""permissions": ["notifications", "clipboard"]"#,
+            with: #""permissions": ["clipboard"]"#
+        )
+        var missingPermissionThrows = false
+        if let missingData = missingPermissionJSON.data(using: .utf8),
+           let missingManifest = try? JSONDecoder().decode(PluginManifest.self, from: missingData) {
+            missingPermissionThrows = (try? missingManifest.validate()) == nil
+        }
+
+        let badTransformJSON = expandedJSON.replacingOccurrences(
+            of: #""mode": "uppercase""#,
+            with: #""mode": "nonsense""#
+        )
+        var badTransformThrows = false
+        if let badData = badTransformJSON.data(using: .utf8),
+           let badManifest = try? JSONDecoder().decode(PluginManifest.self, from: badData) {
+            badTransformThrows = (try? badManifest.validate()) == nil
+        }
+
+        let ok = rendered == "你好，测试"
+            && unknownKept
+            && installed
+            && expandedOK
+            && missingPermissionThrows
+            && badTransformThrows
+        print("[selftest] plugin protocol -> \(ok ? "OK" : "FAIL") (expanded=\(expandedOK), permission=\(missingPermissionThrows), transform=\(badTransformThrows))")
         return ok
     }
 

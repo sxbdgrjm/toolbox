@@ -346,21 +346,40 @@ table(
         ["textarea", "多行输入"],
         ["number", "数字输入"],
         ["secret", "密码样式输入"],
+        ["select", "下拉选择，需要 options: [\"A\", \"B\"]"],
+        ["toggle", "开关，值 true / false，适合“是否追加/是否通知”"],
     ],
     widths=[1.6, 4.5],
 )
 
-heading(doc, "七种动作", 2)
+heading(doc, "常用动作", 2)
 table(
     doc,
     ["kind", "做什么", "必填", "权限"],
     [
         ["open_url", "用浏览器打开链接", "url", "无"],
         ["open_path", "打开文件或文件夹", "path", "files"],
+        ["open_app", "打开应用", "bundleId，如 com.apple.Safari", "apps"],
         ["copy", "复制文本到剪贴板", "text", "clipboard"],
         ["paste", "粘贴到当前输入框", "text", "clipboard"],
+        ["read_clipboard", "读取当前剪贴板", "无", "clipboard"],
         ["show_text", "在插件页显示结果", "text", "无"],
         ["http", "发送 HTTP 请求并显示响应", "url（可选 method / headers / body / output）", "network"],
+        ["transform", "文本转换：base64 / url / JSON 美化 / 大小写", "text + mode", "无"],
+    ],
+    widths=[1.2, 2.8, 1.6, 1.2],
+)
+
+heading(doc, "更多动作（进阶）", 2)
+table(
+    doc,
+    ["kind", "做什么", "必填", "权限"],
+    [
+        ["read_file", "读取文本文件并显示", "path", "files"],
+        ["write_file", "写入/追加文本文件", "path，可选 text / append", "files"],
+        ["choose_file", "文件选择器，输出路径", "无，可选 extensions", "files"],
+        ["notify", "系统通知，可延迟", "text，可选 notifyTitle / delayMinutes", "notifications"],
+        ["speak", "朗读文本", "text，可选 rate", "speech"],
         ["shell", "执行本机命令", "command", "shell（每次确认）"],
     ],
     widths=[1.2, 2.8, 1.6, 1.2],
@@ -377,6 +396,8 @@ table(
         ["{{datetime}}", "日期 + 时间"],
         ["{{clipboard}}", "当前剪贴板文字"],
         ["{{uuid}}", "新 UUID"],
+        ["{{home}} / {{username}}", "主目录 / 当前用户名"],
+        ["{{os}} / {{app_version}}", "系统版本 / 工具箱版本"],
     ],
     widths=[1.8, 4.3],
 )
@@ -430,6 +451,41 @@ code_block(doc, """
 """)
 body(doc, "shell 等同于让插件执行本机命令，只给你信任的插件声明这个权限。", color=RGBColor(0xB9, 0x1C, 0x1C))
 
+heading(doc, "4.5 读取剪贴板并转大写", 2)
+code_block(doc, """
+{
+  "id": "toUpper",
+  "title": "转大写",
+  "kind": "transform",
+  "mode": "uppercase",
+  "text": "{{clipboard}}"
+}
+""")
+
+heading(doc, "4.6 延迟提醒", 2)
+code_block(doc, """
+{
+  "id": "remind",
+  "title": "10 分钟后提醒",
+  "kind": "notify",
+  "notifyTitle": "喝水",
+  "text": "起来活动一下",
+  "delayMinutes": 10
+}
+""")
+
+heading(doc, "4.7 追加到笔记文件", 2)
+code_block(doc, """
+{
+  "id": "append",
+  "title": "记一条",
+  "kind": "write_file",
+  "path": "~/Notes/inbox.md",
+  "append": true,
+  "text": "- [ ] {{text}}\\n"
+}
+""")
+
 heading(doc, "5. 导入、升级、分享")
 heading(doc, "导入", 2)
 body(doc, "设置 → 插件 →「导入插件…」→ 选择 .toolboxplugin。校验不通过会提示原因（缺少权限、动作缺字段、id 不合法等）。")
@@ -451,7 +507,10 @@ table(
     [
         ["network", "插件可以让工具箱发起网络请求"],
         ["clipboard", "读写剪贴板"],
-        ["files", "打开本机文件或文件夹"],
+        ["files", "打开 / 读取 / 写入本机文件"],
+        ["apps", "打开其他应用"],
+        ["notifications", "发系统通知（首次会请求授权）"],
+        ["speech", "朗读文字"],
         ["shell", "执行本机命令（每次弹确认）"],
     ],
     widths=[1.8, 4.3],
@@ -512,7 +571,7 @@ faqs = [
     ),
     (
         "能让工具箱多出全新界面吗？",
-        "不能。插件只能使用现有字段和七种动作；需要新控件要找工具箱作者扩展协议。",
+        "不能。插件只能使用现有字段和动作；需要新控件要找工具箱作者扩展协议。",
     ),
     (
         "需要给插件签名或公证吗？",

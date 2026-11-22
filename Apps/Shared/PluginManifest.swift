@@ -10,6 +10,9 @@ enum PluginPermission: String, Codable, CaseIterable, Hashable {
     case clipboard
     case files
     case shell
+    case apps
+    case notifications
+    case speech
 
     var displayName: String {
         switch self {
@@ -17,6 +20,9 @@ enum PluginPermission: String, Codable, CaseIterable, Hashable {
         case .clipboard: return "剪贴板"
         case .files: return "文件"
         case .shell: return "Shell"
+        case .apps: return "应用"
+        case .notifications: return "通知"
+        case .speech: return "朗读"
         }
     }
 }
@@ -27,6 +33,8 @@ struct PluginField: Codable, Identifiable, Hashable {
         case textarea
         case number
         case secret
+        case select
+        case toggle
     }
 
     let id: String
@@ -34,6 +42,8 @@ struct PluginField: Codable, Identifiable, Hashable {
     var placeholder: String?
     var kind: Kind?
     var defaultValue: String?
+    /// `kind == select` 时的选项。
+    var options: [String]?
 
     var resolvedKind: Kind { kind ?? .text }
 }
@@ -42,11 +52,19 @@ struct PluginAction: Codable, Identifiable, Hashable {
     enum Kind: String, Codable {
         case openURL = "open_url"
         case openPath = "open_path"
+        case openApp = "open_app"
         case copy
         case paste
+        case readClipboard = "read_clipboard"
         case showText = "show_text"
         case http
         case shell
+        case readFile = "read_file"
+        case writeFile = "write_file"
+        case chooseFile = "choose_file"
+        case notify
+        case speak
+        case transform
     }
 
     enum Output: String, Codable {
@@ -64,6 +82,13 @@ struct PluginAction: Codable, Identifiable, Hashable {
     var path: String?
     var text: String?
     var command: String?
+    var bundleId: String?
+    var notifyTitle: String?
+    var mode: String?
+    var append: Bool?
+    var delayMinutes: Int?
+    var rate: Double?
+    var extensions: [String]?
 
     var method: String?
     var headers: [String: String]?
@@ -74,9 +99,12 @@ struct PluginAction: Codable, Identifiable, Hashable {
         switch kind {
         case .http: return .network
         case .shell: return .shell
-        case .copy, .paste: return .clipboard
-        case .openPath: return .files
-        case .openURL, .showText: return nil
+        case .copy, .paste, .readClipboard: return .clipboard
+        case .openPath, .readFile, .writeFile, .chooseFile: return .files
+        case .openApp: return .apps
+        case .notify: return .notifications
+        case .speak: return .speech
+        case .openURL, .showText, .transform: return nil
         }
     }
 }
@@ -120,8 +148,11 @@ enum PluginValidationError: LocalizedError {
     case emptyName
     case emptyActions
     case duplicateActionID(String)
+    case duplicateFieldID(String)
+    case invalidFieldOptions(String)
     case missingPermission(PluginPermission, String)
     case missingField(String, String)
+    case invalidTransform(String)
 
     var errorDescription: String? {
         switch self {
@@ -137,15 +168,27 @@ enum PluginValidationError: LocalizedError {
             return "插件至少需要一个 action。"
         case .duplicateActionID(let id):
             return "插件内 action id 重复：\(id)。"
+        case .duplicateFieldID(let id):
+            return "插件内 field id 重复：\(id)。"
+        case .invalidFieldOptions(let id):
+            return "下拉字段「\(id)」需要非空 options。"
         case .missingPermission(let permission, let action):
             return "动作「\(action)」需要声明 \(permission.displayName) 权限。"
         case .missingField(let action, let key):
             return "动作「\(action)」缺少必填字段 \(key)。"
+        case .invalidTransform(let mode):
+            return "不支持的 transform 模式：\(mode)。"
         }
     }
 }
 
 extension PluginManifest {
+    static let transformModes: [String] = [
+        "base64_encode", "base64_decode",
+        "url_encode", "url_decode",
+        "json_pretty", "uppercase", "lowercase", "trim",
+    ]
+
     func validate() throws {
         guard schemaVersion <= Self.currentSchemaVersion else {
             throw PluginValidationError.unsupportedSchema(schemaVersion)
@@ -161,6 +204,16 @@ extension PluginManifest {
             throw PluginValidationError.emptyActions
         }
 
+        var fieldIDs = Set<String>()
+        for field in fields {
+            guard fieldIDs.insert(field.id).inserted else {
+                throw PluginValidationError.duplicateFieldID(field.id)
+            }
+            if field.resolvedKind == .select, (field.options ?? []).isEmpty {
+                throw PluginValidationError.invalidFieldOptions(field.id)
+            }
+        }
+
         var seen = Set<String>()
         for action in actions {
             guard seen.insert(action.id).inserted else {
@@ -171,15 +224,19 @@ extension PluginManifest {
                 throw PluginValidationError.missingPermission(permission, action.title)
             }
             switch action.kind {
-            case .openURL:
+            case .openURL, .http:
                 guard let url = action.url, !url.isEmpty else {
                     throw PluginValidationError.missingField(action.title, "url")
                 }
-            case .openPath:
+            case .openPath, .readFile, .writeFile:
                 guard let path = action.path, !path.isEmpty else {
                     throw PluginValidationError.missingField(action.title, "path")
                 }
-            case .copy, .paste, .showText:
+            case .openApp:
+                guard let bundleId = action.bundleId, !bundleId.isEmpty else {
+                    throw PluginValidationError.missingField(action.title, "bundleId")
+                }
+            case .copy, .paste, .showText, .notify, .speak:
                 guard action.text != nil else {
                     throw PluginValidationError.missingField(action.title, "text")
                 }
@@ -187,10 +244,15 @@ extension PluginManifest {
                 guard let command = action.command, !command.isEmpty else {
                     throw PluginValidationError.missingField(action.title, "command")
                 }
-            case .http:
-                guard let url = action.url, !url.isEmpty else {
-                    throw PluginValidationError.missingField(action.title, "url")
+            case .transform:
+                guard let text = action.text, !text.isEmpty else {
+                    throw PluginValidationError.missingField(action.title, "text")
                 }
+                guard let mode = action.mode, Self.transformModes.contains(mode) else {
+                    throw PluginValidationError.invalidTransform(action.mode ?? "")
+                }
+            case .readClipboard, .chooseFile:
+                break
             }
         }
     }
@@ -217,6 +279,11 @@ enum PluginTemplate {
         timeFormatter.locale = Locale(identifier: "zh_CN")
         timeFormatter.dateFormat = "HH:mm"
 
+        let home = NSHomeDirectory()
+        let userName = NSUserName()
+        let osVersion = ProcessInfo.processInfo.operatingSystemVersionString
+        let appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+
         while cursor < template.endIndex {
             guard let open = template[cursor...].range(of: "{{") else {
                 output.append(contentsOf: template[cursor...])
@@ -235,6 +302,10 @@ enum PluginTemplate {
             case "datetime": output += "\(dateFormatter.string(from: now)) \(timeFormatter.string(from: now))"
             case "uuid": output += uuid.uuidString
             case "clipboard": output += clipboard ?? ""
+            case "home": output += home
+            case "username": output += userName
+            case "os": output += osVersion
+            case "app_version": output += appVersion
             default: output += values[key] ?? "{{\(key)}}"
             }
             cursor = close.upperBound
