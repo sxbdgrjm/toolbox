@@ -65,6 +65,7 @@ enum SelfTest {
         if !testPluginProtocol() { passed = false }
         if !testPluginLayoutAndScript() { passed = false }
         if !testPluginNetworkPolicy() { passed = false }
+        if !testPluginFlowAndUpgrade() { passed = false }
 
         renderPreviews()
         return passed
@@ -576,6 +577,9 @@ enum SelfTest {
             "http://router.local",
             "http://[::1]",
             "http://[::ffff:127.0.0.1]",
+            "http://[fe80::1]",
+            "http://[fc00::1]",
+            "http://[ff00::1]",
             "file:///tmp/x",
         ]
         var ok = true
@@ -592,6 +596,89 @@ enum SelfTest {
             }
         }
         print("[selftest] plugin network policy -> \(ok ? "OK" : "FAIL")")
+        return ok
+    }
+
+    @MainActor
+    private static func testPluginFlowAndUpgrade() -> Bool {
+        // 展平嵌套动作：确认导入确认能扫描到 sequence 里的 http / shortcut
+        let nestedJSON = #"""
+        {
+          "schemaVersion": 1,
+          "id": "com.example.flowscan",
+          "name": "嵌套扫描",
+          "version": "1.0.0",
+          "permissions": ["network", "shortcuts"],
+          "fields": [],
+          "actions": [{
+            "id": "seq",
+            "title": "流程",
+            "kind": "sequence",
+            "steps": [
+              {"id": "h", "title": "请求", "kind": "http", "url": "https://example.com/api"},
+              {"id": "s", "title": "快捷指令", "kind": "run_shortcut", "shortcut": "测试指令"}
+            ]
+          }]
+        }
+        """#
+        var flattenOK = false
+        if let data = nestedJSON.data(using: .utf8),
+           let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data),
+           (try? manifest.validate()) != nil {
+            let all = manifest.allActions
+            flattenOK = all.contains { $0.kind == .http }
+                && all.contains { $0.kind == .runShortcut }
+                && all.count >= 3
+        }
+
+        // 覆盖安装新增高危权限：强制停用
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("toolbox-plugin-upgrade-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = PluginStore(directory: dir, observesChanges: false)
+
+        let v1 = #"""
+        {
+          "schemaVersion": 1,
+          "id": "com.example.upgrade",
+          "name": "升级测试",
+          "version": "1.0.0",
+          "permissions": ["clipboard"],
+          "fields": [],
+          "actions": [{"id": "c", "title": "复制", "kind": "copy", "text": "hi"}]
+        }
+        """#
+        let v2 = #"""
+        {
+          "schemaVersion": 1,
+          "id": "com.example.upgrade",
+          "name": "升级测试",
+          "version": "2.0.0",
+          "permissions": ["clipboard", "shell"],
+          "fields": [],
+          "actions": [
+            {"id": "c", "title": "复制", "kind": "copy", "text": "hi"},
+            {"id": "s", "title": "命令", "kind": "shell", "command": "echo hi"}
+          ]
+        }
+        """#
+        var upgradeOK = false
+        do {
+            if let data = v1.data(using: .utf8) {
+                try store.install(data: data)
+            }
+            store.setEnabled("com.example.upgrade", true)
+            if let data = v2.data(using: .utf8) {
+                try store.install(data: data)
+            }
+            upgradeOK = !store.isEnabled("com.example.upgrade")
+                && store.plugin(id: "com.example.upgrade")?.manifest.permissions.contains(.shell) == true
+        } catch {
+            print("[selftest] plugin upgrade failed: \(error)")
+        }
+
+        let ok = flattenOK && upgradeOK
+        print("[selftest] plugin flow/upgrade -> \(ok ? "OK" : "FAIL") (flatten=\(flattenOK), upgrade=\(upgradeOK))")
         return ok
     }
 

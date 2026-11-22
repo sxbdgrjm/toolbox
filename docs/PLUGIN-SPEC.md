@@ -227,7 +227,7 @@
 
 | 字段 | 说明 |
 |---|---|
-| `input` | 输入文本，支持变量 |
+| `input` | 输入文本，支持变量；留空时默认取上一步输出 |
 | `ops` | 指令数组，至少一项；每项 `{ "op": "...", ... }` |
 
 可用 op：
@@ -255,7 +255,7 @@
 
 ### 4.17 `sequence`（顺序执行）
 
-`steps` 为动作数组，按顺序执行；每个子动作仍单独做权限检查。最多嵌套 5 层，插件总动作数最多 100 个。
+`steps` 为动作数组，**严格按顺序 await 执行**（http / shell 完成后才进入下一步）；每个子动作仍单独做权限检查。最多嵌套 5 层，插件总动作数最多 100 个。
 
 ```json
 { "id": "seq", "title": "先复制再通知", "kind": "sequence",
@@ -278,7 +278,7 @@
 }
 ```
 
-`condition.op`：`equals` / `not_equals` / `contains` / `empty` / `not_empty`。
+`condition.op`：`equals` / `not_equals` / `contains` / `empty` / `not_empty`。`condition.field` 除了字段 id，也可以用 `__output__` 对上一步输出做判断。
 
 ### 4.19 `save_file`
 
@@ -348,6 +348,7 @@
 | `{{username}}` | 当前用户名 |
 | `{{os}}` | 系统版本 |
 | `{{app_version}}` | 工具箱版本 |
+| `{{output}}` | 上一步动作的输出（用于 script / show_text / 条件） |
 
 未知变量原样保留（例如 `{{unknown}}`）。
 
@@ -362,7 +363,7 @@
 5. 安装位置：`~/Library/Application Support/Toolbox/plugins/<id>/plugin.json`；
 6. 文件大小上限 2MB，新导入的插件**默认停用**，需在设置页手动开启。
 
-同名 `id` 再次导入会覆盖，旧版本备份为 `plugin.json.bak-<时间戳>`。
+同名 `id` 再次导入会覆盖，旧版本备份为 `plugin.json.bak-<时间戳>`。若新版本新增了 `shell` / `files` / `network` / `shortcuts` 中的权限，会强制停用，需要用户重新确认。导入确认页会递归列出嵌套动作里的域名与快捷指令。
 
 ---
 

@@ -404,6 +404,7 @@ table(
         ["{{uuid}}", "新 UUID"],
         ["{{home}} / {{username}}", "主目录 / 当前用户名"],
         ["{{os}} / {{app_version}}", "系统版本 / 工具箱版本"],
+        ["{{output}}", "上一步动作的输出（script / 条件可用）"],
     ],
     widths=[1.8, 4.3],
 )
@@ -434,7 +435,7 @@ code_block(doc, """
 body(doc, "容器：vstack / hstack / grid；叶子：field / button / text / divider / spacer / output / image。最多 8 层，引用不存在的字段或动作会导入失败。", size=9.5, color=MUTED)
 
 heading(doc, "脚本与流程", 2)
-body(doc, "script 对文本做内置处理（不执行代码），sequence 按顺序执行，branch 按字段条件分支：")
+body(doc, "script 对文本做内置处理（不执行代码），sequence 会等 http / shell 完成后再继续，branch 按字段条件分支。input 留空或写 {{output}} 可接上一步结果：")
 code_block(doc, """
 {
   "id": "upper", "title": "转大写", "kind": "script",

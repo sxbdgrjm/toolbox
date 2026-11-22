@@ -402,7 +402,26 @@ extension PluginManifest {
     }
 }
 
+
+extension PluginManifest {
+    /// 展平所有嵌套动作（sequence / branch），深度与校验一致（<=5）。
+    var allActions: [PluginAction] {
+        Self.flatten(actions)
+    }
+
+    private static func flatten(_ actions: [PluginAction], depth: Int = 0) -> [PluginAction] {
+        guard depth <= 5 else { return [] }
+        return actions.flatMap { action in
+            [action]
+                + flatten(action.steps ?? [], depth: depth + 1)
+                + flatten(action.thenActions ?? [], depth: depth + 1)
+                + flatten(action.elseActions ?? [], depth: depth + 1)
+        }
+    }
+}
+
 // MARK: - 模板变量
+
 
 enum PluginTemplate {
     static func render(

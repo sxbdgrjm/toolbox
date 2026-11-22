@@ -284,6 +284,11 @@ struct ExpandedView: View {
             HairlineDivider(theme: theme)
             footer
         }
+        .onChange(of: pluginStore.enabledIDs) { _, _ in
+            if let id = model.activePluginID, !pluginStore.isEnabled(id) {
+                model.activePluginID = nil
+            }
+        }
     }
 
     // MARK: 头部
@@ -312,6 +317,7 @@ struct ExpandedView: View {
                         .lineLimit(1)
                 }
             } else if let pluginID = model.activePluginID,
+                      pluginStore.isEnabled(pluginID),
                       let plugin = pluginStore.plugin(id: pluginID) {
                 IconActionButton(
                     symbol: "chevron.left",
@@ -447,6 +453,7 @@ struct ExpandedView: View {
                 }
                 .transition(.opacity)
             } else if let pluginID = model.activePluginID,
+                      pluginStore.isEnabled(pluginID),
                       let plugin = pluginStore.plugin(id: pluginID) {
                 PluginRunnerView(
                     manifest: plugin.manifest,

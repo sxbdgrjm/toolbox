@@ -30,6 +30,15 @@ enum PluginNetworkPolicy {
                 let tail = String(host.dropFirst("0:0:0:0:0:ffff:".count))
                 return !isPrivateIPv4(tail)
             }
+            // fe80::/10 link-local
+            if host.hasPrefix("fe8") || host.hasPrefix("fe9")
+                || host.hasPrefix("fea") || host.hasPrefix("feb") {
+                return false
+            }
+            // fc00::/7 ULA
+            if host.hasPrefix("fc") || host.hasPrefix("fd") { return false }
+            // ff00::/8 multicast
+            if host.hasPrefix("ff") { return false }
             return true
         }
 

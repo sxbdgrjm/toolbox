@@ -14,6 +14,7 @@ final class PluginStore: ObservableObject {
 
     @Published private(set) var plugins: [InstalledPlugin] = []
     @Published private(set) var loadFailures: [String] = []
+    @Published private(set) var enabledIDs: Set<String> = []
 
     private let defaults = UserDefaults(suiteName: SharedKeys.suiteName)
     private let directory: URL
@@ -54,10 +55,15 @@ final class PluginStore: ObservableObject {
     }
 
     func isEnabled(_ id: String) -> Bool {
-        defaults?.object(forKey: enabledKey(id)) as? Bool ?? true
+        enabledIDs.contains(id)
     }
 
     func setEnabled(_ id: String, _ enabled: Bool) {
+        if enabled {
+            enabledIDs.insert(id)
+        } else {
+            enabledIDs.remove(id)
+        }
         defaults?.set(enabled, forKey: enabledKey(id))
         postChange()
     }
@@ -92,6 +98,7 @@ final class PluginStore: ObservableObject {
         }
         plugins = loaded
         loadFailures = failures
+        enabledIDs = Set(loaded.filter { defaults?.object(forKey: enabledKey($0.id)) as? Bool ?? true }.map(\.id))
     }
 
     // MARK: 安装 / 删除
@@ -135,8 +142,12 @@ final class PluginStore: ObservableObject {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(manifest).write(to: manifestURL, options: .atomic)
 
-        // 新安装默认停用，由用户手动开启；覆盖安装保留用户原有开关。
-        if defaults?.object(forKey: enabledKey(manifest.id)) == nil {
+        // 新安装默认停用；覆盖安装时若新增了高危权限，也强制停用要求重新确认。
+        let previousPermissions = Set(plugin(id: manifest.id)?.manifest.permissions ?? [])
+        let newPermissions = Set(manifest.permissions)
+        let highRisk: Set<PluginPermission> = [.shell, .files, .network, .shortcuts]
+        let expandedHighRisk = !newPermissions.subtracting(previousPermissions).intersection(highRisk).isEmpty
+        if defaults?.object(forKey: enabledKey(manifest.id)) == nil || expandedHighRisk {
             defaults?.set(false, forKey: enabledKey(manifest.id))
         }
         pruneBackups(in: target)
@@ -149,6 +160,7 @@ final class PluginStore: ObservableObject {
         guard let installed = plugin(id: id) else { return }
         try FileManager.default.removeItem(at: installed.directory)
         defaults?.removeObject(forKey: enabledKey(id))
+        enabledIDs.remove(id)
         load()
         postChange()
     }

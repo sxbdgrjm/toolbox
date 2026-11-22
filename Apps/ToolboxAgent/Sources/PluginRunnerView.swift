@@ -269,7 +269,7 @@ struct PluginRunnerView: View {
 
     private func actionButton(_ action: PluginAction) -> some View {
         Button {
-            run(action)
+            Task { await run(action) }
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: action.systemImage ?? defaultSymbol(for: action.kind))
@@ -344,8 +344,9 @@ struct PluginRunnerView: View {
         if let directory = pluginDirectory,
            let data = try? Data(contentsOf: directory.appendingPathComponent("values.json")),
            let stored = try? JSONDecoder().decode([String: String].self, from: data) {
+            let allowedIDs = Set(manifest.fields.map(\.id))
             let secretIDs = Set(manifest.fields.filter { $0.resolvedKind == .secret }.map(\.id))
-            next = stored.filter { !secretIDs.contains($0.key) }
+            next = stored.filter { allowedIDs.contains($0.key) && !secretIDs.contains($0.key) }
         }
         for field in manifest.fields where next[field.id] == nil {
             next[field.id] = field.defaultValue ?? ""
@@ -372,14 +373,16 @@ struct PluginRunnerView: View {
     }
 
     private func rendered(_ template: String) -> String {
-        PluginTemplate.render(
+        var merged = values
+        merged["output"] = output
+        return PluginTemplate.render(
             template,
-            values: values,
+            values: merged,
             clipboard: NSPasteboard.general.string(forType: .string)
         )
     }
 
-    private func run(_ action: PluginAction, depth: Int = 0) {
+    private func run(_ action: PluginAction, depth: Int = 0) async {
         if depth == 0 {
             errorText = nil
         }
@@ -431,10 +434,10 @@ struct PluginRunnerView: View {
             }
 
         case .http:
-            runHTTP(action)
+            await runHTTP(action)
 
         case .shell:
-            confirmAndRunShell(action)
+            await confirmAndRunShell(action)
 
         case .readClipboard:
             outputFormat = .text
@@ -477,12 +480,12 @@ struct PluginRunnerView: View {
             runScript(action)
 
         case .sequence:
-            for step in action.steps ?? [] { run(step, depth: depth + 1) }
+            for step in action.steps ?? [] { await run(step, depth: depth + 1) }
 
         case .branch:
             let matched = evaluate(action.condition)
             for step in (matched ? (action.thenActions ?? []) : (action.elseActions ?? [])) {
-                run(step, depth: depth + 1)
+                await run(step, depth: depth + 1)
             }
 
         case .saveFile:
@@ -513,7 +516,7 @@ struct PluginRunnerView: View {
 
     private func evaluate(_ condition: PluginCondition?) -> Bool {
         guard let condition else { return true }
-        let value = values[condition.field] ?? ""
+        let value = condition.field == "__output__" ? output : (values[condition.field] ?? "")
         switch condition.op {
         case .equals: return value == (condition.value ?? "")
         case .notEquals: return value != (condition.value ?? "")
@@ -524,7 +527,10 @@ struct PluginRunnerView: View {
     }
 
     private func runScript(_ action: PluginAction) {
-        let input = rendered(action.input ?? action.text ?? "")
+        let rawInput = action.input ?? action.text ?? ""
+        let input = rawInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? output
+            : rendered(rawInput)
         guard let result = PluginScript.apply(input, ops: action.ops ?? []) else {
             errorText = "脚本处理失败：请检查 ops"
             return
@@ -741,7 +747,7 @@ struct PluginRunnerView: View {
         }
     }
 
-    private func runHTTP(_ action: PluginAction) {
+    private func runHTTP(_ action: PluginAction) async {
         guard let rawURL = URL(string: rendered(action.url ?? "")),
               PluginNetworkPolicy.isSafeRemoteURL(rawURL) else {
             errorText = "只允许访问公网 http(s) 地址（禁止本机/内网/重定向）"
@@ -763,36 +769,41 @@ struct PluginRunnerView: View {
 
         runningActionID = action.id
         outputFormat = action.output ?? .text
-        let delegate = PluginHTTPDelegate(limit: 5 * 1024 * 1024) { data, response, error in
-            DispatchQueue.main.async {
-                self.runningActionID = nil
-                if let error {
-                    self.errorText = error.localizedDescription
-                    return
+        await withCheckedContinuation { continuation in
+            let delegate = PluginHTTPDelegate(limit: 5 * 1024 * 1024) { data, response, error in
+                DispatchQueue.main.async {
+                    self.runningActionID = nil
+                    if let error {
+                        self.errorText = error.localizedDescription
+                        continuation.resume()
+                        return
+                    }
+                    guard let http = response as? HTTPURLResponse else {
+                        self.errorText = "请求失败"
+                        continuation.resume()
+                        return
+                    }
+                    let payload = data ?? Data()
+                    var text = String(data: payload, encoding: .utf8) ?? ""
+                    if action.output == .json || action.output == .markdown,
+                       let object = try? JSONSerialization.jsonObject(with: payload),
+                       let pretty = try? JSONSerialization.data(
+                           withJSONObject: object,
+                           options: [.prettyPrinted, .sortedKeys]
+                       ) {
+                        text = String(data: pretty, encoding: .utf8) ?? text
+                    }
+                    if http.statusCode >= 400 {
+                        self.errorText = "HTTP \(http.statusCode)"
+                    }
+                    self.output = text
+                    continuation.resume()
                 }
-                guard let http = response as? HTTPURLResponse else {
-                    self.errorText = "请求失败"
-                    return
-                }
-                let payload = data ?? Data()
-                var text = String(data: payload, encoding: .utf8) ?? ""
-                if action.output == .json || action.output == .markdown,
-                   let object = try? JSONSerialization.jsonObject(with: payload),
-                   let pretty = try? JSONSerialization.data(
-                       withJSONObject: object,
-                       options: [.prettyPrinted, .sortedKeys]
-                   ) {
-                    text = String(data: pretty, encoding: .utf8) ?? text
-                }
-                if http.statusCode >= 400 {
-                    self.errorText = "HTTP \(http.statusCode)"
-                }
-                self.output = text
             }
+            let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
+            delegate.session = session
+            session.dataTask(with: request).resume()
         }
-        let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
-        delegate.session = session
-        session.dataTask(with: request).resume()
     }
 
     private struct ShellResult {
@@ -801,7 +812,7 @@ struct PluginRunnerView: View {
         let timedOut: Bool
     }
 
-    private func confirmAndRunShell(_ action: PluginAction) {
+    private func confirmAndRunShell(_ action: PluginAction) async {
         let command = rendered(action.command ?? "")
         let alert = NSAlert()
         alert.messageText = "运行 Shell 命令？"
@@ -819,15 +830,13 @@ struct PluginRunnerView: View {
 
         runningActionID = action.id
         outputFormat = .text
-        Task { @MainActor in
-            let result = await Self.executeShell(command)
-            runningActionID = nil
-            output = result.output
-            if result.timedOut {
-                errorText = "命令超过 30 秒，已终止"
-            } else if result.status != 0 {
-                errorText = "命令退出码 \(result.status)"
-            }
+        let result = await Self.executeShell(command)
+        runningActionID = nil
+        output = result.output
+        if result.timedOut {
+            errorText = "命令超过 30 秒，已终止"
+        } else if result.status != 0 {
+            errorText = "命令退出码 \(result.status)"
         }
     }
 
@@ -932,7 +941,7 @@ private final class PluginHTTPDelegate: NSObject, URLSessionDataDelegate {
     private let completion: (Data?, URLResponse?, Error?) -> Void
     private var data = Data()
     private var finished = false
-    weak var session: URLSession?
+    var session: URLSession?
 
     init(limit: Int, completion: @escaping (Data?, URLResponse?, Error?) -> Void) {
         self.limit = limit

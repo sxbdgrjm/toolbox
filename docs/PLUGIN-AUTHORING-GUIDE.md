@@ -246,6 +246,8 @@ com.yourname.hello.toolboxplugin
 
 可用 op：`trim`、`uppercase`、`lowercase`、`replace`、`regex_replace`、`slice`、`split_take`、`json_get`、`json_pretty`、`base64_encode/decode`、`url_encode/decode`。
 
+`script` 的 `input` 留空时会自动接上一步的输出；任意字符串里也可以用 `{{output}}` 引用上一步结果。`sequence` 会等 http / shell 完成后才执行下一步。
+
 `sequence` / `branch` 可以组合多个动作：
 
 ```json
@@ -384,6 +386,7 @@ com.yourname.hello.toolboxplugin
 
 - 保持 `id` 不变，改 `version`；
 - 重新导入会覆盖旧版本，旧文件自动备份为 `plugin.json.bak-<时间戳>`；
+- **如果新版本新增了 shell / files / network / shortcuts 权限，会被强制停用**，对方需要在列表里重新开启；
 - 别人的旧版本不会被静默更新，需要你重新发文件。
 
 ### 分享

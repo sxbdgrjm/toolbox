@@ -1111,13 +1111,21 @@ struct SettingsView: View {
             return
         }
 
-        let hosts = pluginHosts(in: manifest)
-        let shortcuts = manifest.actions.compactMap { $0.kind == .runShortcut ? $0.shortcut : nil }
+        let allActions = manifest.allActions
+        let hosts = pluginHosts(in: allActions)
+        let shortcuts = allActions.compactMap { $0.kind == .runShortcut ? $0.shortcut : nil }
+        let previous = pluginStore.plugin(id: manifest.id)?.manifest
+        let addedPermissions = Set(manifest.permissions)
+            .subtracting(previous?.permissions ?? [])
+            .sorted { $0.rawValue < $1.rawValue }
         var details = [
             "id：\(manifest.id)",
             "权限：\(manifest.permissionSummary)",
             "动作：\(manifest.actions.map(\.title).joined(separator: "、"))",
         ]
+        if !addedPermissions.isEmpty {
+            details.append("本次新增权限：\(addedPermissions.map(\.displayName).joined(separator: "、"))")
+        }
         if !hosts.isEmpty {
             details.append("将访问：\(hosts.joined(separator: "、"))")
         }
@@ -1135,15 +1143,17 @@ struct SettingsView: View {
 
         do {
             let installed = try pluginStore.install(data: data)
-            pluginStatus = "已导入并停用：\(installed.name)，在列表里开启后生效"
+            pluginStatus = pluginStore.isEnabled(installed.id)
+                ? "已导入：\(installed.name)（保留原开关）"
+                : "已导入并停用：\(installed.name)，在列表里开启后生效"
         } catch {
             pluginStatus = "导入失败：\(error.localizedDescription)"
         }
     }
 
-    private func pluginHosts(in manifest: PluginManifest) -> [String] {
+    private func pluginHosts(in actions: [PluginAction]) -> [String] {
         var hosts: [String] = []
-        for action in manifest.actions where action.kind == .http {
+        for action in actions where action.kind == .http {
             if let raw = action.url, let host = URL(string: raw)?.host, !hosts.contains(host) {
                 hosts.append(host)
             }
