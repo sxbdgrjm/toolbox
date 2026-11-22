@@ -96,6 +96,8 @@ cd ~/Desktop/toolbox
 
 ## 写一个插件（v0.4 新增）
 
+插件定位是**把一次动作写成按钮或分享模板**，不是扩展新的应用类型，也无法完整复刻六个内置模块；内置模块仍是产品主体，插件是附属能力。
+
 插件就是一个 JSON 文件（后缀 `.toolboxplugin`），由宿主解释其中的**字段、布局和动作**；不加载第三方代码或动态库。唯一能执行命令的是 `shell` 动作，每次运行前都会显示完整命令并要求确认。
 
 1. 按 [docs/PLUGIN-SPEC.md](docs/PLUGIN-SPEC.md) 写 JSON（可参考 [示例](docs/plugins/com.example.hello.toolboxplugin)）；
@@ -103,7 +105,11 @@ cd ~/Desktop/toolbox
 3. 插件出现在首页卡片与设置页列表，可启用/停用、导出、删除；
 4. 把 `.toolboxplugin` 发给别人，对方同样导入即可。
 
-共 21 种动作，完整列表见 [docs/PLUGIN-SPEC.md](docs/PLUGIN-SPEC.md)。变量 `{{字段}}`、`{{date}}`、`{{clipboard}}` 等会展开。网络、剪贴板、文件、应用、通知、朗读、快捷指令、Shell 都需要在 `permissions` 里声明；`open_url` 只允许 http/https/mailto，`shell` 执行前二次确认，`read_file` 由用户选文件，`write_file` 只能写插件自己的 output 目录。新插件导入后默认停用。
+**实用示例**（`docs/plugins/`）：JSON 格式化、工作网址、稍后提醒、记一条、翻译，以及自由布局 / 多动作 / 脚本链示例。先导入一个用起来，再改标题和 `text` 做自己的。
+
+**被看见的方式**：首页插件卡片按「置顶 → 最近使用 → 名称」排序，右键卡片可置顶；全局搜索能搜到每个插件动作，回车直接进入插件页。
+
+共 21 种动作，完整列表见 [docs/PLUGIN-SPEC.md](docs/PLUGIN-SPEC.md)（这是能力表，不代表插件能复刻内置模块）。变量 `{{字段}}`、`{{date}}`、`{{clipboard}}`、`{{output}}` 等会展开。网络、剪贴板、文件、应用、通知、朗读、快捷指令、Shell 都需要在 `permissions` 里声明；`open_url` 只允许 http/https/mailto，`shell` 执行前二次确认，`read_file` 由用户选文件，`write_file` 只能写插件自己的 output 目录。新插件导入后默认停用。
 
 ## 权限与隐私
 
@@ -118,7 +124,7 @@ cd ~/Desktop/toolbox
 ## 已知限制
 
 - **未公证**：ad-hoc 签名，首次打开如被 Gatekeeper 拦截，右键 →「打开」；重新构建/移动路径后需重新授权辅助功能；
-- **内置模块固定为六项**；新功能通过 JSON 插件扩展，不能加载第三方 Swift 代码或动态库；
+- **内置模块固定为六项**；插件用于把一次动作写成按钮或分享模板，不扩展新的应用类型，也不能加载第三方 Swift 代码或动态库；
 - **计算器无科学函数/单位换算**；
 - **全局搜索不含闹钟/计时器**；
 - `docs/01–05` 是 2026-10-31 的**历史规划稿**，与当前实现不一致，实现以本 README、DEVLOG 与代码为准（已加历史稿标记）。

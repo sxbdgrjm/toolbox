@@ -285,6 +285,8 @@ com.yourname.hello.toolboxplugin
 
 ## 4. 常见插件例子
 
+仓库 `docs/plugins/` 里还有可直接导入的实用示例：JSON 格式化、工作网址、稍后提醒、记一条、翻译，以及自由布局 / 多动作 / 脚本链演示。
+
 ### 4.1 打开带搜索词的网页
 
 ```json

@@ -66,6 +66,7 @@ enum SelfTest {
         if !testPluginLayoutAndScript() { passed = false }
         if !testPluginNetworkPolicy() { passed = false }
         if !testPluginFlowAndUpgrade() { passed = false }
+        if !testExamplePlugins() { passed = false }
 
         renderPreviews()
         return passed
@@ -679,6 +680,33 @@ enum SelfTest {
 
         let ok = flattenOK && upgradeOK
         print("[selftest] plugin flow/upgrade -> \(ok ? "OK" : "FAIL") (flatten=\(flattenOK), upgrade=\(upgradeOK))")
+        return ok
+    }
+
+    @MainActor
+    private static func testExamplePlugins() -> Bool {
+        let directory = URL(fileURLWithPath: "docs/plugins", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: directory.path) else {
+            print("[selftest] example plugins -> SKIP (不在项目目录)")
+            return true
+        }
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: nil
+        )) ?? []
+        let pluginFiles = files.filter { $0.pathExtension == "toolboxplugin" }
+        var ok = pluginFiles.count >= 8
+        for file in pluginFiles {
+            guard let data = try? Data(contentsOf: file),
+                  let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data),
+                  (try? manifest.validate()) != nil else {
+                print("[selftest] example invalid: \(file.lastPathComponent)")
+                ok = false
+                continue
+            }
+            _ = manifest
+        }
+        print("[selftest] example plugins -> \(ok ? "OK" : "FAIL") (\(pluginFiles.count) 个)")
         return ok
     }
 

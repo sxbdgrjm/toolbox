@@ -7,6 +7,7 @@ struct SearchView: View {
     @ObservedObject var model: PanelModel
     @ObservedObject var store: PasteStore
     @ObservedObject var launcherStore: LauncherStore
+    @ObservedObject var pluginStore: PluginStore
     let theme: ThemeTokens
     let actions: PanelActions
     let onClose: () -> Void
@@ -33,7 +34,7 @@ struct SearchView: View {
                     Text("没有匹配项")
                         .font(.system(size: 11, weight: .medium, design: theme.fontDesign))
                         .foregroundStyle(theme.secondaryText)
-                    Text("试试模块名、模板内容或网址")
+                    Text("试试模块名、模板内容、插件动作或网址")
                         .font(.system(size: 9.5, design: theme.fontDesign))
                         .foregroundStyle(theme.tertiaryText)
                 }
@@ -204,6 +205,7 @@ struct SearchView: View {
             case module(ModuleKind)
             case template(TextTemplate)
             case launcher(LauncherEntry)
+            case plugin(String)
             case cycleTheme
             case settings
             case collapse
@@ -276,6 +278,23 @@ struct SearchView: View {
             )
         }
 
+        for plugin in pluginStore.sortedPlugins(pluginStore.enabledPlugins) {
+            for action in plugin.manifest.actions {
+                guard matches(plugin.manifest.name) || matches(action.title) else { continue }
+                items.append(
+                    SearchResult(
+                        id: "plugin-\(plugin.id)-\(action.id)",
+                        title: action.title,
+                        subtitle: "插件：\(plugin.manifest.name)",
+                        symbol: action.systemImage ?? plugin.manifest.displayIcon,
+                        tint: Color(hexValue: plugin.manifest.displayTintHex),
+                        hint: "打开",
+                        action: .plugin(plugin.id)
+                    )
+                )
+            }
+        }
+
         let actionsList: [(String, String, String, SearchResult.Action)] = [
             ("切换主题", "扁平化 / 毛玻璃 / 自定义", "paintpalette.fill", .cycleTheme),
             ("打开设置", "主题 · 外观 · AI 设置", "gearshape.fill", .settings),
@@ -333,6 +352,14 @@ struct SearchView: View {
             launcherStore.touch(id: entry.id)
             onClose()
             open(entry.target)
+        case .plugin(let pluginID):
+            model.isSearching = false
+            pluginStore.markUsed(pluginID)
+            withAnimation(.easeOut(duration: 0.16)) {
+                model.activePluginID = pluginID
+                model.activeModule = nil
+            }
+            onClose()
         case .cycleTheme:
             actions.cycleTheme()
         case .settings:

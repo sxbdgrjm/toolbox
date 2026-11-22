@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "id": "com.example.json-tools",
+  "name": "JSON 格式化",
+  "version": "1.0.0",
+  "author": "toolbox",
+  "description": "把剪贴板或输入的 JSON 格式化后复制，排查接口返回很方便。",
+  "icon": "curlybraces",
+  "tint": "10B981",
+  "permissions": ["clipboard"],
+  "fields": [
+    {
+      "id": "json",
+      "label": "JSON",
+      "kind": "textarea",
+      "placeholder": "粘贴一段 JSON",
+      "defaultValue": "{\"name\":\"toolbox\",\"ok\":true}"
+    }
+  ],
+  "actions": [
+    {
+      "id": "pretty",
+      "title": "格式化",
+      "kind": "transform",
+      "systemImage": "text.alignleft",
+      "mode": "json_pretty",
+      "text": "{{json}}"
+    },
+    {
+      "id": "copy",
+      "title": "复制结果",
+      "kind": "copy",
+      "systemImage": "doc.on.doc",
+      "text": "{{output}}"
+    }
+  ],
+  "layout": {
+    "type": "vstack",
+    "spacing": 8,
+    "children": [
+      { "type": "text", "text": "JSON 格式化", "style": "title" },
+      { "type": "field", "field": "json" },
+      { "type": "hstack", "children": [
+        { "type": "button", "action": "pretty" },
+        { "type": "button", "action": "copy" }
+      ] },
+      { "type": "output" }
+    ]
+  }
+}

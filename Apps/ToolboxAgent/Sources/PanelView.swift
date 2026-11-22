@@ -446,6 +446,7 @@ struct ExpandedView: View {
                     model: model,
                     store: store,
                     launcherStore: launcherStore,
+                    pluginStore: pluginStore,
                     theme: theme,
                     actions: actions
                 ) {
@@ -460,7 +461,8 @@ struct ExpandedView: View {
                     theme: theme,
                     actions: actions,
                     pluginDirectory: plugin.directory,
-                    onNotify: { model.setStatus($0) }
+                    onNotify: { model.setStatus($0) },
+                    onUsed: { pluginStore.markUsed(plugin.id) }
                 )
                 .onDisappear { actions.resignKey() }
                 .transition(
@@ -510,9 +512,9 @@ struct ExpandedView: View {
         let visibleModules = model.isManagingModules
             ? ModuleKind.allCases
             : ModuleKind.allCases.filter { model.isModuleEnabled($0) }
-        let visiblePlugins = model.isManagingModules
-            ? pluginStore.plugins
-            : pluginStore.enabledPlugins
+        let visiblePlugins = pluginStore.sortedPlugins(
+            model.isManagingModules ? pluginStore.plugins : pluginStore.enabledPlugins
+        )
 
         // 7–9 个时压缩卡片高度，尽量一屏放下；更多时回落到滚动
         let totalCount = visibleModules.count + visiblePlugins.count
@@ -565,6 +567,7 @@ struct ExpandedView: View {
                             if model.isManagingModules {
                                 pluginStore.setEnabled(plugin.id, !pluginStore.isEnabled(plugin.id))
                             } else {
+                                pluginStore.markUsed(plugin.id)
                                 withAnimation(.easeOut(duration: 0.16)) {
                                     model.activePluginID = plugin.id
                                     model.activeModule = nil
@@ -572,6 +575,11 @@ struct ExpandedView: View {
                             }
                         }
                         .frame(height: gridCardHeight)
+                        .contextMenu {
+                            Button(pluginStore.isPinned(plugin.id) ? "取消置顶" : "置顶") {
+                                pluginStore.togglePinned(plugin.id)
+                            }
+                        }
                     }
 
                     let totalVisible = visibleModules.count + visiblePlugins.count

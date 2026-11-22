@@ -11,6 +11,7 @@ struct PluginRunnerView: View {
     let actions: PanelActions
     var pluginDirectory: URL? = nil
     var onNotify: (String) -> Void = { _ in }
+    var onUsed: (() -> Void)? = nil
 
     @State private var values: [String: String] = [:]
     @State private var output = ""
@@ -385,6 +386,7 @@ struct PluginRunnerView: View {
     private func run(_ action: PluginAction, depth: Int = 0) async {
         if depth == 0 {
             errorText = nil
+            onUsed?()
         }
         guard depth <= 5 else {
             errorText = "动作嵌套超过 5 层，已停止"

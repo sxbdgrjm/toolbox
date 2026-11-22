@@ -15,6 +15,8 @@ final class PluginStore: ObservableObject {
     @Published private(set) var plugins: [InstalledPlugin] = []
     @Published private(set) var loadFailures: [String] = []
     @Published private(set) var enabledIDs: Set<String> = []
+    @Published private(set) var pinnedIDs: Set<String> = []
+    @Published private(set) var lastUsed: [String: Date] = [:]
 
     private let defaults = UserDefaults(suiteName: SharedKeys.suiteName)
     private let directory: URL
@@ -72,6 +74,42 @@ final class PluginStore: ObservableObject {
         plugins.filter { isEnabled($0.id) }
     }
 
+    func isPinned(_ id: String) -> Bool {
+        pinnedIDs.contains(id)
+    }
+
+    func togglePinned(_ id: String) {
+        if pinnedIDs.contains(id) {
+            pinnedIDs.remove(id)
+            defaults?.removeObject(forKey: pinnedKey(id))
+        } else {
+            pinnedIDs.insert(id)
+            defaults?.set(true, forKey: pinnedKey(id))
+        }
+    }
+
+    func markUsed(_ id: String) {
+        let now = Date()
+        lastUsed[id] = now
+        defaults?.set(now.timeIntervalSince1970, forKey: usedKey(id))
+    }
+
+    /// 置顶优先 → 最近使用 → 名称；管理模式下仍按这个顺序展示。
+    func sortedPlugins(_ list: [InstalledPlugin]) -> [InstalledPlugin] {
+        list.sorted { lhs, rhs in
+            let lhsPinned = pinnedIDs.contains(lhs.id)
+            let rhsPinned = pinnedIDs.contains(rhs.id)
+            if lhsPinned != rhsPinned { return lhsPinned }
+            let lhsUsed = lastUsed[lhs.id] ?? .distantPast
+            let rhsUsed = lastUsed[rhs.id] ?? .distantPast
+            if lhsUsed != rhsUsed { return lhsUsed > rhsUsed }
+            return lhs.manifest.name.localizedStandardCompare(rhs.manifest.name) == .orderedAscending
+        }
+    }
+
+    private func pinnedKey(_ id: String) -> String { "plugin.\(id).pinned" }
+    private func usedKey(_ id: String) -> String { "plugin.\(id).lastUsedAt" }
+
     // MARK: 加载
 
     func load() {
@@ -99,6 +137,15 @@ final class PluginStore: ObservableObject {
         plugins = loaded
         loadFailures = failures
         enabledIDs = Set(loaded.filter { defaults?.object(forKey: enabledKey($0.id)) as? Bool ?? true }.map(\.id))
+        pinnedIDs = Set(loaded.filter { defaults?.bool(forKey: pinnedKey($0.id)) == true }.map(\.id))
+        var used: [String: Date] = [:]
+        for plugin in loaded {
+            let stamp = defaults?.double(forKey: usedKey(plugin.id)) ?? 0
+            if stamp > 0 {
+                used[plugin.id] = Date(timeIntervalSince1970: stamp)
+            }
+        }
+        lastUsed = used
     }
 
     // MARK: 安装 / 删除

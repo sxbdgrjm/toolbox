@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "id": "com.example.inbox-note",
+  "name": "记一条",
+  "version": "1.0.0",
+  "author": "toolbox",
+  "description": "把一句话追加到插件的 inbox.md，适合随手收集待办和灵感。",
+  "icon": "tray.and.arrow.down",
+  "tint": "8B5CF6",
+  "permissions": ["files"],
+  "fields": [
+    {
+      "id": "text",
+      "label": "内容",
+      "kind": "text",
+      "placeholder": "记点什么",
+      "defaultValue": "整理插件示例"
+    }
+  ],
+  "actions": [
+    {
+      "id": "append",
+      "title": "记一条",
+      "kind": "write_file",
+      "systemImage": "square.and.pencil",
+      "path": "inbox.md",
+      "append": true,
+      "text": "- [ ] {{datetime}} {{text}}\n"
+    }
+  ],
+  "layout": {
+    "type": "vstack",
+    "spacing": 8,
+    "children": [
+      { "type": "text", "text": "记一条到 inbox.md", "style": "title" },
+      { "type": "field", "field": "text" },
+      { "type": "button", "action": "append" },
+      { "type": "output" }
+    ]
+  }
+}
