@@ -1133,22 +1133,30 @@ struct SettingsView: View {
         }
 
         let allActions = manifest.allActions
-        let hosts = pluginHosts(in: allActions)
+        let hostInfo = pluginHosts(in: allActions)
         let shortcuts = allActions.compactMap { $0.kind == .runShortcut ? $0.shortcut : nil }
         let previous = pluginStore.plugin(id: manifest.id)?.manifest
         let addedPermissions = Set(manifest.permissions)
             .subtracting(previous?.permissions ?? [])
             .sorted { $0.rawValue < $1.rawValue }
+        let highRisk: Set<PluginPermission> = [.shell, .files, .network, .shortcuts]
+        let riskyPermissions = manifest.permissions.filter { highRisk.contains($0) }
         var details = [
             "id：\(manifest.id)",
             "权限：\(manifest.permissionSummary)",
-            "动作：\(manifest.actions.map(\.title).joined(separator: "、"))",
+            "动作：\(allActions.map(\.title).joined(separator: "、"))",
         ]
+        if !riskyPermissions.isEmpty {
+            details.append("⚠ 高危权限：\(riskyPermissions.map(\.displayName).joined(separator: "、"))")
+        }
         if !addedPermissions.isEmpty {
             details.append("本次新增权限：\(addedPermissions.map(\.displayName).joined(separator: "、"))")
         }
-        if !hosts.isEmpty {
-            details.append("将访问：\(hosts.joined(separator: "、"))")
+        if !hostInfo.hosts.isEmpty {
+            details.append("将访问：\(hostInfo.hosts.joined(separator: "、"))")
+        }
+        if hostInfo.hasVariables {
+            details.append("部分 http URL 含变量：实际域名由运行时字段决定，请确认字段来源。")
         }
         if !shortcuts.isEmpty {
             details.append("将运行快捷指令：\(shortcuts.joined(separator: "、"))")
@@ -1172,14 +1180,20 @@ struct SettingsView: View {
         }
     }
 
-    private func pluginHosts(in actions: [PluginAction]) -> [String] {
+    private func pluginHosts(in actions: [PluginAction]) -> (hosts: [String], hasVariables: Bool) {
         var hosts: [String] = []
+        var hasVariables = false
         for action in actions where action.kind == .http {
-            if let raw = action.url, let host = URL(string: raw)?.host, !hosts.contains(host) {
+            guard let raw = action.url else { continue }
+            if raw.contains("{{") {
+                hasVariables = true
+                continue
+            }
+            if let host = URL(string: raw)?.host, !hosts.contains(host) {
                 hosts.append(host)
             }
         }
-        return hosts
+        return (hosts, hasVariables)
     }
 
     private func exportPlugin(_ plugin: PluginStore.InstalledPlugin) {
@@ -1196,6 +1210,12 @@ struct SettingsView: View {
     }
 
     private func deletePlugin(_ plugin: PluginStore.InstalledPlugin) {
+        let alert = NSAlert()
+        alert.messageText = "删除插件「\(plugin.manifest.name)」？"
+        alert.informativeText = "将删除插件目录、字段值、output 文件以及 Keychain 中保存的 secret，无法恢复。"
+        alert.addButton(withTitle: "删除")
+        alert.addButton(withTitle: "取消")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
         do {
             try pluginStore.uninstall(id: plugin.id)
             pluginStatus = "已删除：\(plugin.manifest.name)"

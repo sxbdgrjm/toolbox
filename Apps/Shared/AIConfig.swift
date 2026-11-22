@@ -182,8 +182,21 @@ enum AIConfig {
         if let cachedKeyPresence {
             return cachedKeyPresence
         }
-        let value = !(apiKey ?? "").isEmpty || isLocalEndpoint
+        if isLocalEndpoint {
+            cachedKeyPresence = true
+            return true
+        }
+        // 优先用默认值里的存在标记，避免每次打开面板都读 Keychain（ad-hoc 重签会弹 ACL）
+        if defaults?.object(forKey: SharedKeys.aiHasKey) != nil {
+            let stored = defaults?.bool(forKey: SharedKeys.aiHasKey) ?? false
+            cachedKeyPresence = stored
+            return stored
+        }
+        let value = !(apiKey ?? "").isEmpty
         cachedKeyPresence = value
+        if value {
+            defaults?.set(true, forKey: SharedKeys.aiHasKey)
+        }
         return value
     }
 

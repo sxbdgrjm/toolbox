@@ -579,8 +579,10 @@ struct ExpandedView: View {
                         }
                         .frame(height: gridCardHeight)
                         .contextMenu {
-                            Button(pluginStore.isPinned(plugin.id) ? "取消置顶" : "置顶") {
-                                pluginStore.togglePinned(plugin.id)
+                            if !model.isManagingModules {
+                                Button(pluginStore.isPinned(plugin.id) ? "取消置顶" : "置顶") {
+                                    pluginStore.togglePinned(plugin.id)
+                                }
                             }
                         }
                     }

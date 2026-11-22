@@ -301,6 +301,12 @@ struct PluginRunnerView: View {
         .disabled(activeActionID != nil || runningActionID != nil)
     }
 
+    private var displayOutput: String {
+        let limit = 200_000
+        guard output.count > limit else { return output }
+        return String(output.prefix(limit)) + "\n\n…（仅显示前 200KB，可复制全部）"
+    }
+
     private var outputCard: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -323,9 +329,9 @@ struct PluginRunnerView: View {
             }
 
             if outputFormat == .markdown {
-                MarkdownView(text: output, theme: theme, fontSize: 11)
+                MarkdownView(text: displayOutput, theme: theme, fontSize: 11)
             } else {
-                Text(output)
+                Text(displayOutput)
                     .font(.system(size: 10.5, design: .monospaced))
                     .foregroundStyle(theme.primaryText)
                     .textSelection(.enabled)
@@ -510,8 +516,11 @@ struct PluginRunnerView: View {
                 return false
             }
             do {
-                let data = try Data(contentsOf: url)
-                guard data.count <= 5 * 1024 * 1024 else {
+                let limit = 5 * 1024 * 1024
+                let handle = try FileHandle(forReadingFrom: url)
+                defer { try? handle.close() }
+                let data = try handle.read(upToCount: limit + 1) ?? Data()
+                guard data.count <= limit else {
                     errorText = "文件超过 5MB，已拒绝读取"
                     return false
                 }
@@ -970,6 +979,15 @@ struct PluginRunnerView: View {
             var finished = false
             var timedOut = false
             var truncated = false
+            var groupCreated = false
+
+            func stopGroup(_ signal: Int32) {
+                if groupCreated {
+                    kill(-process.processIdentifier, signal)
+                } else if process.isRunning {
+                    process.terminate()
+                }
+            }
 
             func finish(_ status: Int32) {
                 lock.lock()
@@ -1004,18 +1022,22 @@ struct PluginRunnerView: View {
                 let shouldStop = truncated
                 lock.unlock()
                 if shouldStop {
-                    kill(-process.processIdentifier, SIGTERM)
+                    stopGroup(SIGTERM)
                 }
             }
 
             process.terminationHandler = { proc in
+                // sh 退出后清理组内残留的后台子进程
+                if groupCreated {
+                    kill(-proc.processIdentifier, SIGTERM)
+                }
                 finish(proc.terminationStatus)
             }
 
             do {
                 try process.run()
-                // 子进程与 sh 同组，超时时整组终止
-                setpgid(process.processIdentifier, process.processIdentifier)
+                // 子进程与 sh 同组；失败时回退为只终止 sh，避免误杀其它组
+                groupCreated = setpgid(process.processIdentifier, process.processIdentifier) == 0
             } catch {
                 finish(-1)
                 return
@@ -1026,13 +1048,11 @@ struct PluginRunnerView: View {
                     lock.lock()
                     timedOut = true
                     lock.unlock()
-                    kill(-process.processIdentifier, SIGTERM)
                 }
+                stopGroup(SIGTERM)
             }
             DispatchQueue.global().asyncAfter(deadline: .now() + 35) {
-                if process.isRunning {
-                    kill(-process.processIdentifier, SIGKILL)
-                }
+                stopGroup(SIGKILL)
             }
         }
     }

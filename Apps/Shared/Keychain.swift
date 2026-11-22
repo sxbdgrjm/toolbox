@@ -6,6 +6,11 @@ import Security
 enum Keychain {
     private static let service = "local.toolbox.ai"
 
+    /// 自检/CI 禁止访问钥匙串，避免 ad-hoc 重签后弹出 ACL 授权把进程卡住。
+    private static var isDisabled: Bool {
+        ProcessInfo.processInfo.environment["TOOLBOX_DISABLE_KEYCHAIN"] == "1"
+    }
+
     private static func baseQuery(account: String, useDataProtection: Bool) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -20,6 +25,7 @@ enum Keychain {
 
     @discardableResult
     static func set(_ value: String, account: String) -> Bool {
+        guard !isDisabled else { return false }
         let data = Data(value.utf8)
         if store(data, account: account, useDataProtection: true) { return true }
         return store(data, account: account, useDataProtection: false)
@@ -43,6 +49,7 @@ enum Keychain {
     }
 
     static func get(account: String) -> String? {
+        guard !isDisabled else { return nil }
         if let value = read(account: account, useDataProtection: true) { return value }
         return read(account: account, useDataProtection: false)
     }
@@ -59,6 +66,7 @@ enum Keychain {
     }
 
     static func delete(account: String) {
+        guard !isDisabled else { return }
         SecItemDelete(baseQuery(account: account, useDataProtection: true) as CFDictionary)
         SecItemDelete(baseQuery(account: account, useDataProtection: false) as CFDictionary)
     }

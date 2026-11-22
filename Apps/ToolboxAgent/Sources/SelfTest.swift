@@ -5,6 +5,8 @@ import SwiftUI
 enum SelfTest {
     @MainActor
     static func run() -> Bool {
+        // 自检不访问 Keychain：ad-hoc 重签后 ACL 授权弹窗会卡住无 GUI 进程
+        setenv("TOOLBOX_DISABLE_KEYCHAIN", "1", 1)
         var passed = true
 
         let theme = ThemeTokens.tokens(for: .frosted)

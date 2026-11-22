@@ -69,6 +69,11 @@ struct SearchView: View {
         .onChange(of: model.searchQuery) { _, _ in
             selection = 0
         }
+        .onChange(of: results.count) { _, count in
+            if selection >= count {
+                selection = max(0, count - 1)
+            }
+        }
     }
 
     // MARK: 输入框
@@ -279,25 +284,24 @@ struct SearchView: View {
         }
 
         for plugin in pluginStore.sortedPlugins(pluginStore.enabledPlugins) {
-            guard matches(plugin.manifest.name)
-                || matches(plugin.manifest.description ?? "")
-            else { continue }
-
-            items.append(
-                SearchResult(
-                    id: "plugin-\(plugin.id)",
-                    title: plugin.manifest.name,
-                    subtitle: plugin.manifest.description ?? "插件",
-                    symbol: plugin.manifest.displayIcon,
-                    tint: Color(hexValue: plugin.manifest.displayTintHex),
-                    hint: "打开",
-                    action: .plugin(plugin.id)
+            if matches(plugin.manifest.name) || matches(plugin.manifest.description ?? "") {
+                items.append(
+                    SearchResult(
+                        id: "plugin-\(plugin.id)",
+                        title: plugin.manifest.name,
+                        subtitle: plugin.manifest.description ?? "插件",
+                        symbol: plugin.manifest.displayIcon,
+                        tint: Color(hexValue: plugin.manifest.displayTintHex),
+                        hint: "打开",
+                        action: .plugin(plugin.id)
+                    )
                 )
-            )
+            }
 
             // 空搜索只列插件本身，避免首屏被动作撑爆
             guard !query.isEmpty else { continue }
-            for action in plugin.manifest.actions {
+            // 动作标题独立匹配，不能被插件名/描述的过滤挡住
+            for action in plugin.manifest.allActions {
                 guard matches(plugin.manifest.name) || matches(action.title) else { continue }
                 items.append(
                     SearchResult(
