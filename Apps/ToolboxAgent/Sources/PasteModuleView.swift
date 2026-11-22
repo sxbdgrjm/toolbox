@@ -77,18 +77,39 @@ struct PasteModuleView: View {
                 )
             .animation(.easeOut(duration: 0.15), value: contentFocused)
 
-            // 支持的变量说明：粘贴前展开，未知变量原样保留。
-            VStack(alignment: .leading, spacing: 1) {
-                Text("变量：\(TemplateVariables.names.map { "{{\($0)}}" }.joined(separator: " "))")
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.7)
+            // 变量说明 + 插入菜单：比只列变量名更直观
+            HStack(spacing: 6) {
+                Menu {
+                    ForEach(TemplateVariables.all) { variable in
+                        Button("\(variable.token)  \(variable.summary)") {
+                            editorText += variable.token
+                            contentFocused = true
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "curlybraces")
+                        Text("插入变量")
+                    }
+                    .font(.system(size: 9.5, weight: .medium, design: theme.fontDesign))
+                    .foregroundStyle(theme.secondaryText)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+
                 Text("点「粘贴」时展开；未知变量原样保留")
+                    .font(.system(size: 9, design: theme.fontDesign))
+                    .foregroundStyle(theme.tertiaryText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .help(TemplateVariables.hint)
             }
-            .font(.system(size: 9, design: .monospaced))
-            .foregroundStyle(theme.tertiaryText)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .help(TemplateVariables.hint)
+
+            Text("例：{{date}} 提交日报 · {{clipboard}} 引用剪贴板内容")
+                .font(.system(size: 9, design: theme.fontDesign))
+                .foregroundStyle(theme.tertiaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
 
             HStack(spacing: 6) {
                 Image(systemName: "folder")

@@ -3,13 +3,30 @@ import Foundation
 
 // MARK: - 模板变量
 
+struct TemplateVariable: Identifiable, Hashable {
+    let name: String
+    let summary: String
+    let example: String
+
+    var token: String { "{{\(name)}}" }
+    var id: String { name }
+}
+
 /// 文本模板支持的占位变量：粘贴前展开，未知变量原样保留。
 enum TemplateVariables {
-    /// 支持的变量名（不含大括号）。
-    static let names: [String] = ["date", "time", "datetime", "clipboard", "uuid"]
+    static let all: [TemplateVariable] = [
+        .init(name: "date", summary: "日期（yyyy-MM-dd）", example: "2026-11-22"),
+        .init(name: "time", summary: "时间（HH:mm）", example: "15:30"),
+        .init(name: "datetime", summary: "日期 + 时间", example: "2026-11-22 15:30"),
+        .init(name: "clipboard", summary: "当前剪贴板文本", example: "从别处复制的内容"),
+        .init(name: "uuid", summary: "新唯一编号", example: "A1B2C3D4-…"),
+    ]
 
-    /// 编辑器提示文案（PasteModuleView 的悬停说明与文档共用）。
-    static let hint = "粘贴前展开：{{date}} yyyy-MM-dd、{{time}} HH:mm、{{datetime}} yyyy-MM-dd HH:mm、{{clipboard}} 当前剪贴板文本、{{uuid}} 新 UUID；未知变量原样保留。"
+    /// 支持的变量名（不含大括号）。
+    static var names: [String] { all.map(\.name) }
+
+    /// 编辑器提示文案（悬停说明）。
+    static let hint = "粘贴前展开：{{date}} 日期、{{time}} 时间、{{datetime}} 日期+时间、{{clipboard}} 当前剪贴板、{{uuid}} 唯一编号。例：\"{{date}} 提交日报：{{clipboard}}\"；未知变量原样保留。"
 
     /// 展开模板：{{date}} yyyy-MM-dd、{{time}} HH:mm、{{datetime}} yyyy-MM-dd HH:mm、
     /// {{clipboard}} 当前剪贴板文本、{{uuid}} 新 UUID；无法识别的变量保持原样。
