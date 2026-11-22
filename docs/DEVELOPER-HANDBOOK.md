@@ -19,8 +19,10 @@ toolbox/
 │   │   ├── DesignSystem.swift  # IconTile / PillButton / cardSurface
 │   │   ├── SharedKeys.swift    # UserDefaults suite + 通知名
 │   │   ├── ModuleCatalog.swift # 内置六模块目录（单一事实源）
-│   │   ├── PluginManifest.swift# 插件协议 v1
-│   │   ├── PluginStore.swift   # 插件安装/启停/导出
+│   │   ├── PluginManifest.swift# 插件协议 v1 + 校验
+│   │   ├── PluginStore.swift   # 插件安装/启停/导出/加载
+│   │   ├── PluginScript.swift  # 插件文本处理指令（script 动作）
+│   │   ├── PluginNetworkPolicy.swift # 插件 HTTP 边界（IP/DNS）
 │   │   ├── AIConfig.swift      # AI 配置 + 地址归一化
 │   │   ├── StoreFile.swift     # schemaVersion 信封 + 损坏备份
 │   │   └── Permissions.swift / Keychain.swift
@@ -29,7 +31,8 @@ toolbox/
 │   │       ├── PanelController.swift  # 窗口、拖动、缩放、粘贴、通知
 │   │       ├── PanelView.swift        # 首页网格 / 模块页 / 管理态
 │   │       ├── Models.swift           # PanelModel / PanelActions / ModuleKind 扩展
-│   │       ├── PluginRunnerView.swift # 插件运行器
+│   │       ├── PluginRunnerView.swift # 插件运行器（布局/字段/动作）
+│   │       ├── PluginShellRunner.swift# 插件 shell 执行器（posix_spawn）
 │   │       ├── AIChatView.swift / AIService.swift / MarkdownView.swift
 │   │       ├── Alarm* / Timer* / Paste* / Launcher*
 │   │       └── SelfTest.swift         # 无 GUI 自检 + 预览图
@@ -63,7 +66,8 @@ toolbox/
 |---|---|---|
 | 配置 | `UserDefaults(local.toolbox.state)` | 标量/布尔 |
 | 模板 / 启动项 / 闹钟 / AI 对话 | `~/Library/Application Support/Toolbox/modules/<module>/*.json` | `{"schemaVersion":1,"data":[...]}` |
-| 插件 | `~/Library/Application Support/Toolbox/plugins/<id>/plugin.json` | `PluginManifest` |
+| 插件 | `~/Library/Application Support/Toolbox/plugins/<id>/` | `plugin.json` + `values.json` + `output/` |
+| 插件 secret | Keychain（account：`plugin.<id>.<field>`） | 字符串；`values.json` 不落盘 |
 | API Key | Keychain（`local.toolbox.ai` / `apiKey`） | 字符串 |
 | 备份 | `~/Library/Application Support/Toolbox/backups/` | 安装前旧 App |
 
@@ -87,7 +91,8 @@ build/ToolboxMain.app/Contents/MacOS/ToolboxMain --self-test
 - 构建产物经 `build` 软链到 `~/Library/Caches/ToolboxBuild`，避开 Desktop 的 Finder 元数据破坏签名。
 - Xcode 工程：`project.yml` 是唯一事实来源；改完执行  
   `.tools/xcodegen/xcodegen/bin/xcodegen generate --spec project.yml`。
-- `--self-test` 覆盖：面板尺寸/正方形、主题、AI 会话隔离、旧数据迁移、闹钟过去时间、粘贴结果、baseURL、插件协议、计算器百分比、导出不含 Key 等。
+- `--self-test` 覆盖：面板尺寸/正方形、主题、AI 会话隔离、旧数据迁移、闹钟过去时间、粘贴结果、baseURL、插件协议、布局/脚本、网络策略、流程/升级、示例插件、Shell 执行器、计算器百分比、导出不含 Key 等。
+- 自检进程会设 `TOOLBOX_DISABLE_KEYCHAIN=1`，避免 ad-hoc 重签后 Keychain ACL 弹窗卡住无 GUI 进程；正常 App 仍走 Keychain。
 
 ## 5. 新增一个内置模块
 
@@ -101,29 +106,50 @@ build/ToolboxMain.app/Contents/MacOS/ToolboxMain --self-test
 6. 加到 `SelfTest` 预览（`ModuleKind.allCases` 循环会自动渲染）；
 7. 跑 build + self-test，更新 README 能力表与 DEVLOG。
 
-## 6. 新增一个插件（推荐方式）
+## 6. 插件系统（改协议 / 执行器必读）
 
-插件是 JSON，不需要重新编译，适合分享。完整字段见 [PLUGIN-SPEC.md](PLUGIN-SPEC.md)。
+插件是 JSON，不需要重新编译；完整字段见 [PLUGIN-SPEC.md](PLUGIN-SPEC.md)。改协议时同时更新：
+`PluginManifest`、`PluginRunnerView` / `PluginShellRunner`、协议文档、作者指南（含 Word）、`SelfTest`。
 
-1. 复制 `docs/plugins/com.example.hello.toolboxplugin` 改写；
-2. `id` 用反向域名、`schemaVersion: 1`；
-3. 声明 `permissions`（`network/clipboard/files/shell`）；
-4. 用 `fields` 收集输入，动作字符串里用 `{{字段id}}`；
-5. 保存为 `.toolboxplugin`；
-6. 主 App → 插件 → 导入；调试可看输出区错误；
-7. 通过 `docs/plugins/` 分发或直接发给别人。
+### 6.1 当前能力（schemaVersion = 1）
 
-插件执行模型：
+- **8 类权限**：`network / clipboard / files / shell / apps / notifications / speech / shortcuts`；
+- **21 种动作**：open_url / open_path / open_app / copy / paste / read_clipboard / show_text / http / shell / read_file / write_file / choose_file / save_file / notify / speak / transform / script / sequence / branch / open_settings / run_shortcut；
+- **9 种字段**：text / textarea / number / secret / select / toggle / date / slider / color；
+- 可选顶层 `layout` 布局树；`script` 内置 15 个文本 op；`sequence` / `branch` 支持流程；
+- 模板变量：字段、`{{output}}`、`{{date}}`、`{{clipboard}}`、`{{home}}` 等（与文本模板模块无关）。
+
+### 6.2 执行模型
 
 ```
 PanelView 点击插件卡片
   → PanelModel.activePluginID
-  → PluginRunnerView(manifest)
-  → 用户填字段 → 点动作
-  → 权限检查 → PluginTemplate 展开变量 → 宿主执行动作
+  → PluginRunnerView(manifest, pluginDirectory)
+  → 用户填字段 → 点动作 → activeActionID 防双击
+  → run(async -> Bool) 权限检查 → 渲染模板 → 执行动作
+  → sequence/branch 逐步 await，失败即停并保留首个错误
 ```
 
-**不要**在插件里期待任意代码执行；需要新动作类型时改 `PluginManifest` + `PluginRunnerView`，并提升协议文档。
+关键约束：
+
+- **HTTP**：`PluginNetworkPolicy` 先查字面 IP / 映射域名，再做 DNS 预解析；禁重定向；响应上限 5MB；
+- **Shell**：`PluginShellRunner` 用 `posix_spawn + POSIX_SPAWN_SETPGROUP`，30s 对组 SIGTERM、35s SIGKILL，1MB 截断，cwd 固定插件 `output/`；
+- **文件**：`read_file` 弹用户选择器 + 5MB；`write_file` 只允许 `output/` 相对路径，并解析 symlink 防越界；
+- **secret**：Keychain `plugin.<id>.<field>`；defaults 里存存在标记，避免每次打开插件读 Keychain；
+- **校验**：`validate(mode: .install)` 严格（layout 必须覆盖字段、动作 id 全树唯一、数量/深度/权限）；`validate(mode: .load)` 宽松（旧插件 layout 漏字段不加载失败，运行器补显示）；
+- **导入**：确认页列权限/动作/域名/快捷指令，默认停用；新增高危权限强制停用；2MB 上限；备份保留 3 份；
+- **加载**：目录名必须等于 `manifest.id`，否则进 `loadFailures`；设置页可直接删除失败目录。
+
+### 6.3 新增动作 / 字段 / 校验的步骤
+
+1. `PluginManifest`：加 `Kind`、`requiredPermission`、`validate` 必填字段；
+2. `PluginRunnerView.run`：加执行分支，并在 `defaultSymbol` 补图标；
+3. 网络/文件/Shell 动作必须复用 `PluginNetworkPolicy` / 文件边界 / `PluginShellRunner`，不要新开裸通道；
+4. 新增模板变量需同步 `PluginTemplate`，并检查与保留字段 id 的冲突；
+5. `SelfTest`：加 decode、validate、权限缺失、边界/溢出用例；
+6. 文档：更新 `PLUGIN-SPEC.md`、`PLUGIN-AUTHORING-GUIDE.md`，重新生成 Word，更新 `DEVLOG.md`。
+
+插件作者教程见 [插件作者指南](PLUGIN-AUTHORING-GUIDE.md)，不要在这份手册里写面向普通用户的步骤。
 
 ## 7. UI 规范
 
