@@ -3,7 +3,7 @@ import Foundation
 // MARK: - 插件协议（schemaVersion = 1）
 //
 // 一个插件就是一个 JSON 文件（后缀 .toolboxplugin），结构见 docs/PLUGIN-SPEC.md。
-// 宿主只解释声明式的字段与动作，不执行任意 Swift 代码。
+// 宿主只解释声明式的字段、布局与动作，不执行插件附带的任意代码。
 
 enum PluginPermission: String, Codable, CaseIterable, Hashable {
     case network
@@ -35,6 +35,9 @@ struct PluginField: Codable, Identifiable, Hashable {
         case secret
         case select
         case toggle
+        case date
+        case slider
+        case color
     }
 
     let id: String
@@ -42,10 +45,23 @@ struct PluginField: Codable, Identifiable, Hashable {
     var placeholder: String?
     var kind: Kind?
     var defaultValue: String?
-    /// `kind == select` 时的选项。
     var options: [String]?
 
     var resolvedKind: Kind { kind ?? .text }
+}
+
+struct PluginCondition: Codable, Hashable {
+    enum Op: String, Codable {
+        case equals
+        case notEquals = "not_equals"
+        case contains
+        case empty
+        case notEmpty = "not_empty"
+    }
+
+    let field: String
+    let op: Op
+    var value: String?
 }
 
 struct PluginAction: Codable, Identifiable, Hashable {
@@ -62,9 +78,15 @@ struct PluginAction: Codable, Identifiable, Hashable {
         case readFile = "read_file"
         case writeFile = "write_file"
         case chooseFile = "choose_file"
+        case saveFile = "save_file"
         case notify
         case speak
         case transform
+        case script
+        case sequence
+        case branch
+        case openSettings = "open_settings"
+        case runShortcut = "run_shortcut"
     }
 
     enum Output: String, Codable {
@@ -89,24 +111,62 @@ struct PluginAction: Codable, Identifiable, Hashable {
     var delayMinutes: Int?
     var rate: Double?
     var extensions: [String]?
+    var filename: String?
+    var pane: String?
+    var shortcut: String?
 
     var method: String?
     var headers: [String: String]?
     var body: String?
     var output: Output?
 
+    var input: String?
+    var ops: [PluginOp]?
+    var steps: [PluginAction]?
+    var condition: PluginCondition?
+    var thenActions: [PluginAction]?
+    var elseActions: [PluginAction]?
+
     var requiredPermission: PluginPermission? {
         switch kind {
         case .http: return .network
         case .shell: return .shell
         case .copy, .paste, .readClipboard: return .clipboard
-        case .openPath, .readFile, .writeFile, .chooseFile: return .files
+        case .openPath, .readFile, .writeFile, .chooseFile, .saveFile: return .files
         case .openApp: return .apps
         case .notify: return .notifications
         case .speak: return .speech
-        case .openURL, .showText, .transform: return nil
+        case .openURL, .showText, .transform, .script, .sequence, .branch,
+             .openSettings, .runShortcut:
+            return nil
         }
     }
+}
+
+struct PluginLayout: Codable, Hashable {
+    enum Kind: String, Codable {
+        case vstack
+        case hstack
+        case grid
+        case field
+        case button
+        case text
+        case divider
+        case spacer
+        case output
+        case image
+    }
+
+    let type: Kind
+    var spacing: Double?
+    var padding: Double?
+    var columns: Int?
+    var children: [PluginLayout]?
+    var field: String?
+    var action: String?
+    var text: String?
+    var systemImage: String?
+    var style: String?
 }
 
 struct PluginManifest: Codable, Identifiable, Hashable {
@@ -123,6 +183,7 @@ struct PluginManifest: Codable, Identifiable, Hashable {
     var permissions: [PluginPermission]
     var fields: [PluginField]
     var actions: [PluginAction]
+    var layout: PluginLayout?
 
     var displayIcon: String {
         guard let icon, !icon.isEmpty else { return "puzzlepiece.extension" }
@@ -153,6 +214,8 @@ enum PluginValidationError: LocalizedError {
     case missingPermission(PluginPermission, String)
     case missingField(String, String)
     case invalidTransform(String)
+    case invalidLayout(String)
+    case invalidCondition(String)
 
     var errorDescription: String? {
         switch self {
@@ -178,6 +241,10 @@ enum PluginValidationError: LocalizedError {
             return "动作「\(action)」缺少必填字段 \(key)。"
         case .invalidTransform(let mode):
             return "不支持的 transform 模式：\(mode)。"
+        case .invalidLayout(let message):
+            return "布局无效：\(message)"
+        case .invalidCondition(let message):
+            return "条件无效：\(message)"
         }
     }
 }
@@ -187,6 +254,11 @@ extension PluginManifest {
         "base64_encode", "base64_decode",
         "url_encode", "url_decode",
         "json_pretty", "uppercase", "lowercase", "trim",
+    ]
+
+    static let layoutKinds: Set<String> = [
+        "vstack", "hstack", "grid", "field", "button",
+        "text", "divider", "spacer", "output", "image",
     ]
 
     func validate() throws {
@@ -214,15 +286,25 @@ extension PluginManifest {
             }
         }
 
-        var seen = Set<String>()
+        var actionIDs = Set<String>()
         for action in actions {
-            guard seen.insert(action.id).inserted else {
+            guard actionIDs.insert(action.id).inserted else {
                 throw PluginValidationError.duplicateActionID(action.id)
             }
+        }
+
+        func validateCondition(_ condition: PluginCondition) throws {
+            guard fieldIDs.contains(condition.field) else {
+                throw PluginValidationError.invalidCondition("字段不存在：\(condition.field)")
+            }
+        }
+
+        func validateAction(_ action: PluginAction) throws {
             if let permission = action.requiredPermission,
                !permissions.contains(permission) {
                 throw PluginValidationError.missingPermission(permission, action.title)
             }
+
             switch action.kind {
             case .openURL, .http:
                 guard let url = action.url, !url.isEmpty else {
@@ -251,9 +333,62 @@ extension PluginManifest {
                 guard let mode = action.mode, Self.transformModes.contains(mode) else {
                     throw PluginValidationError.invalidTransform(action.mode ?? "")
                 }
-            case .readClipboard, .chooseFile:
+            case .script:
+                guard action.input != nil || action.text != nil else {
+                    throw PluginValidationError.missingField(action.title, "input")
+                }
+                guard let ops = action.ops, !ops.isEmpty else {
+                    throw PluginValidationError.missingField(action.title, "ops")
+                }
+            case .sequence:
+                guard let steps = action.steps, !steps.isEmpty else {
+                    throw PluginValidationError.missingField(action.title, "steps")
+                }
+                for step in steps { try validateAction(step) }
+            case .branch:
+                guard let condition = action.condition else {
+                    throw PluginValidationError.missingField(action.title, "condition")
+                }
+                try validateCondition(condition)
+                for step in (action.thenActions ?? []) + (action.elseActions ?? []) {
+                    try validateAction(step)
+                }
+            case .runShortcut:
+                guard let shortcut = action.shortcut, !shortcut.isEmpty else {
+                    throw PluginValidationError.missingField(action.title, "shortcut")
+                }
+            case .readClipboard, .chooseFile, .saveFile, .openSettings:
                 break
             }
+        }
+
+        for action in actions {
+            try validateAction(action)
+        }
+
+        func validateLayout(_ layout: PluginLayout, depth: Int) throws {
+            guard depth < 8 else {
+                throw PluginValidationError.invalidLayout("嵌套层数超过 8 层")
+            }
+            switch layout.type {
+            case .field:
+                guard let id = layout.field, fieldIDs.contains(id) else {
+                    throw PluginValidationError.invalidLayout("字段不存在：\(layout.field ?? "nil")")
+                }
+            case .button:
+                guard let id = layout.action, actionIDs.contains(id) else {
+                    throw PluginValidationError.invalidLayout("动作不存在：\(layout.action ?? "nil")")
+                }
+            default:
+                break
+            }
+            for child in layout.children ?? [] {
+                try validateLayout(child, depth: depth + 1)
+            }
+        }
+
+        if let layout {
+            try validateLayout(layout, depth: 0)
         }
     }
 }

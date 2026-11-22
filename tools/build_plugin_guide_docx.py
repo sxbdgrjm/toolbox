@@ -380,6 +380,12 @@ table(
         ["choose_file", "文件选择器，输出路径", "无，可选 extensions", "files"],
         ["notify", "系统通知，可延迟", "text，可选 notifyTitle / delayMinutes", "notifications"],
         ["speak", "朗读文本", "text，可选 rate", "speech"],
+        ["save_file", "保存面板写文本", "可选 filename / text", "files"],
+        ["script", "文本脚本链：trim/替换/JSON/Base64…", "input + ops", "无"],
+        ["sequence", "顺序执行多个动作", "steps", "子动作各自权限"],
+        ["branch", "按字段条件走 then / else", "condition + then / else", "子动作各自权限"],
+        ["open_settings", "打开系统设置", "可选 pane", "无"],
+        ["run_shortcut", "运行快捷指令", "shortcut", "无"],
         ["shell", "执行本机命令", "command", "shell（每次确认）"],
     ],
     widths=[1.2, 2.8, 1.6, 1.2],
@@ -404,6 +410,46 @@ table(
 body(doc, "没写对的变量会原样保留，例如 {{unknown}}。")
 
 image(doc, os.path.join(ROOT, "docs/assets/preview-plugin-runner.png"), 5.6, "插件页由 manifest 自动生成：字段 + 动作 + 输出区")
+
+heading(doc, "自由布局（可选）", 2)
+body(doc, "不加 layout 时宿主自动竖排；加了就按你的树渲染：")
+code_block(doc, """
+"layout": {
+  "type": "vstack",
+  "spacing": 10,
+  "children": [
+    { "type": "text", "text": "标题", "style": "title" },
+    { "type": "grid", "columns": 2, "children": [
+      { "type": "field", "field": "text" },
+      { "type": "field", "field": "mode" }
+    ] },
+    { "type": "hstack", "children": [
+      { "type": "button", "action": "preview" },
+      { "type": "button", "action": "copy" }
+    ] },
+    { "type": "output" }
+  ]
+}
+""")
+body(doc, "容器：vstack / hstack / grid；叶子：field / button / text / divider / spacer / output / image。最多 8 层，引用不存在的字段或动作会导入失败。", size=9.5, color=MUTED)
+
+heading(doc, "脚本与流程", 2)
+body(doc, "script 对文本做内置处理（不执行代码），sequence 按顺序执行，branch 按字段条件分支：")
+code_block(doc, """
+{
+  "id": "upper", "title": "转大写", "kind": "script",
+  "input": "{{text}}",
+  "ops": [{ "op": "trim" }, { "op": "uppercase" }]
+}
+""")
+code_block(doc, """
+{
+  "id": "maybe", "title": "按开关提醒", "kind": "branch",
+  "condition": { "field": "remind", "op": "equals", "value": "true" },
+  "then": [{ "id": "n", "title": "提醒", "kind": "notify", "text": "到点了", "delayMinutes": 10 }],
+  "else": [{ "id": "s", "title": "提示", "kind": "show_text", "text": "未开启提醒" }]
+}
+""")
 
 heading(doc, "4. 常见插件例子")
 

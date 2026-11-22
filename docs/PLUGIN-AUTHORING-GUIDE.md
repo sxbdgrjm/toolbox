@@ -170,6 +170,9 @@ com.yourname.hello.toolboxplugin
 | `secret` | 密码样式的输入（内容不显示） |
 | `select` | 下拉选择，需要 `options: ["A", "B"]` |
 | `toggle` | 开关，值为 `"true"` / `"false"`，适合“是否追加”“是否通知” |
+| `date` | 日期选择，值 `yyyy-MM-dd` |
+| `slider` | 0–100 滑块 |
+| `color` | 颜色选择，值 6 位十六进制 |
 
 字段里的 `id` 就是模板变量名：`{{name}}`、`{{city}}`。
 
@@ -196,7 +199,66 @@ com.yourname.hello.toolboxplugin
 | `choose_file` | 打开文件选择器，输出路径 | 无，可选 `extensions` | `files` |
 | `notify` | 发系统通知，可延迟 | `text`，可选 `notifyTitle`、`delayMinutes` | `notifications` |
 | `speak` | 朗读文本 | `text`，可选 `rate` | `speech` |
+| `save_file` | 弹保存面板写文本 | 可选 `filename`、`text` | `files` |
+| `script` | 文本脚本链（trim/替换/JSON 提取/Base64…） | `input` + `ops` | 无 |
+| `sequence` | 顺序执行一串动作 | `steps` | 子动作各自权限 |
+| `branch` | 按字段条件走 then / else | `condition` + `then` / `else` | 子动作各自权限 |
+| `open_settings` | 打开系统设置 | 可选 `pane` | 无 |
+| `run_shortcut` | 运行快捷指令 | `shortcut` | 无 |
 | `shell` | 执行本机命令 | `command` | `shell`（每次确认） |
+
+### 自由布局（可选）
+
+默认宿主会把字段和动作排成竖排；如果想自己排版，加一个顶层 `layout`：
+
+```json
+"layout": {
+  "type": "vstack",
+  "spacing": 10,
+  "children": [
+    { "type": "text", "text": "标题", "style": "title" },
+    { "type": "grid", "columns": 2, "children": [
+      { "type": "field", "field": "text" },
+      { "type": "field", "field": "mode" }
+    ] },
+    { "type": "hstack", "children": [
+      { "type": "button", "action": "preview" },
+      { "type": "button", "action": "copy" }
+    ] },
+    { "type": "output" }
+  ]
+}
+```
+
+容器：`vstack` / `hstack` / `grid`（`columns`）；叶子：`field`、`button`、`text`、`divider`、`spacer`、`output`、`image`。最多嵌套 8 层，引用不存在的字段/动作会导入失败。
+
+### 脚本与流程
+
+`script` 对文本做内置处理（不执行代码）：
+
+```json
+{
+  "id": "upper", "title": "转大写", "kind": "script",
+  "input": "{{text}}",
+  "ops": [{ "op": "trim" }, { "op": "uppercase" }]
+}
+```
+
+可用 op：`trim`、`uppercase`、`lowercase`、`replace`、`regex_replace`、`slice`、`split_take`、`json_get`、`json_pretty`、`base64_encode/decode`、`url_encode/decode`。
+
+`sequence` / `branch` 可以组合多个动作：
+
+```json
+{
+  "id": "seq", "title": "先复制再通知", "kind": "sequence",
+  "steps": [
+    { "id": "c", "title": "复制", "kind": "copy", "text": "{{text}}" },
+    { "id": "n", "title": "通知", "kind": "notify", "text": "已复制" }
+  ]
+}
+```
+
+完整语法见 [插件协议](PLUGIN-SPEC.md)。
 
 ### 模板变量
 

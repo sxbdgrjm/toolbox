@@ -63,6 +63,7 @@ enum SelfTest {
         if !testTemplateVariables() { passed = false }
         if !testExportExcludesKey() { passed = false }
         if !testPluginProtocol() { passed = false }
+        if !testPluginLayoutAndScript() { passed = false }
 
         renderPreviews()
         return passed
@@ -403,6 +404,91 @@ enum SelfTest {
             && missingPermissionThrows
             && badTransformThrows
         print("[selftest] plugin protocol -> \(ok ? "OK" : "FAIL") (expanded=\(expandedOK), permission=\(missingPermissionThrows), transform=\(badTransformThrows))")
+        return ok
+    }
+
+    @MainActor
+    private static func testPluginLayoutAndScript() -> Bool {
+        // 脚本链：json_get / base64 / regex_replace
+        let opsJSON = #"""
+        [
+          {"op": "json_get", "path": "a.b"},
+          {"op": "uppercase"}
+        ]
+        """#
+        var scriptOK = false
+        if let data = opsJSON.data(using: .utf8),
+           let ops = try? JSONDecoder().decode([PluginOp].self, from: data),
+           let result = PluginScript.apply(#"{"a":{"b":"hello"}}"#, ops: ops) {
+            scriptOK = result == "HELLO"
+        }
+
+        let layoutJSON = #"""
+        {
+          "schemaVersion": 1,
+          "id": "com.example.layout",
+          "name": "布局示例",
+          "version": "1.0.0",
+          "permissions": ["clipboard"],
+          "fields": [{"id": "name", "label": "名字"}],
+          "actions": [{"id": "copy", "title": "复制", "kind": "copy", "text": "{{name}}"}],
+          "layout": {
+            "type": "vstack",
+            "spacing": 8,
+            "children": [
+              {"type": "text", "text": "标题", "style": "title"},
+              {"type": "hstack", "children": [
+                {"type": "field", "field": "name"},
+                {"type": "button", "action": "copy"}
+              ]},
+              {"type": "output"}
+            ]
+          }
+        }
+        """#
+        var layoutOK = false
+        if let data = layoutJSON.data(using: .utf8),
+           let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data),
+           (try? manifest.validate()) != nil {
+            layoutOK = manifest.layout?.type == .vstack
+        }
+
+        // 布局引用不存在的字段应拒绝
+        let badLayoutJSON = layoutJSON.replacingOccurrences(
+            of: #""field": "name""#,
+            with: #""field": "missing""#
+        )
+        var badLayoutRejected = false
+        if let data = badLayoutJSON.data(using: .utf8),
+           let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data) {
+            badLayoutRejected = (try? manifest.validate()) == nil
+        }
+
+        // sequence 里包含 shell 但未声明权限，应拒绝
+        let nestedPermissionJSON = #"""
+        {
+          "schemaVersion": 1,
+          "id": "com.example.flow",
+          "name": "流程示例",
+          "version": "1.0.0",
+          "permissions": [],
+          "fields": [],
+          "actions": [{
+            "id": "seq",
+            "title": "流程",
+            "kind": "sequence",
+            "steps": [{"id": "run", "title": "命令", "kind": "shell", "command": "echo hi"}]
+          }]
+        }
+        """#
+        var nestedPermissionRejected = false
+        if let data = nestedPermissionJSON.data(using: .utf8),
+           let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data) {
+            nestedPermissionRejected = (try? manifest.validate()) == nil
+        }
+
+        let ok = scriptOK && layoutOK && badLayoutRejected && nestedPermissionRejected
+        print("[selftest] plugin layout/script -> \(ok ? "OK" : "FAIL") (script=\(scriptOK), layout=\(layoutOK), badLayout=\(badLayoutRejected), nested=\(nestedPermissionRejected))")
         return ok
     }
 

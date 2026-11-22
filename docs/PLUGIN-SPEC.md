@@ -68,7 +68,7 @@
 |---|---|---|---|
 | `id` | String | 是 | 模板里用 `{{id}}` 引用，插件内唯一 |
 | `label` | String | 是 | 显示标签 |
-| `kind` | String | 否 | `text`（默认）/ `textarea` / `number` / `secret` / `select` / `toggle` |
+| `kind` | String | 否 | `text`（默认）/ `textarea` / `number` / `secret` / `select` / `toggle` / `date` / `slider` / `color` |
 | `placeholder` | String | 否 | 输入提示 |
 | `defaultValue` | String | 否 | 默认值；toggle 用 `"true"` / `"false"` |
 | `options` | [String] | select 必填 | 下拉选项 |
@@ -224,7 +224,118 @@
 
 ---
 
-## 5. 模板变量
+### 4.16 `script`（脚本链）
+
+对输入文本按 `ops` 顺序执行内置处理，不执行代码；每一步失败则整体失败。
+
+| 字段 | 说明 |
+|---|---|
+| `input` | 输入文本，支持变量 |
+| `ops` | 指令数组，至少一项；每项 `{ "op": "...", ... }` |
+
+可用 op：
+
+| op | 参数 | 说明 |
+|---|---|---|
+| `trim` / `uppercase` / `lowercase` | 无 | 去空白 / 大写 / 小写 |
+| `prepend` / `append` | `value` | 前后拼接 |
+| `replace` | `from`、`to` | 普通替换 |
+| `regex_replace` | `from`（正则）、`to` | 正则替换 |
+| `slice` | `index`、可选 `length` | 截取 |
+| `split_take` | `separator`、`index` | 按分隔符取第 N 段 |
+| `json_get` | `path` | 取 JSON，如 `data.items[0].title` |
+| `json_pretty` | 无 | 格式化 JSON |
+| `base64_encode` / `base64_decode` | 无 | Base64 |
+| `url_encode` / `url_decode` | 无 | URL 编解码 |
+
+```json
+{
+  "id": "upper", "title": "转大写", "kind": "script",
+  "input": "{{text}}",
+  "ops": [{ "op": "trim" }, { "op": "uppercase" }]
+}
+```
+
+### 4.17 `sequence`（顺序执行）
+
+`steps` 为动作数组，按顺序执行；每个子动作仍单独做权限检查。
+
+```json
+{ "id": "seq", "title": "先复制再通知", "kind": "sequence",
+  "steps": [
+    { "id": "c", "title": "复制", "kind": "copy", "text": "{{text}}" },
+    { "id": "n", "title": "通知", "kind": "notify", "text": "已复制" }
+  ] }
+```
+
+### 4.18 `branch`（条件分支）
+
+`condition` 描述判断，`then` / `else` 为空动作数组。
+
+```json
+{
+  "id": "maybe", "title": "按开关决定", "kind": "branch",
+  "condition": { "field": "remind", "op": "equals", "value": "true" },
+  "then": [{ "id": "n", "title": "提醒", "kind": "notify", "text": "10 分钟到了", "delayMinutes": 10 }],
+  "else": [{ "id": "s", "title": "提示", "kind": "show_text", "text": "未开启提醒" }]
+}
+```
+
+`condition.op`：`equals` / `not_equals` / `contains` / `empty` / `not_empty`。
+
+### 4.19 `save_file`
+
+弹保存面板写文本；字段 `filename`（默认名）、`text`。需要 `files` 权限。
+
+### 4.20 `open_settings`
+
+打开系统设置；可选 `pane`，例如 `Privacy_Accessibility`。
+
+### 4.21 `run_shortcut`
+
+运行 macOS 快捷指令；必填 `shortcut`（快捷指令名称）。
+
+---
+
+## 5. 自定义布局（layout）
+
+不写 `layout` 时宿主自动排成“字段 → 动作 → 输出”；写了 `layout` 就按你的树渲染。
+
+```json
+"layout": {
+  "type": "vstack",
+  "spacing": 10,
+  "children": [
+    { "type": "text", "text": "标题", "style": "title" },
+    { "type": "grid", "columns": 2, "children": [
+      { "type": "field", "field": "name" },
+      { "type": "field", "field": "mode" }
+    ] },
+    { "type": "hstack", "children": [
+      { "type": "button", "action": "preview" },
+      { "type": "button", "action": "copy" }
+    ] },
+    { "type": "output" }
+  ]
+}
+```
+
+| `type` | 说明 |
+|---|---|
+| `vstack` / `hstack` | 纵向 / 横向容器 |
+| `grid` | 网格，`columns` 指定列数 |
+| `field` | 渲染字段，`field` 为字段 id |
+| `button` | 渲染动作按钮，`action` 为动作 id |
+| `text` | 文本，支持变量；`style`: `title` / `caption` |
+| `divider` / `spacer` | 分隔线 / 弹性间距 |
+| `output` | 结果输出区 |
+| `image` | SF Symbol，`systemImage` |
+
+公共可选字段：`spacing`、`padding`、`children`。布局最多嵌套 8 层；引用不存在的字段/动作会被拒绝。
+
+---
+
+## 6. 模板变量
 
 动作里的字符串、headers、body、command、path 都支持：
 
@@ -245,7 +356,7 @@
 
 ---
 
-## 6. 分享与导入
+## 7. 分享与导入
 
 1. 作者：写 JSON，后缀改为 `.toolboxplugin`，发给对方；
 2. 用户 2：主 App → 插件 →「导入插件…」选择文件；
@@ -257,7 +368,7 @@
 
 ---
 
-## 7. 安全边界
+## 8. 安全边界
 
 - 插件不能加载动态库、不能执行 Swift 代码，只能组合声明式动作；
 - 网络请求由宿主发起，目标由插件声明；
@@ -267,7 +378,7 @@
 
 ---
 
-## 8. 版本演进
+## 9. 版本演进
 
 - 宿主当前支持 `schemaVersion = 1`；
 - 新增字段应保持向后兼容（缺省值）；

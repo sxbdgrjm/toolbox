@@ -22,18 +22,29 @@ struct PluginRunnerView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                if let description = manifest.description, !description.isEmpty {
-                    Text(description)
-                        .font(.system(size: 10.5, design: theme.fontDesign))
-                        .foregroundStyle(theme.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                if let layout = manifest.layout {
+                    renderLayout(layout)
+                    if !layoutHasOutput(layout), !output.isEmpty {
+                        outputCard
+                    }
+                } else {
+                    if let description = manifest.description, !description.isEmpty {
+                        Text(description)
+                            .font(.system(size: 10.5, design: theme.fontDesign))
+                            .foregroundStyle(theme.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
 
-                if !manifest.fields.isEmpty {
-                    fieldsCard
-                }
+                    if !manifest.fields.isEmpty {
+                        fieldsCard
+                    }
 
-                actionsCard
+                    actionsCard
+
+                    if !output.isEmpty {
+                        outputCard
+                    }
+                }
 
                 if let errorText {
                     Text(errorText)
@@ -41,15 +52,89 @@ struct PluginRunnerView: View {
                         .foregroundStyle(Color(hex: 0xD7263D))
                         .fixedSize(horizontal: false, vertical: true)
                 }
-
-                if !output.isEmpty {
-                    outputCard
-                }
             }
             .padding(12)
         }
         .scrollIndicators(.never)
         .onAppear(perform: loadDefaults)
+    }
+
+    // MARK: 布局
+
+    private func renderLayout(_ layout: PluginLayout) -> AnyView {
+        AnyView(layoutContent(layout).padding(CGFloat(layout.padding ?? 0)))
+    }
+
+    @ViewBuilder
+    private func layoutContent(_ layout: PluginLayout) -> some View {
+        Group {
+            switch layout.type {
+            case .vstack:
+                VStack(alignment: .leading, spacing: layout.spacing ?? 8) {
+                    layoutChildren(layout)
+                }
+            case .hstack:
+                HStack(alignment: .center, spacing: layout.spacing ?? 8) {
+                    layoutChildren(layout)
+                }
+            case .grid:
+                LazyVGrid(
+                    columns: Array(
+                        repeating: GridItem(.flexible(), spacing: layout.spacing ?? 8),
+                        count: max(layout.columns ?? 2, 1)
+                    ),
+                    spacing: layout.spacing ?? 8
+                ) {
+                    layoutChildren(layout)
+                }
+            case .field:
+                if let field = manifest.fields.first(where: { $0.id == layout.field }) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(field.label)
+                            .font(.system(size: 10, weight: .medium, design: theme.fontDesign))
+                            .foregroundStyle(theme.secondaryText)
+                        fieldInput(field)
+                    }
+                }
+            case .button:
+                if let action = manifest.actions.first(where: { $0.id == layout.action }) {
+                    actionButton(action)
+                }
+            case .text:
+                Text(rendered(layout.text ?? ""))
+                    .font(.system(
+                        size: layout.style == "title" ? 13 : (layout.style == "caption" ? 9.5 : 10.5),
+                        weight: layout.style == "title" ? .semibold : .regular,
+                        design: theme.fontDesign
+                    ))
+                    .foregroundStyle(layout.style == "caption" ? theme.secondaryText : theme.primaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            case .divider:
+                HairlineDivider(theme: theme)
+            case .spacer:
+                Spacer(minLength: layout.spacing ?? 6)
+            case .output:
+                if !output.isEmpty {
+                    outputCard
+                }
+            case .image:
+                Image(systemName: layout.systemImage ?? "photo")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(tint)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func layoutChildren(_ layout: PluginLayout) -> some View {
+        ForEach(Array((layout.children ?? []).enumerated()), id: \.offset) { _, child in
+            renderLayout(child)
+        }
+    }
+
+    private func layoutHasOutput(_ layout: PluginLayout) -> Bool {
+        if layout.type == .output { return true }
+        return (layout.children ?? []).contains(where: layoutHasOutput)
     }
 
     // MARK: 表单
@@ -99,6 +184,40 @@ struct PluginRunnerView: View {
             .labelsHidden()
             .toggleStyle(.switch)
             .controlSize(.small)
+        case .date:
+            DatePicker(
+                "",
+                selection: Binding(
+                    get: { Self.dayFormatter.date(from: binding.wrappedValue) ?? Date() },
+                    set: { values[field.id] = Self.dayFormatter.string(from: $0) }
+                ),
+                displayedComponents: .date
+            )
+            .labelsHidden()
+            .datePickerStyle(.compact)
+        case .slider:
+            HStack(spacing: 8) {
+                Slider(
+                    value: Binding(
+                        get: { Double(binding.wrappedValue) ?? 50 },
+                        set: { values[field.id] = String(Int($0.rounded())) }
+                    ),
+                    in: 0...100
+                )
+                Text(binding.wrappedValue.isEmpty ? "50" : binding.wrappedValue)
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundStyle(theme.secondaryText)
+                    .frame(width: 28, alignment: .trailing)
+            }
+        case .color:
+            ColorPicker(
+                "",
+                selection: Binding(
+                    get: { Color(hexValue: binding.wrappedValue.isEmpty ? "0071E3" : binding.wrappedValue) },
+                    set: { values[field.id] = Self.hexString(from: $0) }
+                )
+            )
+            .labelsHidden()
         case .textarea:
             TextEditor(text: binding)
                 .font(.system(size: 11, design: theme.fontDesign))
@@ -126,29 +245,7 @@ struct PluginRunnerView: View {
     private var actionsCard: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(manifest.actions) { action in
-                Button {
-                    run(action)
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: action.systemImage ?? defaultSymbol(for: action.kind))
-                            .font(.system(size: 10, weight: .semibold))
-                        Text(action.title)
-                            .font(.system(size: 11.5, weight: .semibold, design: theme.fontDesign))
-                        Spacer(minLength: 0)
-                        if runningActionID == action.id {
-                            ProgressView().controlSize(.mini)
-                        }
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(tint.gradient)
-                    )
-                }
-                .buttonStyle(.plain)
-                .disabled(runningActionID != nil)
+                actionButton(action)
             }
 
             if !manifest.permissions.isEmpty {
@@ -157,6 +254,32 @@ struct PluginRunnerView: View {
                     .foregroundStyle(theme.tertiaryText)
             }
         }
+    }
+
+    private func actionButton(_ action: PluginAction) -> some View {
+        Button {
+            run(action)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: action.systemImage ?? defaultSymbol(for: action.kind))
+                    .font(.system(size: 10, weight: .semibold))
+                Text(action.title)
+                    .font(.system(size: 11.5, weight: .semibold, design: theme.fontDesign))
+                Spacer(minLength: 0)
+                if runningActionID == action.id {
+                    ProgressView().controlSize(.mini)
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(tint.gradient)
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(runningActionID != nil)
     }
 
     private var outputCard: some View {
@@ -298,7 +421,103 @@ struct PluginRunnerView: View {
 
         case .transform:
             transform(action)
+
+        case .script:
+            runScript(action)
+
+        case .sequence:
+            for step in action.steps ?? [] { run(step) }
+
+        case .branch:
+            let matched = evaluate(action.condition)
+            for step in (matched ? (action.thenActions ?? []) : (action.elseActions ?? [])) {
+                run(step)
+            }
+
+        case .saveFile:
+            saveFile(action)
+
+        case .openSettings:
+            openSettings(action)
+
+        case .runShortcut:
+            runShortcut(action)
         }
+    }
+
+    private static let dayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
+    private static func hexString(from color: Color) -> String {
+        let ns = NSColor(color).usingColorSpace(.sRGB) ?? NSColor.black
+        let red = Int(round(ns.redComponent * 255))
+        let green = Int(round(ns.greenComponent * 255))
+        let blue = Int(round(ns.blueComponent * 255))
+        return String(format: "%02X%02X%02X", red, green, blue)
+    }
+
+    private func evaluate(_ condition: PluginCondition?) -> Bool {
+        guard let condition else { return true }
+        let value = values[condition.field] ?? ""
+        switch condition.op {
+        case .equals: return value == (condition.value ?? "")
+        case .notEquals: return value != (condition.value ?? "")
+        case .contains: return value.contains(condition.value ?? "")
+        case .empty: return value.isEmpty
+        case .notEmpty: return !value.isEmpty
+        }
+    }
+
+    private func runScript(_ action: PluginAction) {
+        let input = rendered(action.input ?? action.text ?? "")
+        guard let result = PluginScript.apply(input, ops: action.ops ?? []) else {
+            errorText = "脚本处理失败：请检查 ops"
+            return
+        }
+        outputFormat = .text
+        output = result
+    }
+
+    private func saveFile(_ action: PluginAction) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = rendered(action.filename ?? "toolbox-plugin.txt")
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let text = rendered(action.text ?? "")
+        do {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            outputFormat = .text
+            output = "已保存：\(url.path)"
+            onNotify("已保存文件")
+        } catch {
+            errorText = "保存失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func openSettings(_ action: PluginAction) {
+        let pane = rendered(action.pane ?? "")
+        let string = pane.isEmpty ? "x-apple.systempreferences:" : "x-apple.systempreferences:\(pane)"
+        guard let url = URL(string: string) else {
+            errorText = "系统设置地址无效"
+            return
+        }
+        NSWorkspace.shared.open(url)
+        onNotify("已打开系统设置")
+    }
+
+    private func runShortcut(_ action: PluginAction) {
+        let name = rendered(action.shortcut ?? "")
+        guard let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "shortcuts://run-shortcut?name=\(encoded)") else {
+            errorText = "快捷指令名称无效"
+            return
+        }
+        NSWorkspace.shared.open(url)
+        onNotify("正在运行快捷指令")
     }
 
     private func expandedPath(_ path: String) -> String {
@@ -554,6 +773,12 @@ struct PluginRunnerView: View {
         case .notify: return "bell"
         case .speak: return "speaker.wave.2"
         case .transform: return "wand.and.stars"
+        case .script: return "terminal.fill"
+        case .sequence: return "list.number"
+        case .branch: return "arrow.triangle.branch"
+        case .saveFile: return "square.and.arrow.down"
+        case .openSettings: return "gearshape"
+        case .runShortcut: return "command"
         }
     }
 }
