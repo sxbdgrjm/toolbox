@@ -148,7 +148,7 @@
 
 ### 4.9 `shell`
 
-必填 `command`；经 `/bin/sh -c` 执行，输出合并 stdout/stderr。需要 `shell` 权限；执行前显示完整命令确认。工作目录固定为插件自己的 `output/`（没有则 home），相对路径以它为基准。超时 30 秒会终止整个进程组（含子进程）；`sh` 退出时先发 SIGTERM 清理组内残留，2 秒后再补 SIGKILL；setpgid 失败时用 `pkill -P` 兜底。若子进程在 sh 启动瞬间 fork，仍有极小窗口可能逃逸。输出上限 1MB，超限后停止读取并标注「输出已截断」。
+必填 `command`；经 `/bin/sh -c` 执行，输出合并 stdout/stderr。需要 `shell` 权限；执行前显示完整命令确认。工作目录固定为插件自己的 `output/`（没有则 home），相对路径以它为基准。用 `posix_spawn + POSIX_SPAWN_SETPGROUP` 在 exec 前建立独立进程组，不存在 fork 竞态；超时 30 秒对整组发 SIGTERM，35 秒对整组补 SIGKILL；命令正常退出后也会清理组内残留（TERM 后 0.5 秒 SIGKILL）。输出上限 1MB，超限后停止读取并标注「输出已截断」。
 
 ### 4.10 `read_file`
 
@@ -330,7 +330,7 @@
 | `output` | 结果输出区 |
 | `image` | SF Symbol，`systemImage` |
 
-公共可选字段：`spacing`、`padding`、`children`。布局最多嵌套 8 层；引用不存在的字段/动作会被拒绝；有 layout 时**所有字段都必须放进 layout**，漏写的字段会导致导入失败。
+公共可选字段：`spacing`、`padding`、`children`。布局最多嵌套 8 层；引用不存在的字段/动作会被拒绝。新导入时**所有字段都必须放进 layout**，漏写会导致导入失败；旧插件加载时放宽此校验，运行器会把漏掉的字段自动补在下方。
 
 ---
 
@@ -363,7 +363,7 @@
 3. 宿主校验 schemaVersion、id 格式、字段/动作 id 唯一、权限、动作必填字段；
 4. 成功后出现在首页卡片、设置页列表，可启用/停用/导出/删除；
 5. 安装位置：`~/Library/Application Support/Toolbox/plugins/<id>/plugin.json`，目录名必须等于 `manifest.id`，否则会作为加载失败处理；
-6. 文件大小上限 2MB，新导入的插件**默认停用**，需在设置页手动开启。
+6. 文件大小上限 2MB，新导入的插件**默认停用**，需在设置页手动开启；导入用严格校验，加载已有插件用宽松校验（少数新增约束不会让旧插件变砖）。
 
 同名 `id` 再次导入会覆盖，旧版本备份为 `plugin.json.bak-<时间戳>`。若新版本新增了 `shell` / `files` / `network` / `shortcuts` 中的权限，会强制停用，需要用户重新确认。导入确认页会递归列出嵌套动作里的域名与快捷指令。
 

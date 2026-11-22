@@ -33,7 +33,9 @@ final class MainAppDelegate: NSObject, NSApplicationDelegate {
             object: nil,
             queue: .main
         ) { _ in
-            MainAppDelegate.openSettingsWindow?()
+            MainActor.assumeIsolated {
+                MainAppDelegate.openSettingsWindow?()
+            }
         }
     }
 

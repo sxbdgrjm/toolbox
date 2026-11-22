@@ -256,6 +256,11 @@ enum PluginValidationError: LocalizedError {
 }
 
 extension PluginManifest {
+    enum ValidationMode {
+        case install
+        case load
+    }
+
     static let transformModes: [String] = [
         "base64_encode", "base64_decode",
         "url_encode", "url_decode",
@@ -272,7 +277,7 @@ extension PluginManifest {
         "text", "divider", "spacer", "output", "image",
     ]
 
-    func validate() throws {
+    func validate(mode: ValidationMode = .install) throws {
         guard schemaVersion <= Self.currentSchemaVersion else {
             throw PluginValidationError.unsupportedSchema(schemaVersion)
         }
@@ -410,8 +415,9 @@ extension PluginManifest {
 
         if let layout {
             try validateLayout(layout, depth: 0)
+            // 旧插件可能在 layout 里漏字段：加载时放宽，运行时补显示；仅新导入严格拒绝
             let missing = fieldIDs.subtracting(layoutFieldIDs)
-            if !missing.isEmpty {
+            if !missing.isEmpty, mode == .install {
                 throw PluginValidationError.invalidLayout(
                     "字段未放入 layout：\(missing.sorted().joined(separator: "、"))"
                 )

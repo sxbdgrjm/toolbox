@@ -128,7 +128,7 @@ final class PluginStore: ObservableObject {
             let manifestURL = url.appendingPathComponent("plugin.json")
             guard let data = try? Data(contentsOf: manifestURL),
                   let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data),
-                  (try? manifest.validate()) != nil
+                  (try? manifest.validate(mode: .load)) != nil
             else {
                 failures.append(url.lastPathComponent)
                 NSLog("PluginStore: 插件加载失败 \(url.lastPathComponent)")

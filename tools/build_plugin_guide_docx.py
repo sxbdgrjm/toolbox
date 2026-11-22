@@ -434,7 +434,7 @@ code_block(doc, """
   ]
 }
 """)
-body(doc, "容器：vstack / hstack / grid；叶子：field / button / text / divider / spacer / output / image。最多 8 层，引用不存在的字段或动作会导入失败；有 layout 时所有字段都必须放进去。", size=9.5, color=MUTED)
+body(doc, "容器：vstack / hstack / grid；叶子：field / button / text / divider / spacer / output / image。最多 8 层，引用不存在的字段或动作会导入失败；新导入时所有字段都必须放进去（旧插件加载会放宽并自动补显示）。", size=9.5, color=MUTED)
 
 heading(doc, "脚本与流程", 2)
 body(doc, "script 对文本做内置处理（不执行代码），sequence 会等 http / shell 完成后再继续、任一步失败即停止，branch 按字段条件分支。input 留空或写 {{output}} 可接上一步结果：")

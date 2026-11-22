@@ -69,6 +69,7 @@ enum SelfTest {
         if !testPluginNetworkPolicy() { passed = false }
         if !testPluginFlowAndUpgrade() { passed = false }
         if !testExamplePlugins() { passed = false }
+        if !testShellExecutor() { passed = false }
 
         renderPreviews()
         return passed
@@ -830,9 +831,11 @@ enum SelfTest {
         }
         """#
         var missingFieldRejected = false
+        var missingFieldLoadsOK = false
         if let data = missingLayoutJSON.data(using: .utf8),
            let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data) {
             missingFieldRejected = (try? manifest.validate()) == nil
+            missingFieldLoadsOK = (try? manifest.validate(mode: .load)) != nil
         }
 
         // 目录名与插件 id 不一致应进入 loadFailures
@@ -860,8 +863,9 @@ enum SelfTest {
             && failedRemoved
             && nestedDuplicateRejected
             && missingFieldRejected
+            && missingFieldLoadsOK
             && mismatchRejected
-        print("[selftest] plugin flow/upgrade -> \(ok ? "OK" : "FAIL") (flatten=\(flattenOK), upgrade=\(upgradeOK), outputCond=\(outputConditionOK), reserved=\(reservedFieldRejected), cleanup=\(cleanupOK), failedDelete=\(failedRemoved), nestedId=\(nestedDuplicateRejected), layoutFields=\(missingFieldRejected), dirMismatch=\(mismatchRejected))")
+        print("[selftest] plugin flow/upgrade -> \(ok ? "OK" : "FAIL") (flatten=\(flattenOK), upgrade=\(upgradeOK), outputCond=\(outputConditionOK), reserved=\(reservedFieldRejected), cleanup=\(cleanupOK), failedDelete=\(failedRemoved), nestedId=\(nestedDuplicateRejected), layoutFields=\(missingFieldRejected), layoutLoad=\(missingFieldLoadsOK), dirMismatch=\(mismatchRejected))")
         return ok
     }
 
@@ -889,6 +893,28 @@ enum SelfTest {
             _ = manifest
         }
         print("[selftest] example plugins -> \(ok ? "OK" : "FAIL") (\(pluginFiles.count) 个)")
+        return ok
+    }
+
+    private static func testShellExecutor() -> Bool {
+        final class Box {
+            var status: Int32 = -1
+            var output = ""
+        }
+        let box = Box()
+        let semaphore = DispatchSemaphore(value: 0)
+        Task.detached {
+            let result = await PluginShellRunner.execute(
+                "echo toolbox-shell-ok",
+                workingDirectory: URL(fileURLWithPath: NSTemporaryDirectory())
+            )
+            box.status = result.status
+            box.output = result.output
+            semaphore.signal()
+        }
+        _ = semaphore.wait(timeout: .now() + 10)
+        let ok = box.status == 0 && box.output.contains("toolbox-shell-ok")
+        print("[selftest] shell executor -> \(ok ? "OK" : "FAIL") (status=\(box.status), t=\(Date().timeIntervalSince1970), output=\(box.output.prefix(120)))")
         return ok
     }
 

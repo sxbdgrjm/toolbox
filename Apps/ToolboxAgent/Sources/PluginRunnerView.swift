@@ -38,6 +38,9 @@ struct PluginRunnerView: View {
 
                 if let layout = manifest.layout {
                     renderLayout(layout)
+                    if !missingLayoutFields.isEmpty {
+                        missingFieldsCard
+                    }
                     if !layoutHasOutput(layout), !output.isEmpty {
                         outputCard
                     }
@@ -154,6 +157,50 @@ struct PluginRunnerView: View {
     private func layoutHasOutput(_ layout: PluginLayout) -> Bool {
         if layout.type == .output { return true }
         return (layout.children ?? []).contains(where: layoutHasOutput)
+    }
+
+    private func layoutFieldIDs(_ layout: PluginLayout) -> Set<String> {
+        var ids = Set<String>()
+        if layout.type == .field, let field = layout.field {
+            ids.insert(field)
+        }
+        for child in layout.children ?? [] {
+            ids.formUnion(layoutFieldIDs(child))
+        }
+        return ids
+    }
+
+    private var missingLayoutFields: [PluginField] {
+        guard let layout = manifest.layout else { return [] }
+        let ids = layoutFieldIDs(layout)
+        return manifest.fields.filter { !ids.contains($0.id) }
+    }
+
+    /// 旧插件的 layout 可能漏字段：加载时放宽校验，这里补出输入框，避免字段不可填。
+    private var missingFieldsCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("以下字段未放入布局，已自动补在下方")
+                .font(.system(size: 9.5, design: theme.fontDesign))
+                .foregroundStyle(theme.tertiaryText)
+            ForEach(missingLayoutFields) { field in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(field.label)
+                        .font(.system(size: 10, weight: .medium, design: theme.fontDesign))
+                        .foregroundStyle(theme.secondaryText)
+                    fieldInput(field)
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous)
+                .fill(theme.cardFill)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous)
+                .strokeBorder(theme.cardBorder, lineWidth: theme.cardBorderWidth)
+        )
     }
 
     // MARK: 表单
@@ -928,13 +975,6 @@ struct PluginRunnerView: View {
         return errorText == nil
     }
 
-    private struct ShellResult {
-        let status: Int32
-        let output: String
-        let timedOut: Bool
-        let truncated: Bool
-    }
-
     private func confirmAndRunShell(_ action: PluginAction) async -> Bool {
         let command = rendered(action.command ?? "")
         let alert = NSAlert()
@@ -961,7 +1001,7 @@ struct PluginRunnerView: View {
         }
         try? FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
 
-        let result = await Self.executeShell(command, workingDirectory: outputDirectory)
+        let result = await PluginShellRunner.execute(command, workingDirectory: outputDirectory)
         runningActionID = nil
         output = result.output + (result.truncated ? "\n（输出已截断）" : "")
         if result.timedOut {
@@ -976,122 +1016,6 @@ struct PluginRunnerView: View {
     }
 
     /// 边跑边读 + 30s 超时 + 1MB 输出上限；子进程放进独立进程组，超时整组终止。
-    /// setpgid 失败时用 pkill -P 兜底清理直接子进程。
-    private static func killProcessTree(_ pid: Int32, signal: Int32) {
-        let killer = Process()
-        killer.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
-        killer.arguments = [signal == SIGKILL ? "-KILL" : "-TERM", "-P", String(pid)]
-        try? killer.run()
-        killer.waitUntilExit()
-    }
-
-    private static func executeShell(_ command: String, workingDirectory: URL) async -> ShellResult {
-        await withCheckedContinuation { continuation in
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/bin/sh")
-            process.arguments = ["-c", command]
-            process.currentDirectoryURL = workingDirectory
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = pipe
-            let handle = pipe.fileHandleForReading
-            let lock = NSLock()
-            var collected = Data()
-            var finished = false
-            var timedOut = false
-            var truncated = false
-            var groupCreated = false
-
-            func stopGroup(_ signal: Int32) {
-                if groupCreated {
-                    kill(-process.processIdentifier, signal)
-                } else {
-                    if process.isRunning { process.terminate() }
-                    Self.killProcessTree(process.processIdentifier, signal: signal)
-                }
-            }
-
-            func finish(_ status: Int32) {
-                lock.lock()
-                guard !finished else { lock.unlock(); return }
-                finished = true
-                handle.readabilityHandler = nil
-                let data = collected
-                let timeout = timedOut
-                let wasTruncated = truncated
-                lock.unlock()
-                continuation.resume(
-                    returning: ShellResult(
-                        status: status,
-                        output: String(data: data, encoding: .utf8) ?? "",
-                        timedOut: timeout,
-                        truncated: wasTruncated
-                    )
-                )
-            }
-
-            handle.readabilityHandler = { fileHandle in
-                let chunk = fileHandle.availableData
-                if chunk.isEmpty { return }
-                lock.lock()
-                if !truncated {
-                    collected.append(chunk)
-                    if collected.count > 1_000_000 {
-                        collected = Data(collected.prefix(1_000_000))
-                        truncated = true
-                    }
-                }
-                let shouldStop = truncated
-                lock.unlock()
-                if shouldStop {
-                    stopGroup(SIGTERM)
-                }
-            }
-
-            process.terminationHandler = { proc in
-                // sh 退出后清理组内残留；TERM 无效的 2 秒后补 SIGKILL
-                if groupCreated {
-                    kill(-proc.processIdentifier, SIGTERM)
-                    DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
-                        kill(-proc.processIdentifier, SIGKILL)
-                    }
-                } else {
-                    Self.killProcessTree(proc.processIdentifier, signal: SIGTERM)
-                    DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
-                        Self.killProcessTree(proc.processIdentifier, signal: SIGKILL)
-                    }
-                }
-                finish(proc.terminationStatus)
-            }
-
-            do {
-                try process.run()
-                // 子进程与 sh 同组；失败时回退为只终止 sh，避免误杀其它组
-                groupCreated = setpgid(process.processIdentifier, process.processIdentifier) == 0
-            } catch {
-                finish(-1)
-                return
-            }
-
-            DispatchQueue.global().asyncAfter(deadline: .now() + 30) {
-                if process.isRunning {
-                    lock.lock()
-                    timedOut = true
-                    lock.unlock()
-                }
-                stopGroup(SIGTERM)
-            }
-            DispatchQueue.global().asyncAfter(deadline: .now() + 35) {
-                // 不管 sh 是否已退出，都要对组内残留补一次 SIGKILL
-                if groupCreated {
-                    kill(-process.processIdentifier, SIGKILL)
-                } else {
-                    Self.killProcessTree(process.processIdentifier, signal: SIGKILL)
-                }
-            }
-        }
-    }
-
     private func defaultSymbol(for kind: PluginAction.Kind) -> String {
         switch kind {
         case .openURL: return "safari"
