@@ -92,7 +92,7 @@
 
 ### 4.1 `open_url`
 
-必填 `url`；仅允许 `http` / `https` / `mailto`，其他 scheme 会被拒绝。用系统默认浏览器打开。
+必填 `url`；标准模式仅允许 `http` / `https` / `mailto`；完全信任模式放开到任意 URL scheme。用系统默认浏览器打开。
 
 ```json
 { "id": "open", "title": "打开官网", "kind": "open_url", "url": "https://example.com/{{path}}" }
@@ -144,15 +144,15 @@
 | `body` | 可选；设置后默认 `Content-Type: application/json` |
 | `output` | `text` / `markdown` / `json`（JSON 会格式化） |
 
-需要 `network` 权限。仅允许公网 `http(s)`：拒绝字面本机/内网地址与内网映射域名（`*.nip.io`、`localtest.me`、`metadata.google.internal`、`*.internal`、`*.home.arpa` 等），请求前解析 DNS 并校验解析结果，禁止重定向，响应上限 5MB（超限提示「响应超过 5MB」）。仍无法完全防御 DNS rebinding，只应导入可信插件。
+需要 `network` 权限。**标准模式**仅允许公网 `http(s)`：拒绝字面本机/内网地址与内网映射域名（`*.nip.io`、`localtest.me`、`metadata.google.internal`、`*.internal`、`*.home.arpa` 等），请求前解析 DNS 并校验解析结果，禁止重定向，响应上限 5MB（超限提示「响应超过 5MB」）。**完全信任模式**允许本机/内网地址并跟随重定向。仍无法完全防御 DNS rebinding，只应导入可信插件。
 
 ### 4.9 `shell`
 
-必填 `command`；经 `/bin/sh -c` 执行，输出合并 stdout/stderr。需要 `shell` 权限；执行前显示完整命令确认。工作目录固定为插件自己的 `output/`（没有则 home），相对路径以它为基准。用 `posix_spawn + POSIX_SPAWN_SETPGROUP` 在 exec 前建立独立进程组，不存在 fork 竞态；超时 30 秒对整组发 SIGTERM，35 秒对整组补 SIGKILL；命令正常退出后也会清理组内残留（TERM 后 0.5 秒 SIGKILL）。输出上限 1MB，超限后停止读取并标注「输出已截断」。
+必填 `command`；经 `/bin/sh -c` 执行，输出合并 stdout/stderr。需要 `shell` 权限；标准模式执行前显示完整命令确认，完全信任模式跳过确认。工作目录固定为插件自己的 `output/`（没有则 home），相对路径以它为基准。用 `posix_spawn + POSIX_SPAWN_SETPGROUP` 在 exec 前建立独立进程组，不存在 fork 竞态；超时 30 秒对整组发 SIGTERM，35 秒对整组补 SIGKILL；命令正常退出后也会清理组内残留（TERM 后 0.5 秒 SIGKILL）。输出上限 1MB，超限后停止读取并标注「输出已截断」。
 
 ### 4.10 `read_file`
 
-需要 `files` 权限。**不会按插件给的路径直接读取**：会弹出系统文件选择器，由用户选择要读取的文件；超过 5MB 会拒绝。`path` 字段仅作为提示保留。
+需要 `files` 权限。标准模式**不会按插件给的路径直接读取**：弹出系统文件选择器，由用户选择文件，超过 5MB 拒绝，`path` 仅作提示。完全信任模式按 `path` 直接读取（仍限 5MB）。
 
 ### 4.11 `write_file`
 
@@ -162,7 +162,7 @@
 | `text` | 要写入的内容，支持变量 |
 | `append` | 可选 Bool，`true` 时追加而不是覆盖 |
 
-需要 `files` 权限。**只能写相对路径**，根目录固定为插件自己的 `output/`（`~/Library/Application Support/Toolbox/plugins/<id>/output`）；绝对路径或 `..` 越界会被拒绝。
+需要 `files` 权限。标准模式**只能写相对路径**，根目录固定为插件自己的 `output/`（`~/Library/Application Support/Toolbox/plugins/<id>/output`），绝对路径或 `..` 越界会被拒绝；完全信任模式允许任意路径写入。
 
 ```json
 { "id": "save", "title": "保存记录", "kind": "write_file", "path": "inbox.md", "append": true, "text": "- [ ] {{text}}\n" }
@@ -387,7 +387,24 @@
 
 ---
 
-## 9. 版本演进
+## 9. 完全信任模式（用户本地授权）
+
+完全信任**不是 manifest 字段**，而是用户在导入或设置页给单个插件的本地授权：
+
+| 能力 | 标准模式 | 完全信任模式 |
+|---|---|---|
+| `read_file` | 弹选择器，用户选文件 | 按 `path` 直接读（5MB 上限） |
+| `write_file` | 仅插件 `output/` 相对路径 | 任意路径写入（自动建父目录） |
+| `http` | 仅公网、禁重定向 | 允许本机/内网、跟随重定向（5MB 上限） |
+| `shell` | 每次执行前确认 | 不逐次确认 |
+| `open_url` | 仅 http/https/mailto | 任意 URL scheme |
+
+- 导入插件时勾选「完全信任」；设置页插件行可随时开启/撤销；
+- 重新导入同一插件会**清除信任**，必须重新授权；卸载也会清除；
+- 信任状态只存本机，不随插件文件导出；
+- 只对你自己编写或完全信任作者的插件开启。
+
+## 10. 版本演进
 
 - 宿主当前支持 `schemaVersion = 1`；
 - 新增字段应保持向后兼容（缺省值）；

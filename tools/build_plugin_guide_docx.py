@@ -568,6 +568,19 @@ table(
 )
 body(doc, "插件不能加载动态库，也不能执行 Swift 代码。工具箱不会把 API Key 交给插件。导入陌生插件前，先看 permissions 和 actions。")
 
+heading(doc, "完全信任模式（用户决定）", 2)
+body(doc, "标准模式会限制：read_file 必须让用户选文件、write_file 只能写插件自己的 output/、http 只能访问公网、shell 每次弹确认。")
+body(doc, "如果插件确实需要任意路径文件、本机/内网接口或无确认的 shell，用户可以在导入时勾选「完全信任」，或在设置页给单个插件授权。开启后：")
+for item in [
+    "read_file 按 path 直接读（仍限 5MB）；",
+    "write_file 可写任意路径；",
+    "http 可访问本机/内网并跟随重定向（仍限 5MB）；",
+    "shell 不再逐次确认；",
+    "open_url 可打开任意 URL scheme。",
+]:
+    bullet(doc, item)
+body(doc, "注意：信任是用户本地授权，不是 manifest 字段；重新导入同一插件会清除信任；只对可信插件开启，风险由用户承担。", color=RGBColor(0xB9, 0x1C, 0x1C))
+
 heading(doc, "7. 排错")
 table(
     doc,
@@ -602,7 +615,7 @@ faqs = [
     (
         "插件会不会弄坏我的电脑？",
         "插件不能运行任意代码，只能组合声明式动作。唯一有风险的是 shell（执行本机命令），"
-        "需要作者声明 shell 权限，且每次执行都会弹确认框。",
+        "需要作者声明 shell 权限；标准模式每次执行都会弹确认框，完全信任模式由用户显式授权后才会跳过。",
     ),
     (
         "不联网能用吗？",

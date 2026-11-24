@@ -1048,6 +1048,18 @@ struct SettingsView: View {
                                 .toggleStyle(.switch)
                                 .controlSize(.mini)
 
+                                Button(pluginStore.isTrusted(plugin.id) ? "已信任" : "信任") {
+                                    toggleTrust(plugin)
+                                }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 10))
+                                .foregroundStyle(
+                                    pluginStore.isTrusted(plugin.id)
+                                        ? Color(hex: 0xFF9F0A)
+                                        : Color.secondary
+                                )
+                                .help("完全信任：放开文件路径、本机网络与 Shell 确认")
+
                                 Button("导出") {
                                     exportPlugin(plugin)
                                 }
@@ -1165,18 +1177,31 @@ struct SettingsView: View {
         }
         details.append("导入后默认停用，需在列表里手动启用。")
 
+        let trustCheckbox = NSButton(
+            checkboxWithTitle: "完全信任：放开文件路径 / 本机网络 / Shell 确认（高风险）",
+            target: nil,
+            action: nil
+        )
+        trustCheckbox.frame = NSRect(x: 0, y: 0, width: 440, height: 20)
+        trustCheckbox.sizeToFit()
+
         let alert = NSAlert()
         alert.messageText = "导入插件「\(manifest.name)」？"
         alert.informativeText = details.joined(separator: "\n")
+        alert.accessoryView = trustCheckbox
         alert.addButton(withTitle: "导入")
         alert.addButton(withTitle: "取消")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 
         do {
             let installed = try pluginStore.install(data: data)
+            if trustCheckbox.state == .on {
+                pluginStore.setTrusted(installed.id, true)
+            }
+            let trustNote = trustCheckbox.state == .on ? "（完全信任已开启）" : ""
             pluginStatus = pluginStore.isEnabled(installed.id)
-                ? "已导入：\(installed.name)（保留原开关）"
-                : "已导入并停用：\(installed.name)，在列表里开启后生效"
+                ? "已导入：\(installed.name)\(trustNote)（保留原开关）"
+                : "已导入并停用：\(installed.name)\(trustNote)，在列表里开启后生效"
         } catch {
             pluginStatus = "导入失败：\(error.localizedDescription)"
         }
@@ -1209,6 +1234,28 @@ struct SettingsView: View {
         } catch {
             pluginStatus = "导出失败：\(error.localizedDescription)"
         }
+    }
+
+    private func toggleTrust(_ plugin: PluginStore.InstalledPlugin) {
+        if pluginStore.isTrusted(plugin.id) {
+            pluginStore.setTrusted(plugin.id, false)
+            pluginStatus = "已取消完全信任：\(plugin.manifest.name)"
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "完全信任「\(plugin.manifest.name)」？"
+        alert.informativeText = """
+        开启后将放开该插件的以下限制：
+        · 文件：可按任意路径读取/写入（不再弹文件选择器或限定 output 目录）
+        · 网络：可访问本机/内网地址并跟随重定向
+        · Shell：执行命令不再逐次确认
+        只对你自己编写或完全信任的插件开启，高风险操作可能损坏数据或泄露隐私。
+        """
+        alert.addButton(withTitle: "开启完全信任")
+        alert.addButton(withTitle: "取消")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        pluginStore.setTrusted(plugin.id, true)
+        pluginStatus = "已开启完全信任：\(plugin.manifest.name)"
     }
 
     private func deletePlugin(_ plugin: PluginStore.InstalledPlugin) {

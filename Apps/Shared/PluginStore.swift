@@ -16,6 +16,7 @@ final class PluginStore: ObservableObject {
     @Published private(set) var loadFailures: [String] = []
     @Published private(set) var enabledIDs: Set<String> = []
     @Published private(set) var pinnedIDs: Set<String> = []
+    @Published private(set) var trustedIDs: Set<String> = []
     @Published private(set) var lastUsed: [String: Date] = [:]
 
     private let defaults = UserDefaults(suiteName: SharedKeys.suiteName)
@@ -78,6 +79,21 @@ final class PluginStore: ObservableObject {
         pinnedIDs.contains(id)
     }
 
+    /// 完全信任：放开文件路径、本机网络、Shell 确认等限制。默认关闭，导入时由用户显式开启。
+    func isTrusted(_ id: String) -> Bool {
+        trustedIDs.contains(id)
+    }
+
+    func setTrusted(_ id: String, _ trusted: Bool) {
+        if trusted {
+            trustedIDs.insert(id)
+        } else {
+            trustedIDs.remove(id)
+        }
+        defaults?.set(trusted, forKey: trustedKey(id))
+        postChange()
+    }
+
     func togglePinned(_ id: String) {
         if pinnedIDs.contains(id) {
             pinnedIDs.remove(id)
@@ -109,6 +125,7 @@ final class PluginStore: ObservableObject {
 
     private func pinnedKey(_ id: String) -> String { "plugin.\(id).pinned" }
     private func usedKey(_ id: String) -> String { "plugin.\(id).lastUsedAt" }
+    private func trustedKey(_ id: String) -> String { "plugin.\(id).trusted" }
 
     // MARK: 加载
 
@@ -145,6 +162,7 @@ final class PluginStore: ObservableObject {
         loadFailures = failures
         enabledIDs = Set(loaded.filter { defaults?.object(forKey: enabledKey($0.id)) as? Bool ?? true }.map(\.id))
         pinnedIDs = Set(loaded.filter { defaults?.bool(forKey: pinnedKey($0.id)) == true }.map(\.id))
+        trustedIDs = Set(loaded.filter { defaults?.bool(forKey: trustedKey($0.id)) == true }.map(\.id))
         var used: [String: Date] = [:]
         for plugin in loaded {
             let stamp = defaults?.double(forKey: usedKey(plugin.id)) ?? 0
@@ -240,6 +258,8 @@ final class PluginStore: ObservableObject {
         if defaults?.object(forKey: enabledKey(manifest.id)) == nil || expandedHighRisk {
             defaults?.set(false, forKey: enabledKey(manifest.id))
         }
+        // 任何重新导入都要求重新授权完全信任，避免新版本静默继承旧信任
+        defaults?.removeObject(forKey: trustedKey(manifest.id))
         pruneBackups(in: target)
         load()
         postChange()
@@ -256,8 +276,10 @@ final class PluginStore: ObservableObject {
         defaults?.removeObject(forKey: enabledKey(id))
         defaults?.removeObject(forKey: pinnedKey(id))
         defaults?.removeObject(forKey: usedKey(id))
+        defaults?.removeObject(forKey: trustedKey(id))
         enabledIDs.remove(id)
         pinnedIDs.remove(id)
+        trustedIDs.remove(id)
         lastUsed.removeValue(forKey: id)
         load()
         postChange()

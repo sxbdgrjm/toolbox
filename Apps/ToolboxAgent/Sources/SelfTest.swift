@@ -839,6 +839,39 @@ enum SelfTest {
         let mismatchRejected = mismatchStore.loadFailures.contains("wrong-name")
             && mismatchStore.plugins.isEmpty
 
+        // 完全信任：持久化、重新导入清除、卸载清除
+        let trustDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("toolbox-plugin-trust-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: trustDir) }
+        let trustJSON = #"""
+        {
+          "schemaVersion": 1,
+          "id": "com.example.trust",
+          "name": "信任测试",
+          "version": "1.0.0",
+          "permissions": [],
+          "fields": [],
+          "actions": [{"id": "s", "title": "显示", "kind": "show_text", "text": "hi"}]
+        }
+        """#
+        var trustOK = false
+        do {
+            guard let data = trustJSON.data(using: .utf8) else { return false }
+            let trustStore = PluginStore(directory: trustDir, observesChanges: false)
+            try trustStore.install(data: data)
+            trustStore.setTrusted("com.example.trust", true)
+            let reloaded = PluginStore(directory: trustDir, observesChanges: false)
+            trustOK = reloaded.isTrusted("com.example.trust")
+            // 重新导入必须清空信任，防止新版本静默继承
+            try trustStore.install(data: data)
+            trustOK = trustOK && !trustStore.isTrusted("com.example.trust")
+            trustStore.setTrusted("com.example.trust", true)
+            try trustStore.uninstall(id: "com.example.trust")
+            trustOK = trustOK && !trustStore.isTrusted("com.example.trust")
+        } catch {
+            print("[selftest] trust failed: \(error)")
+        }
+
         let ok = flattenOK
             && upgradeOK
             && outputConditionOK
@@ -850,7 +883,8 @@ enum SelfTest {
             && missingFieldRejected
             && missingFieldLoadsOK
             && mismatchRejected
-        print("[selftest] plugin flow/upgrade -> \(ok ? "OK" : "FAIL") (flatten=\(flattenOK), upgrade=\(upgradeOK), outputCond=\(outputConditionOK), reserved=\(reservedFieldRejected), cleanup=\(cleanupOK), failedDelete=\(failedRemoved), nestedId=\(nestedDuplicateRejected), layoutFields=\(missingFieldRejected), layoutLoad=\(missingFieldLoadsOK), dirMismatch=\(mismatchRejected))")
+            && trustOK
+        print("[selftest] plugin flow/upgrade -> \(ok ? "OK" : "FAIL") (flatten=\(flattenOK), upgrade=\(upgradeOK), outputCond=\(outputConditionOK), reserved=\(reservedFieldRejected), cleanup=\(cleanupOK), failedDelete=\(failedRemoved), nestedId=\(nestedDuplicateRejected), layoutFields=\(missingFieldRejected), layoutLoad=\(missingFieldLoadsOK), dirMismatch=\(mismatchRejected), trust=\(trustOK))")
         return ok
     }
 

@@ -461,6 +461,7 @@ struct ExpandedView: View {
                     theme: theme,
                     actions: actions,
                     pluginDirectory: plugin.directory,
+                    isTrusted: pluginStore.isTrusted(plugin.id),
                     onNotify: { model.setStatus($0) },
                     onUsed: { pluginStore.markUsed(plugin.id) }
                 )

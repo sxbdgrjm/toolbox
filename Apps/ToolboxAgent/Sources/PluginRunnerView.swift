@@ -10,6 +10,7 @@ struct PluginRunnerView: View {
     let theme: ThemeTokens
     let actions: PanelActions
     var pluginDirectory: URL? = nil
+    var isTrusted: Bool = false
     var onNotify: (String) -> Void = { _ in }
     var onUsed: (() -> Void)? = nil
 
@@ -34,6 +35,12 @@ struct PluginRunnerView: View {
                     Text("权限：\(manifest.permissionSummary)")
                         .font(.system(size: 9.5, design: theme.fontDesign))
                         .foregroundStyle(theme.tertiaryText)
+                }
+
+                if isTrusted {
+                    Text("完全信任模式：文件路径 / 本机网络 / Shell 确认已放开")
+                        .font(.system(size: 9.5, weight: .medium, design: theme.fontDesign))
+                        .foregroundStyle(Color(hex: 0xFF9F0A))
                 }
 
                 if let layout = manifest.layout {
@@ -525,11 +532,16 @@ struct PluginRunnerView: View {
 
         case .openURL:
             let raw = rendered(action.url ?? "")
-            guard let url = URL(string: raw),
-                  let scheme = url.scheme?.lowercased(),
-                  ["http", "https", "mailto"].contains(scheme) else {
-                errorText = "只允许打开 http / https / mailto 链接"
+            guard let url = URL(string: raw) else {
+                errorText = "URL 无效"
                 return false
+            }
+            if !isTrusted {
+                guard let scheme = url.scheme?.lowercased(),
+                      ["http", "https", "mailto"].contains(scheme) else {
+                    errorText = "只允许打开 http / https / mailto 链接（完全信任模式除外）"
+                    return false
+                }
             }
             guard NSWorkspace.shared.open(url) else {
                 errorText = "无法打开链接"
@@ -562,7 +574,10 @@ struct PluginRunnerView: View {
             return openApp(action)
 
         case .readFile:
-            // 不按插件给的路径直接读：让用户选择文件，避免读私钥/凭据
+            if isTrusted, let rawPath = action.path, !rendered(rawPath).isEmpty {
+                return readFileDirect(rendered(rawPath))
+            }
+            // 标准模式不按插件给的路径直接读：让用户选择文件，避免读私钥/凭据
             let panel = NSOpenPanel()
             panel.canChooseFiles = true
             panel.canChooseDirectories = false
@@ -750,6 +765,14 @@ struct PluginRunnerView: View {
 
     private func writeFile(_ action: PluginAction) -> Bool {
         let rawPath = rendered(action.path ?? "")
+        if isTrusted {
+            let path = expandedPath(rawPath)
+            guard !path.isEmpty else {
+                errorText = "write_file 缺少 path"
+                return false
+            }
+            return writeText(to: URL(fileURLWithPath: path).standardizedFileURL, action: action)
+        }
         guard !rawPath.hasPrefix("/") else {
             errorText = "write_file 只允许相对路径，写入插件自己的 output 目录"
             return false
@@ -772,6 +795,10 @@ struct PluginRunnerView: View {
             return false
         }
 
+        return writeText(to: url, action: action)
+    }
+
+    private func writeText(to url: URL, action: PluginAction) -> Bool {
         let text = rendered(action.text ?? "")
         do {
             try FileManager.default.createDirectory(
@@ -792,6 +819,26 @@ struct PluginRunnerView: View {
             return true
         } catch {
             errorText = "写入失败：\(error.localizedDescription)"
+            return false
+        }
+    }
+
+    private func readFileDirect(_ rawPath: String) -> Bool {
+        let path = expandedPath(rawPath)
+        do {
+            let limit = 5 * 1024 * 1024
+            let handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
+            defer { try? handle.close() }
+            let data = try handle.read(upToCount: limit + 1) ?? Data()
+            guard data.count <= limit else {
+                errorText = "文件超过 5MB，已拒绝读取"
+                return false
+            }
+            outputFormat = .text
+            output = String(data: data, encoding: .utf8) ?? ""
+            return true
+        } catch {
+            errorText = "读取失败：\(error.localizedDescription)"
             return false
         }
     }
@@ -904,17 +951,24 @@ struct PluginRunnerView: View {
 
     private func runHTTP(_ action: PluginAction) async -> Bool {
         guard let rawURL = URL(string: rendered(action.url ?? "")),
-              PluginNetworkPolicy.isSafeRemoteURL(rawURL) else {
-            errorText = "只允许访问公网 http(s) 地址（禁止本机/内网/重定向）"
+              let scheme = rawURL.scheme?.lowercased(),
+              ["http", "https"].contains(scheme) else {
+            errorText = "只允许 http(s) URL"
             return false
         }
-        let host = rawURL.host ?? ""
-        let resolves = await Task.detached(priority: .userInitiated) {
-            PluginNetworkPolicy.resolvesToPublicHosts(host)
-        }.value
-        guard resolves else {
-            errorText = "域名解析到非公网地址或无法解析，已拒绝请求"
-            return false
+        if !isTrusted {
+            guard PluginNetworkPolicy.isSafeRemoteURL(rawURL) else {
+                errorText = "只允许访问公网 http(s) 地址（禁止本机/内网/重定向）"
+                return false
+            }
+            let host = rawURL.host ?? ""
+            let resolves = await Task.detached(priority: .userInitiated) {
+                PluginNetworkPolicy.resolvesToPublicHosts(host)
+            }.value
+            guard resolves else {
+                errorText = "域名解析到非公网地址或无法解析，已拒绝请求"
+                return false
+            }
         }
         let method = (action.method ?? "GET").uppercased()
         var request = URLRequest(url: rawURL)
@@ -933,7 +987,7 @@ struct PluginRunnerView: View {
         runningActionID = action.id
         outputFormat = action.output ?? .text
         await withCheckedContinuation { continuation in
-            let delegate = PluginHTTPDelegate(limit: 5 * 1024 * 1024) { data, response, error, limitExceeded in
+            let delegate = PluginHTTPDelegate(limit: 5 * 1024 * 1024, allowsRedirects: isTrusted) { data, response, error, limitExceeded in
                 DispatchQueue.main.async {
                     self.runningActionID = nil
                     if limitExceeded {
@@ -977,19 +1031,21 @@ struct PluginRunnerView: View {
 
     private func confirmAndRunShell(_ action: PluginAction) async -> Bool {
         let command = rendered(action.command ?? "")
-        let alert = NSAlert()
-        alert.messageText = "运行 Shell 命令？"
-        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 460, height: 160))
-        scroll.hasVerticalScroller = true
-        let textView = NSTextView(frame: scroll.bounds)
-        textView.isEditable = false
-        textView.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        textView.string = command
-        scroll.documentView = textView
-        alert.accessoryView = scroll
-        alert.addButton(withTitle: "运行")
-        alert.addButton(withTitle: "取消")
-        guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        if !isTrusted {
+            let alert = NSAlert()
+            alert.messageText = "运行 Shell 命令？"
+            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 460, height: 160))
+            scroll.hasVerticalScroller = true
+            let textView = NSTextView(frame: scroll.bounds)
+            textView.isEditable = false
+            textView.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+            textView.string = command
+            scroll.documentView = textView
+            alert.accessoryView = scroll
+            alert.addButton(withTitle: "运行")
+            alert.addButton(withTitle: "取消")
+            guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        }
 
         runningActionID = action.id
         outputFormat = .text
@@ -1049,10 +1105,16 @@ private final class PluginHTTPDelegate: NSObject, URLSessionDataDelegate {
     private var data = Data()
     private var finished = false
     private var limitExceeded = false
+    private let allowsRedirects: Bool
     var session: URLSession?
 
-    init(limit: Int, completion: @escaping (Data?, URLResponse?, Error?, Bool) -> Void) {
+    init(
+        limit: Int,
+        allowsRedirects: Bool = false,
+        completion: @escaping (Data?, URLResponse?, Error?, Bool) -> Void
+    ) {
         self.limit = limit
+        self.allowsRedirects = allowsRedirects
         self.completion = completion
     }
 
@@ -1063,7 +1125,7 @@ private final class PluginHTTPDelegate: NSObject, URLSessionDataDelegate {
         newRequest request: URLRequest,
         completionHandler: @escaping (URLRequest?) -> Void
     ) {
-        completionHandler(nil)
+        completionHandler(allowsRedirects ? request : nil)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
