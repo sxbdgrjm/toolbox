@@ -872,6 +872,20 @@ enum SelfTest {
             print("[selftest] trust failed: \(error)")
         }
 
+        // 完全信任路径：相对路径锚定插件 output，绝对路径/~ 保持
+        let trustedRelative = PluginStore.resolveTrustedPath(
+            "notes/today.md",
+            pluginID: "com.example.trust",
+            pluginDirectory: URL(fileURLWithPath: "/tmp/plugin-trust", isDirectory: true)
+        )
+        let trustedAbsolute = PluginStore.resolveTrustedPath(
+            "/tmp/absolute.md",
+            pluginID: "com.example.trust",
+            pluginDirectory: nil
+        )
+        let trustPathOK = trustedRelative == "/tmp/plugin-trust/output/notes/today.md"
+            && trustedAbsolute == "/tmp/absolute.md"
+
         let ok = flattenOK
             && upgradeOK
             && outputConditionOK
@@ -884,7 +898,8 @@ enum SelfTest {
             && missingFieldLoadsOK
             && mismatchRejected
             && trustOK
-        print("[selftest] plugin flow/upgrade -> \(ok ? "OK" : "FAIL") (flatten=\(flattenOK), upgrade=\(upgradeOK), outputCond=\(outputConditionOK), reserved=\(reservedFieldRejected), cleanup=\(cleanupOK), failedDelete=\(failedRemoved), nestedId=\(nestedDuplicateRejected), layoutFields=\(missingFieldRejected), layoutLoad=\(missingFieldLoadsOK), dirMismatch=\(mismatchRejected), trust=\(trustOK))")
+            && trustPathOK
+        print("[selftest] plugin flow/upgrade -> \(ok ? "OK" : "FAIL") (flatten=\(flattenOK), upgrade=\(upgradeOK), outputCond=\(outputConditionOK), reserved=\(reservedFieldRejected), cleanup=\(cleanupOK), failedDelete=\(failedRemoved), nestedId=\(nestedDuplicateRejected), layoutFields=\(missingFieldRejected), layoutLoad=\(missingFieldLoadsOK), dirMismatch=\(mismatchRejected), trust=\(trustOK), trustPath=\(trustPathOK))")
         return ok
     }
 

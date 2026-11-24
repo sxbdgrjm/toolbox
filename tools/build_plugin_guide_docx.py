@@ -573,7 +573,7 @@ body(doc, "标准模式会限制：read_file 必须让用户选文件、write_fi
 body(doc, "如果插件确实需要任意路径文件、本机/内网接口或无确认的 shell，用户可以在导入时勾选「完全信任」，或在设置页给单个插件授权。开启后：")
 for item in [
     "read_file 按 path 直接读（仍限 5MB）；",
-    "write_file 可写任意路径；",
+    "write_file 可写任意路径（相对路径仍锚定 output/，绝对路径/~/ 才放开）；",
     "http 可访问本机/内网并跟随重定向（仍限 5MB）；",
     "shell 不再逐次确认；",
     "open_url 可打开任意 URL scheme。",

@@ -193,6 +193,25 @@ final class PluginStore: ObservableObject {
         "plugin.\(pluginID).\(fieldID)"
     }
 
+    /// 完全信任模式下解析文件路径：绝对路径/~ 原样展开，相对路径锚定插件 output/。
+    static func resolveTrustedPath(
+        _ rawPath: String,
+        pluginID: String,
+        pluginDirectory: URL?
+    ) -> String {
+        let expanded = (rawPath as NSString).expandingTildeInPath
+        if expanded.hasPrefix("/") { return expanded }
+        let root: URL
+        if let pluginDirectory {
+            root = pluginDirectory.appendingPathComponent("output", isDirectory: true)
+        } else {
+            root = defaultDirectory
+                .appendingPathComponent(pluginID, isDirectory: true)
+                .appendingPathComponent("output", isDirectory: true)
+        }
+        return root.appendingPathComponent(expanded).path
+    }
+
     private static let sharedDefaults = UserDefaults(suiteName: SharedKeys.suiteName)
 
     private static func secretPresenceKey(pluginID: String, fieldID: String) -> String {

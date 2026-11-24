@@ -135,6 +135,7 @@ PanelView 点击插件卡片
 
 - **HTTP**：`PluginNetworkPolicy` 先查字面 IP / 映射域名，再做 DNS 预解析；禁重定向；响应上限 5MB；
 - **Shell**：`PluginShellRunner` 用 `posix_spawn + POSIX_SPAWN_SETPGROUP`，30s 对组 SIGTERM、35s SIGKILL，1MB 截断，cwd 固定插件 `output/`；
+- 本机 HTTP：两个 App 的 Info.plist 已加 `NSAllowsLocalNetworking`，信任模式可访问 `localhost` / `.local`；
 - **文件**：`read_file` 弹用户选择器 + 5MB；`write_file` 只允许 `output/` 相对路径，并解析 symlink 防越界；
 - **secret**：Keychain `plugin.<id>.<field>`；defaults 里存存在标记，避免每次打开插件读 Keychain；
 - **完全信任**：`PluginStore.isTrusted/setTrusted`，只由用户在导入勾选或设置页按钮授予；Runner 用它放开文件任意路径、本机/内网 HTTP、重定向、Shell 确认和任意 URL scheme，标准模式边界不变；

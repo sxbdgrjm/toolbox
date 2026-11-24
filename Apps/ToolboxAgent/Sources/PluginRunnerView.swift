@@ -766,7 +766,11 @@ struct PluginRunnerView: View {
     private func writeFile(_ action: PluginAction) -> Bool {
         let rawPath = rendered(action.path ?? "")
         if isTrusted {
-            let path = expandedPath(rawPath)
+            let path = PluginStore.resolveTrustedPath(
+                rawPath,
+                pluginID: manifest.id,
+                pluginDirectory: pluginDirectory
+            )
             guard !path.isEmpty else {
                 errorText = "write_file 缺少 path"
                 return false
@@ -824,7 +828,11 @@ struct PluginRunnerView: View {
     }
 
     private func readFileDirect(_ rawPath: String) -> Bool {
-        let path = expandedPath(rawPath)
+        let path = PluginStore.resolveTrustedPath(
+            rawPath,
+            pluginID: manifest.id,
+            pluginDirectory: pluginDirectory
+        )
         do {
             let limit = 5 * 1024 * 1024
             let handle = try FileHandle(forReadingFrom: URL(fileURLWithPath: path))
