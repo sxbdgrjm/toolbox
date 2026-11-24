@@ -28,6 +28,17 @@ struct PluginRunnerView: View {
 
     private var tint: Color { Color(hexValue: manifest.displayTintHex) }
 
+    private var pluginDirectoryPath: String {
+        pluginDirectory?.path
+            ?? PluginStore.defaultDirectory.appendingPathComponent(manifest.id).path
+    }
+
+    private var pluginOutputPath: String {
+        URL(fileURLWithPath: pluginDirectoryPath, isDirectory: true)
+            .appendingPathComponent("output", isDirectory: true)
+            .path
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
@@ -485,6 +496,8 @@ struct PluginRunnerView: View {
     private func rendered(_ template: String) -> String {
         var merged = values
         merged["output"] = output
+        merged["plugin_dir"] = pluginDirectoryPath
+        merged["plugin_output"] = pluginOutputPath
         let needsClipboard = template.contains("{{clipboard}}")
             && manifest.permissions.contains(.clipboard)
         let clipboard = needsClipboard
@@ -649,6 +662,9 @@ struct PluginRunnerView: View {
 
         case .runShortcut:
             return runShortcut(action)
+
+        case .runScript:
+            return await runScriptAction(action)
         }
     }
 
@@ -738,6 +754,62 @@ struct PluginRunnerView: View {
         }
         NSWorkspace.shared.open(url)
         onNotify("正在运行快捷指令")
+        return true
+    }
+
+    private func shellQuote(_ value: String) -> String {
+        "'" + value.replacingOccurrences(of: "'", with: "'\"'\"'") + "'"
+    }
+
+    private func runScriptAction(_ action: PluginAction) async -> Bool {
+        guard isTrusted else {
+            errorText = "run_script 需要完全信任该插件"
+            return false
+        }
+        guard let script = action.script, !script.isEmpty else {
+            errorText = "run_script 缺少 script"
+            return false
+        }
+        let interpreter = action.interpreter ?? "sh"
+        guard PluginManifest.scriptInterpreters.contains(interpreter) else {
+            errorText = "不支持的脚本解释器：\(interpreter)"
+            return false
+        }
+        let scriptURL = URL(fileURLWithPath: pluginDirectoryPath, isDirectory: true)
+            .appendingPathComponent(script)
+            .standardizedFileURL
+        guard scriptURL.path.hasPrefix(pluginDirectoryPath + "/"),
+              FileManager.default.fileExists(atPath: scriptURL.path) else {
+            errorText = "找不到脚本：\(script)"
+            return false
+        }
+
+        let outputDirectory = URL(fileURLWithPath: pluginOutputPath, isDirectory: true)
+        try? FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
+        let args = (action.arguments ?? []).map { rendered($0) }
+        var command = [
+            "TOOLBOX_PLUGIN_DIR=\(shellQuote(pluginDirectoryPath))",
+            "TOOLBOX_PLUGIN_OUTPUT=\(shellQuote(pluginOutputPath))",
+            "TOOLBOX_APP_BUNDLE=\(shellQuote(HostPaths.appBundlePath))",
+        ].joined(separator: " ")
+        command += " /usr/bin/env \(interpreter) \(shellQuote(scriptURL.path))"
+        for arg in args {
+            command += " " + shellQuote(arg)
+        }
+
+        runningActionID = action.id
+        outputFormat = .text
+        let result = await PluginShellRunner.execute(command, workingDirectory: outputDirectory, timeout: 120)
+        runningActionID = nil
+        output = result.output + (result.truncated ? "\n（输出已截断）" : "")
+        if result.timedOut {
+            errorText = "脚本超过 120 秒，已终止"
+            return false
+        }
+        if result.status != 0 {
+            errorText = "脚本退出码 \(result.status)"
+            return false
+        }
         return true
     }
 
@@ -1103,6 +1175,7 @@ struct PluginRunnerView: View {
         case .saveFile: return "square.and.arrow.down"
         case .openSettings: return "gearshape"
         case .runShortcut: return "command"
+        case .runScript: return "doc.text"
         }
     }
 }

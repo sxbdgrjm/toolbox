@@ -206,6 +206,7 @@ com.yourname.hello.toolboxplugin
 | `open_settings` | 打开系统设置 | 可选 `pane` | 无 |
 | `run_shortcut` | 运行快捷指令 | `shortcut` | 无 |
 | `shell` | 执行本机命令（30s 超时 / 1MB 输出上限） | `command` | `shell`（每次确认） |
+| `run_script` | 运行插件包内脚本（Swift/Python/Shell 等） | `script`，可选 `interpreter`、`arguments` | `shell` + 完全信任 |
 
 ### 自由布局（可选）
 
@@ -278,6 +279,8 @@ com.yourname.hello.toolboxplugin
 | `{{username}}` | 当前用户名 |
 | `{{os}}` | 系统版本（属于本机信息，导入时提示） |
 | `{{app_version}}` | 工具箱版本 |
+| `{{plugin_dir}}` | zip 插件包目录（资源文件） |
+| `{{plugin_output}}` | 插件 output 目录 |
 
 没写对的变量会原样保留，例如 `{{unknown}}`。
 
@@ -380,7 +383,7 @@ com.yourname.hello.toolboxplugin
 
 ### 导入
 
-设置 → 插件 →「导入插件…」→ 选择 `.toolboxplugin`。
+设置 → 插件 →「导入插件…」→ 选择 `.toolboxplugin`，或选择 `.zip` / `.toolboxplugin.zip` 插件包。
 
 导入前会弹出确认（id、权限、动作、将访问的域名 / 快捷指令）；校验不通过会提示原因。新插件导入后默认停用，需要在列表里手动开启。
 
@@ -391,9 +394,43 @@ com.yourname.hello.toolboxplugin
 - **如果新版本新增了 shell / files / network / shortcuts 权限，会被强制停用**，对方需要在列表里重新开启；
 - 别人的旧版本不会被静默更新，需要你重新发文件。
 
+### zip 插件包（进阶）
+
+如果插件需要附带 Swift 脚本、Python 脚本、图片、模板等任意文件，可以打成一个 zip 包：
+
+```
+my-plugin.zip
+├── plugin.json          # 必须在根目录
+├── scripts/hello.swift
+├── resources/notes.txt
+└── install.sh           # 可选，postInstall
+```
+
+`plugin.json` 里声明安装脚本和脚本动作：
+
+```json
+{
+  "postInstall": "install.sh",
+  "permissions": ["shell"],
+  "actions": [
+    {
+      "id": "run", "title": "运行", "kind": "run_script",
+      "script": "scripts/hello.swift", "interpreter": "swift",
+      "arguments": ["{{name}}"]
+    }
+  ]
+}
+```
+
+- 包内文件都会解压到插件目录，可用 `{{plugin_dir}}` 访问；
+- `run_script` 支持 `sh/bash/zsh/python3/node/swift/ruby/osascript`，需要 `shell` 权限并且用户开启完全信任；超时 120 秒、输出上限 1MB；
+- `postInstall` 只在导入时勾选完全信任才执行，且需要在 `permissions` 里声明 `shell`；按扩展名选择解释器（`.py`/`.js`/`.swift`/`.rb`，其他按 sh），可编译 Swift、复制资源或修改宿主；
+- 限制：zip ≤50MB、解压 ≤100MB、≤2000 文件，不允许 `..`、绝对路径、符号链接；
+- 修改 `Toolbox.app` 时在 `plugin.json` 里加 `"resignHost": true`，脚本成功后工具箱会自动重新签名；不加则不签，避免仅跑脚本也改签名。
+
 ### 分享
 
-- 只发 `.toolboxplugin` 文件；
+- 只发 `.toolboxplugin` 或 zip 插件包；
 - 不要包含你的 API Key、账号、本机路径等隐私信息——插件文件本身不会自动带这些，但别手写进去；
 - 对方需要工具箱 **v0.4 或更高**。
 

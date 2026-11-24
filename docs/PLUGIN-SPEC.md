@@ -45,6 +45,8 @@
 | `permissions` | [String] | 是 | 见权限表；动作缺少对应权限会被拒绝执行 |
 | `fields` | [Field] | 是 | 输入表单，可为空数组 |
 | `actions` | [Action] | 是 | 至少一个动作 |
+| `postInstall` | String | 否 | zip 插件包内的安装脚本相对路径；需要声明 `shell` 权限，且仅在完全信任导入时执行，可修改宿主/复制资源 |
+| `resignHost` | Bool | 否 | `postInstall` 修改了 `Toolbox.app` 时设为 true，脚本成功后自动重新签名 |
 
 ### 权限
 
@@ -294,6 +296,26 @@
 
 运行 macOS 快捷指令；必填 `shortcut`（快捷指令名称）。
 
+### 4.22 `run_script`（zip 包脚本，需完全信任）
+
+在插件包内运行脚本文件。**必须同时声明 `shell` 权限并由用户开启完全信任**，否则拒绝执行。
+
+| 字段 | 说明 |
+|---|---|
+| `script` | 必填；包内相对路径，如 `scripts/hello.swift` |
+| `interpreter` | 可选：`sh` / `bash` / `zsh` / `python3` / `node` / `swift` / `ruby` / `osascript`，默认 `sh` |
+| `arguments` | 可选字符串数组，支持模板变量 |
+
+运行时环境变量：`TOOLBOX_PLUGIN_DIR`、`TOOLBOX_PLUGIN_OUTPUT`、`TOOLBOX_APP_BUNDLE`；工作目录为插件 `output/`；超时 120 秒、输出上限 1MB。
+
+```json
+{
+  "id": "run", "title": "运行 Swift 脚本", "kind": "run_script",
+  "script": "scripts/hello.swift", "interpreter": "swift",
+  "arguments": ["{{name}}"]
+}
+```
+
 ---
 
 ## 5. 自定义布局（layout）
@@ -351,6 +373,8 @@
 | `{{os}}` | 系统版本 |
 | `{{app_version}}` | 工具箱版本 |
 | `{{output}}` | 上一步动作的输出（用于 script / show_text / 条件） |
+| `{{plugin_dir}}` | zip 插件包目录（资源文件所在位置） |
+| `{{plugin_output}}` | 插件 output 目录 |
 
 未知变量原样保留（例如 `{{unknown}}`）。
 
@@ -363,7 +387,7 @@
 3. 宿主校验 schemaVersion、id 格式、字段/动作 id 唯一、权限、动作必填字段；
 4. 成功后出现在首页卡片、设置页列表，可启用/停用/导出/删除；
 5. 安装位置：`~/Library/Application Support/Toolbox/plugins/<id>/plugin.json`，目录名必须等于 `manifest.id`，否则会作为加载失败处理；
-6. 文件大小上限 2MB，新导入的插件**默认停用**，需在设置页手动开启；导入用严格校验，加载已有插件用宽松校验（少数新增约束不会让旧插件变砖）。
+6. 单个 JSON 文件大小上限 2MB；zip 插件包上限 50MB（解压 100MB / 2000 文件）；新导入的插件**默认停用**，需在设置页手动开启；导入用严格校验，加载已有插件用宽松校验（少数新增约束不会让旧插件变砖）。
 
 同名 `id` 再次导入会覆盖，旧版本备份为 `plugin.json.bak-<时间戳>`。若新版本新增了 `shell` / `files` / `network` / `shortcuts` 中的权限，会强制停用，需要用户重新确认。导入确认页会递归列出嵌套动作里的域名与快捷指令。
 
@@ -372,6 +396,24 @@
 ## 7.1 输出限制
 
 输出区最多显示前 200KB；Markdown 模式最多显示前 50KB。复制按钮始终复制完整内容。
+
+## 7.2 zip 插件包
+
+除单个 JSON 外，插件也可以打成 **zip 包**（后缀 `.toolboxplugin.zip` / `.zip`）：
+
+```
+my-plugin.zip
+├── plugin.json
+├── scripts/hello.swift      # 任意脚本/资源文件
+├── resources/notes.txt
+└── install.sh               # 可选，postInstall
+```
+
+- `plugin.json` 必须在包根目录（或只有一个顶层目录时放在该目录内）；
+- 任意文件类型都会原样解压到插件目录，可用 `{{plugin_dir}}` 访问；
+- 限制：zip ≤ 50MB、解压后 ≤ 100MB、文件数 ≤ 2000；拒绝 `..`、绝对路径、符号链接；
+- 包内 `postInstall` 指向的脚本只有在**导入时勾选完全信任**才会执行，需要声明 `shell` 权限；按扩展名选择解释器（`.py`→python3、`.js`→node、`.swift`→swift、`.rb`→ruby，其他按 sh），可用于编译 Swift、复制资源或修改宿主文件；
+- 修改 `Toolbox.app` 会破坏 ad-hoc 签名，需自行重新签名，风险由用户承担。
 
 ## 8. 安全边界
 

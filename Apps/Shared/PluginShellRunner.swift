@@ -19,7 +19,11 @@ private final class ShellState: @unchecked Sendable {
 /// 插件 shell 动作的执行器：posix_spawn + POSIX_SPAWN_SETPGROUP，
 /// 在 exec 前建立独立进程组，避免 fork 后再 setpgid 的竞态。
 enum PluginShellRunner {
-    static func execute(_ command: String, workingDirectory: URL) async -> PluginShellResult {
+    static func execute(
+        _ command: String,
+        workingDirectory: URL,
+        timeout: TimeInterval = 30
+    ) async -> PluginShellResult {
         await withCheckedContinuation { continuation in
             var fds: [Int32] = [-1, -1]
             guard pipe(&fds) == 0 else {
@@ -144,14 +148,14 @@ enum PluginShellRunner {
                 finish(exitCode)
             }
 
-            DispatchQueue.global().asyncAfter(deadline: .now() + 30) {
+            DispatchQueue.global().asyncAfter(deadline: .now() + max(timeout, 1)) {
                 state.lock.lock()
                 let running = !state.finished
                 if running { state.timedOut = true }
                 state.lock.unlock()
                 if running { kill(-processID, SIGTERM) }
             }
-            DispatchQueue.global().asyncAfter(deadline: .now() + 35) {
+            DispatchQueue.global().asyncAfter(deadline: .now() + max(timeout, 1) + 5) {
                 state.lock.lock()
                 let running = !state.finished
                 state.lock.unlock()

@@ -37,6 +37,9 @@ final class MainAppDelegate: NSObject, NSApplicationDelegate {
                 MainAppDelegate.openSettingsWindow?()
             }
         }
+
+        // 单一 Toolbox.app：打开设置即确保内嵌 Agent 已在运行
+        PanelLauncher.ensureAgentRunning()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -1134,9 +1137,17 @@ struct SettingsView: View {
         panel.allowedContentTypes = [
             UTType(filenameExtension: PluginStore.pluginFileExtension) ?? .json,
             .json,
+            .zip,
         ]
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        if PluginPackage.isZip(url) {
+            importZipPlugin(url)
+        } else {
+            importJSONPlugin(url)
+        }
+    }
 
+    private func importJSONPlugin(_ url: URL) {
         guard let data = try? Data(contentsOf: url),
               data.count <= 2 * 1024 * 1024,
               let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data),
@@ -1145,7 +1156,50 @@ struct SettingsView: View {
             pluginStatus = "导入失败：文件无效、超过 2MB 或协议校验未通过"
             return
         }
+        guard let trusted = confirmPluginImport(manifest, extra: []) else { return }
+        do {
+            let installed = try pluginStore.install(data: data)
+            finishImport(installed, trusted: trusted)
+        } catch {
+            pluginStatus = "导入失败：\(error.localizedDescription)"
+        }
+    }
 
+    private func importZipPlugin(_ url: URL) {
+        do {
+            let prepared = try PluginPackage.prepare(from: url)
+            defer { PluginPackage.cleanup(prepared) }
+            var extra = [
+                "类型：zip 插件包",
+                "包内文件：\(prepared.fileCount) 个（\(ByteCountFormatter.string(fromByteCount: Int64(prepared.totalBytes), countStyle: .file))）",
+            ]
+            if let postInstall = prepared.manifest.postInstall {
+                extra.append("安装脚本：\(postInstall)（仅在完全信任时执行）")
+            }
+            guard let trusted = confirmPluginImport(prepared.manifest, extra: extra) else { return }
+            let installed = try pluginStore.installPreparedPackage(prepared)
+            finishImport(installed, trusted: trusted)
+            if trusted, let postInstall = installed.postInstall {
+                runPostInstallScript(postInstall, pluginID: installed.id)
+            } else if !trusted, installed.postInstall != nil {
+                pluginStatus += "；安装脚本未执行（需要完全信任）"
+            }
+        } catch {
+            pluginStatus = "导入失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func finishImport(_ manifest: PluginManifest, trusted: Bool) {
+        if trusted {
+            pluginStore.setTrusted(manifest.id, true)
+        }
+        let trustNote = trusted ? "（完全信任已开启）" : ""
+        pluginStatus = pluginStore.isEnabled(manifest.id)
+            ? "已导入：\(manifest.name)\(trustNote)（保留原开关）"
+            : "已导入并停用：\(manifest.name)\(trustNote)，在列表里开启后生效"
+    }
+
+    private func confirmPluginImport(_ manifest: PluginManifest, extra: [String]) -> Bool? {
         let allActions = manifest.allActions
         let hostInfo = pluginHosts(in: allActions)
         let shortcuts = allActions.compactMap { $0.kind == .runShortcut ? $0.shortcut : nil }
@@ -1160,6 +1214,7 @@ struct SettingsView: View {
             "权限：\(manifest.permissionSummary)",
             "动作：\(allActions.map(\.title).joined(separator: "、"))",
         ]
+        if !extra.isEmpty { details.insert(contentsOf: extra, at: 0) }
         if !riskyPermissions.isEmpty {
             details.append("⚠ 高危权限：\(riskyPermissions.map(\.displayName).joined(separator: "、"))")
         }
@@ -1178,11 +1233,11 @@ struct SettingsView: View {
         details.append("导入后默认停用，需在列表里手动启用。")
 
         let trustCheckbox = NSButton(
-            checkboxWithTitle: "完全信任：放开文件路径 / 本机网络 / Shell 确认（高风险）",
+            checkboxWithTitle: "完全信任：放开文件路径 / 本机网络 / Shell 确认，并允许脚本修改宿主（高风险）",
             target: nil,
             action: nil
         )
-        trustCheckbox.frame = NSRect(x: 0, y: 0, width: 440, height: 20)
+        trustCheckbox.frame = NSRect(x: 0, y: 0, width: 480, height: 20)
         trustCheckbox.sizeToFit()
 
         let alert = NSAlert()
@@ -1191,19 +1246,47 @@ struct SettingsView: View {
         alert.accessoryView = trustCheckbox
         alert.addButton(withTitle: "导入")
         alert.addButton(withTitle: "取消")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        return trustCheckbox.state == .on
+    }
 
-        do {
-            let installed = try pluginStore.install(data: data)
-            if trustCheckbox.state == .on {
-                pluginStore.setTrusted(installed.id, true)
+    private func runPostInstallScript(_ script: String, pluginID: String) {
+        guard let installed = pluginStore.plugin(id: pluginID) else { return }
+        let directory = installed.directory
+        let scriptURL = directory.appendingPathComponent(script)
+        guard FileManager.default.fileExists(atPath: scriptURL.path) else {
+            pluginStatus = "已导入，但安装脚本不存在：\(script)"
+            return
+        }
+        let output = directory.appendingPathComponent("output", isDirectory: true)
+        try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let interpreter = postInstallInterpreter(for: script)
+        let command = [
+            "TOOLBOX_PLUGIN_DIR=\(PluginPackage.shellQuote(directory.path))",
+            "TOOLBOX_PLUGIN_OUTPUT=\(PluginPackage.shellQuote(output.path))",
+            "TOOLBOX_APP_BUNDLE=\(PluginPackage.shellQuote(HostPaths.appBundlePath))",
+            "/usr/bin/env \(interpreter) \(PluginPackage.shellQuote(scriptURL.path))",
+        ].joined(separator: " ")
+        pluginStatus = "正在运行安装脚本：\(script)"
+        Task {
+            let result = await PluginShellRunner.execute(command, workingDirectory: output, timeout: 120)
+            let shouldResign = installed.manifest.resignHost == true
+            await MainActor.run {
+                if result.timedOut {
+                    pluginStatus = "已导入，但安装脚本超过 120 秒被终止"
+                } else if result.status == 0 {
+                    pluginStatus = "已导入，安装脚本执行完成"
+                    if shouldResign {
+                        if resignHostApp() {
+                            pluginStatus += "（宿主已重新签名）"
+                        } else {
+                            pluginStatus += "；宿主签名失败，请手动 codesign"
+                        }
+                    }
+                } else {
+                    pluginStatus = "已导入，但安装脚本失败（退出码 \(result.status)）"
+                }
             }
-            let trustNote = trustCheckbox.state == .on ? "（完全信任已开启）" : ""
-            pluginStatus = pluginStore.isEnabled(installed.id)
-                ? "已导入：\(installed.name)\(trustNote)（保留原开关）"
-                : "已导入并停用：\(installed.name)\(trustNote)，在列表里开启后生效"
-        } catch {
-            pluginStatus = "导入失败：\(error.localizedDescription)"
         }
     }
 
@@ -1224,15 +1307,49 @@ struct SettingsView: View {
     }
 
     private func exportPlugin(_ plugin: PluginStore.InstalledPlugin) {
+        let isPackage = pluginStore.hasPackageResources(id: plugin.id)
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "\(plugin.manifest.id).\(PluginStore.pluginFileExtension)"
+        panel.nameFieldStringValue = isPackage
+            ? "\(plugin.manifest.id).\(PluginStore.pluginFileExtension).zip"
+            : "\(plugin.manifest.id).\(PluginStore.pluginFileExtension)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            let data = try pluginStore.exportData(for: plugin.id)
+            let data = isPackage
+                ? try pluginStore.exportPackageData(for: plugin.id)
+                : try pluginStore.exportData(for: plugin.id)
             try data.write(to: url, options: .atomic)
             pluginStatus = "已导出：\(url.lastPathComponent)"
         } catch {
             pluginStatus = "导出失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func resignHostApp() -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        process.arguments = [
+            "--force", "--deep", "--sign", "-", "--timestamp=none",
+            HostPaths.appBundlePath,
+        ]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+            process.waitUntilExit()
+            return process.terminationStatus == 0
+        } catch {
+            return false
+        }
+    }
+
+    private func postInstallInterpreter(for script: String) -> String {
+        switch (script as NSString).pathExtension.lowercased() {
+        case "py": return "python3"
+        case "js": return "node"
+        case "swift": return "swift"
+        case "rb": return "ruby"
+        default: return "sh"
         }
     }
 

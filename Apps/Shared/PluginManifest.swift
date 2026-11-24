@@ -89,6 +89,7 @@ struct PluginAction: Codable, Identifiable, Hashable {
         case branch
         case openSettings = "open_settings"
         case runShortcut = "run_shortcut"
+        case runScript = "run_script"
     }
 
     enum Output: String, Codable {
@@ -116,6 +117,9 @@ struct PluginAction: Codable, Identifiable, Hashable {
     var filename: String?
     var pane: String?
     var shortcut: String?
+    var script: String?
+    var interpreter: String?
+    var arguments: [String]?
 
     var method: String?
     var headers: [String: String]?
@@ -142,6 +146,7 @@ struct PluginAction: Codable, Identifiable, Hashable {
              .openSettings:
             return nil
         case .runShortcut: return .shortcuts
+        case .runScript: return .shell
         }
     }
 }
@@ -187,6 +192,10 @@ struct PluginManifest: Codable, Identifiable, Hashable {
     var fields: [PluginField]
     var actions: [PluginAction]
     var layout: PluginLayout?
+    /// zip 插件包里的安装脚本（相对路径）；仅在用户开启完全信任后执行，可用于修改宿主/复制资源。
+    var postInstall: String?
+    /// postInstall 修改了 Toolbox.app 时设为 true，主 App 会在脚本成功后自动重新签名。
+    var resignHost: Bool?
 
     var displayIcon: String {
         guard let icon, !icon.isEmpty else { return "puzzlepiece.extension" }
@@ -217,6 +226,8 @@ enum PluginValidationError: LocalizedError {
     case missingPermission(PluginPermission, String)
     case missingField(String, String)
     case invalidTransform(String)
+    case invalidScriptPath(String)
+    case unsupportedInterpreter(String)
     case invalidLayout(String)
     case invalidCondition(String)
     case reservedFieldID(String)
@@ -245,6 +256,10 @@ enum PluginValidationError: LocalizedError {
             return "动作「\(action)」缺少必填字段 \(key)。"
         case .invalidTransform(let mode):
             return "不支持的 transform 模式：\(mode)。"
+        case .invalidScriptPath(let path):
+            return "脚本路径必须是不含 .. 的相对路径：\(path)"
+        case .unsupportedInterpreter(let value):
+            return "不支持的脚本解释器：\(value)"
         case .invalidLayout(let message):
             return "布局无效：\(message)"
         case .invalidCondition(let message):
@@ -270,6 +285,10 @@ extension PluginManifest {
     static let reservedFieldIDs: Set<String> = [
         "output", "date", "time", "datetime", "clipboard", "uuid",
         "home", "username", "os", "app_version",
+    ]
+
+    static let scriptInterpreters: Set<String> = [
+        "sh", "bash", "zsh", "python3", "node", "swift", "ruby", "osascript",
     ]
 
     static let layoutKinds: Set<String> = [
@@ -309,6 +328,23 @@ extension PluginManifest {
         }
 
         var actionIDs = Set<String>()
+
+        func validateRelativeScriptPath(_ path: String) throws {
+            let components = (path as NSString).pathComponents
+            guard !path.hasPrefix("/"),
+                  !path.contains("\\"),
+                  !components.contains(".."),
+                  !path.trimmingCharacters(in: .whitespaces).isEmpty else {
+                throw PluginValidationError.invalidScriptPath(path)
+            }
+        }
+
+        if let postInstall {
+            try validateRelativeScriptPath(postInstall)
+            guard permissions.contains(.shell) else {
+                throw PluginValidationError.missingPermission(.shell, "postInstall")
+            }
+        }
 
         func validateCondition(_ condition: PluginCondition) throws {
             if condition.field == "__output__" { return }
@@ -380,6 +416,19 @@ extension PluginManifest {
             case .runShortcut:
                 guard let shortcut = action.shortcut, !shortcut.isEmpty else {
                     throw PluginValidationError.missingField(action.title, "shortcut")
+                }
+            case .runScript:
+                guard let script = action.script, !script.isEmpty else {
+                    throw PluginValidationError.missingField(action.title, "script")
+                }
+                try validateRelativeScriptPath(script)
+                if let interpreter = action.interpreter {
+                    guard Self.scriptInterpreters.contains(interpreter) else {
+                        throw PluginValidationError.unsupportedInterpreter(interpreter)
+                    }
+                }
+                if let arguments = action.arguments, arguments.count > 32 {
+                    throw PluginValidationError.missingField(action.title, "arguments（最多 32 个）")
                 }
             case .readClipboard, .chooseFile, .saveFile, .openSettings:
                 break

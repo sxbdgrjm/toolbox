@@ -29,6 +29,13 @@ enum SelfTest {
         panel.contentView = hosting
         panel.setContentSize(size)
 
+        let hostAppName = HostPaths.appBundle.lastPathComponent
+        let runningInUnifiedHelper = Bundle.main.bundlePath.contains("/Contents/Library/Helper/")
+        print("[selftest] host app = \(hostAppName) (unified helper = \(runningInUnifiedHelper))")
+        if runningInUnifiedHelper && hostAppName != "Toolbox.app" {
+            passed = false
+        }
+
         print("[selftest] panel.canBecomeKey = \(panel.canBecomeKey) (文本输入需要，点击才成为 key)")
         print("[selftest] panel.level = \(panel.level.rawValue)")
         print("[selftest] panel.size = \(panel.frame.size)")
@@ -68,6 +75,7 @@ enum SelfTest {
         if !testPluginNetworkPolicy() { passed = false }
         if !testPluginFlowAndUpgrade() { passed = false }
         if !testExamplePlugins() { passed = false }
+        if !testPluginPackage() { passed = false }
         if !testShellExecutor() { passed = false }
 
         renderPreviews()
@@ -839,6 +847,33 @@ enum SelfTest {
         let mismatchRejected = mismatchStore.loadFailures.contains("wrong-name")
             && mismatchStore.plugins.isEmpty
 
+        // run_script / postInstall 路径校验
+        let badScriptJSON = #"""
+        {
+          "schemaVersion": 1, "id": "com.example.badscript", "name": "坏脚本",
+          "version": "1.0.0", "permissions": ["shell"], "fields": [],
+          "actions": [{"id": "r", "title": "运行", "kind": "run_script", "script": "../escape.sh"}]
+        }
+        """#
+        let badPostInstallJSON = #"""
+        {
+          "schemaVersion": 1, "id": "com.example.badpost", "name": "坏安装",
+          "version": "1.0.0", "permissions": [], "fields": [],
+          "actions": [{"id": "s", "title": "显示", "kind": "show_text", "text": "x"}],
+          "postInstall": "/tmp/evil.sh"
+        }
+        """#
+        var scriptPathRejected = false
+        var postInstallPathRejected = false
+        if let data = badScriptJSON.data(using: .utf8),
+           let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data) {
+            scriptPathRejected = (try? manifest.validate()) == nil
+        }
+        if let data = badPostInstallJSON.data(using: .utf8),
+           let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data) {
+            postInstallPathRejected = (try? manifest.validate()) == nil
+        }
+
         // 完全信任：持久化、重新导入清除、卸载清除
         let trustDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("toolbox-plugin-trust-\(UUID().uuidString)", isDirectory: true)
@@ -899,7 +934,9 @@ enum SelfTest {
             && mismatchRejected
             && trustOK
             && trustPathOK
-        print("[selftest] plugin flow/upgrade -> \(ok ? "OK" : "FAIL") (flatten=\(flattenOK), upgrade=\(upgradeOK), outputCond=\(outputConditionOK), reserved=\(reservedFieldRejected), cleanup=\(cleanupOK), failedDelete=\(failedRemoved), nestedId=\(nestedDuplicateRejected), layoutFields=\(missingFieldRejected), layoutLoad=\(missingFieldLoadsOK), dirMismatch=\(mismatchRejected), trust=\(trustOK), trustPath=\(trustPathOK))")
+            && scriptPathRejected
+            && postInstallPathRejected
+        print("[selftest] plugin flow/upgrade -> \(ok ? "OK" : "FAIL") (flatten=\(flattenOK), upgrade=\(upgradeOK), outputCond=\(outputConditionOK), reserved=\(reservedFieldRejected), cleanup=\(cleanupOK), failedDelete=\(failedRemoved), nestedId=\(nestedDuplicateRejected), layoutFields=\(missingFieldRejected), layoutLoad=\(missingFieldLoadsOK), dirMismatch=\(mismatchRejected), trust=\(trustOK), trustPath=\(trustPathOK), scriptPath=\(scriptPathRejected), postPath=\(postInstallPathRejected))")
         return ok
     }
 
@@ -926,7 +963,18 @@ enum SelfTest {
             }
             _ = manifest
         }
-        print("[selftest] example plugins -> \(ok ? "OK" : "FAIL") (\(pluginFiles.count) 个)")
+        let packageFiles = files.filter { $0.pathExtension == "zip" }
+        for file in packageFiles {
+            do {
+                let prepared = try PluginPackage.prepare(from: file)
+                try prepared.manifest.validate()
+                PluginPackage.cleanup(prepared)
+            } catch {
+                print("[selftest] example package invalid: \(file.lastPathComponent) \(error)")
+                ok = false
+            }
+        }
+        print("[selftest] example plugins -> \(ok ? "OK" : "FAIL") (\(pluginFiles.count) 个 JSON + \(packageFiles.count) 个 zip)")
         return ok
     }
 
@@ -950,6 +998,146 @@ enum SelfTest {
         let ok = box.status == 0 && box.output.contains("toolbox-shell-ok")
         print("[selftest] shell executor -> \(ok ? "OK" : "FAIL") (status=\(box.status), t=\(Date().timeIntervalSince1970), output=\(box.output.prefix(120)))")
         return ok
+    }
+
+    @MainActor
+    private static func testPluginPackage() -> Bool {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("toolbox-package-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let manifestJSON = #"""
+            {
+              "schemaVersion": 1,
+              "id": "com.example.package",
+              "name": "包测试",
+              "version": "1.0.0",
+              "permissions": ["shell"],
+              "fields": [],
+              "actions": [{"id": "s", "title": "显示", "kind": "show_text", "text": "hi"}],
+              "postInstall": "install.sh"
+            }
+            """#
+            try Data(manifestJSON.utf8).write(to: root.appendingPathComponent("plugin.json"))
+            try "echo installed > \"$TOOLBOX_PLUGIN_OUTPUT/install.log\"\n".write(to: root.appendingPathComponent("install.sh"), atomically: true, encoding: .utf8)
+            let assets = root.appendingPathComponent("assets", isDirectory: true)
+            try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
+            try "hello asset".write(to: assets.appendingPathComponent("data.txt"), atomically: true, encoding: .utf8)
+
+            let zipURL = root.appendingPathComponent("com.example.package.toolboxplugin.zip")
+            let zip = Process()
+            zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+            zip.arguments = ["-qr", zipURL.path, "plugin.json", "install.sh", "assets"]
+            zip.currentDirectoryURL = root
+            try zip.run()
+            zip.waitUntilExit()
+
+            guard zip.terminationStatus == 0, PluginPackage.isZip(zipURL) else {
+                print("[selftest] plugin package -> FAIL (zip)")
+                return false
+            }
+            let prepared = try PluginPackage.prepare(from: zipURL)
+            defer { PluginPackage.cleanup(prepared) }
+            guard prepared.fileCount >= 3,
+                  prepared.hasPostInstall,
+                  prepared.manifest.postInstall == "install.sh" else {
+                print("[selftest] plugin package -> FAIL (prepare)")
+                return false
+            }
+
+            let installDir = root.appendingPathComponent("installed", isDirectory: true)
+            let store = PluginStore(directory: installDir, observesChanges: false)
+            let installed = try store.installPreparedPackage(prepared)
+            let target = installDir.appendingPathComponent(installed.id, isDirectory: true)
+            var ok = FileManager.default.fileExists(atPath: target.appendingPathComponent("assets/data.txt").path)
+                && FileManager.default.fileExists(atPath: target.appendingPathComponent("install.sh").path)
+                && store.plugin(id: installed.id) != nil
+                && store.hasPackageResources(id: installed.id)
+
+            // 带资源导出应重新打成 zip，并再次可安装
+            let exportedURL = root.appendingPathComponent("exported.zip")
+            let exportedData = try store.exportPackageData(for: installed.id)
+            try exportedData.write(to: exportedURL)
+            if let rePrepared = try? PluginPackage.prepare(from: exportedURL) {
+                ok = ok && rePrepared.fileCount >= 3
+                PluginPackage.cleanup(rePrepared)
+            } else {
+                ok = false
+            }
+
+            // 安装脚本实际执行（与 postInstall 同一条 shell runner 路径）
+            let outputDir = target.appendingPathComponent("output", isDirectory: true)
+            try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
+            let command = "TOOLBOX_PLUGIN_OUTPUT=\(PluginPackage.shellQuote(outputDir.path)) /usr/bin/env sh \(PluginPackage.shellQuote(target.appendingPathComponent("install.sh").path))"
+            final class ShellBox {
+                var status: Int32 = -1
+                var output = ""
+            }
+            let box = ShellBox()
+            let semaphore = DispatchSemaphore(value: 0)
+            Task.detached {
+                let result = await PluginShellRunner.execute(command, workingDirectory: outputDir)
+                box.status = result.status
+                box.output = result.output
+                semaphore.signal()
+            }
+            _ = semaphore.wait(timeout: .now() + 15)
+            ok = ok && box.status == 0
+                && FileManager.default.fileExists(atPath: outputDir.appendingPathComponent("install.log").path)
+
+            // zip-slip 路径必须被拒绝
+            let slipRoot = root.appendingPathComponent("slip-root", isDirectory: true)
+            try FileManager.default.createDirectory(at: slipRoot, withIntermediateDirectories: true)
+            try Data(manifestJSON.utf8).write(to: slipRoot.appendingPathComponent("plugin.json"))
+            try Data("evil".utf8).write(to: root.appendingPathComponent("evil.txt"))
+            let slipZipURL = root.appendingPathComponent("slip.zip")
+            let slipZip = Process()
+            slipZip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+            slipZip.arguments = ["-q", slipZipURL.path, "../evil.txt"]
+            slipZip.currentDirectoryURL = slipRoot
+            try slipZip.run()
+            slipZip.waitUntilExit()
+            var slipRejected = false
+            if slipZip.terminationStatus == 0 {
+                do {
+                    let bad = try PluginPackage.prepare(from: slipZipURL)
+                    PluginPackage.cleanup(bad)
+                } catch {
+                    slipRejected = true
+                }
+            }
+
+            // 包内符号链接必须被拒绝
+            let linkRoot = root.appendingPathComponent("link-root", isDirectory: true)
+            try FileManager.default.createDirectory(at: linkRoot, withIntermediateDirectories: true)
+            try Data(manifestJSON.utf8).write(to: linkRoot.appendingPathComponent("plugin.json"))
+            try FileManager.default.createSymbolicLink(
+                at: linkRoot.appendingPathComponent("escape"),
+                withDestinationURL: URL(fileURLWithPath: "/etc/passwd")
+            )
+            let linkZipURL = root.appendingPathComponent("link.zip")
+            let linkZip = Process()
+            linkZip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+            linkZip.arguments = ["-qry", linkZipURL.path, "plugin.json", "escape"]
+            linkZip.currentDirectoryURL = linkRoot
+            try linkZip.run()
+            linkZip.waitUntilExit()
+            var symlinkRejected = false
+            do {
+                let bad = try PluginPackage.prepare(from: linkZipURL)
+                PluginPackage.cleanup(bad)
+            } catch {
+                symlinkRejected = true
+            }
+
+            let finalOK = ok && linkZip.terminationStatus == 0 && symlinkRejected && slipRejected
+            print("[selftest] plugin package -> \(finalOK ? "OK" : "FAIL") (symlink=\(symlinkRejected), slip=\(slipRejected))")
+            return finalOK
+        } catch {
+            print("[selftest] plugin package -> FAIL (\(error))")
+            return false
+        }
     }
 
     @MainActor

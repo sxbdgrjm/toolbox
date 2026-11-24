@@ -15,20 +15,19 @@
 ```bash
 cd ~/Desktop/toolbox
 
-# 开发运行
-./build-agent.sh && ./run-agent.sh     # 悬浮窗（常驻，无 Dock 图标）
-./build-main.sh  && ./run-main.sh      # 设置窗口
+# 开发运行（单一 App，内嵌 Agent helper）
+./build-app.sh && ./run-app.sh
 
 # 或覆盖安装到 /Applications
-./build-agent.sh && ./build-main.sh && ./install-apps.sh
+./build-app.sh && ./install-apps.sh
 ```
 
 1. 先打开 **设置**，确认主题与模块开关；
-2. 启动 **Agent**，按 `⌘⇧Space` 唤出面板；
+2. `Toolbox.app` 会自动拉起内嵌 Agent，按 `⌘⇧Space` 唤出面板；
 3. 第一次自动粘贴前，在「系统设置 → 隐私与安全性 → 辅助功能」勾选 `ToolboxAgent`；
 4. 首页点模块卡片即可使用。
 
-> 构建产物在 `build/`（软链到 `~/Library/Caches/ToolboxBuild`，避免 Desktop 的 Finder 元数据破坏签名）；两个 App 均为 ad-hoc 签名，不需要开发者账号。
+> 构建产物在 `build/`（软链到 `~/Library/Caches/ToolboxBuild`，避免 Desktop 的 Finder 元数据破坏签名）；安装的是一个 `Toolbox.app`（设置窗口 + `Contents/Library/Helper/ToolboxAgent.app` 内嵌 helper），ad-hoc 签名，不需要开发者账号。
 
 ---
 
@@ -49,7 +48,7 @@ cd ~/Desktop/toolbox
 | 登录项 | **已实现** | 主 App → 数据与启动 | 「开机自动启动」开关（SMAppService） |
 | 数据备份 | **已实现** | 主 App → 数据与启动 | 导出/导入 JSON（不含 API Key） |
 | 剪贴板历史 | **未实现** | 无 | 规划中 |
-| 插件 | **已实现** | 主 App → 插件 / 首页卡片 | 导入 `.toolboxplugin`；21 种动作、自由布局、脚本/流程、8 类权限 |
+| 插件 | **已实现** | 主 App → 插件 / 首页卡片 | 导入 `.toolboxplugin` / zip 插件包；22 种动作、自由布局、脚本/流程、8 类权限、完全信任 |
 
 ### 悬浮窗操作速查
 
@@ -105,11 +104,13 @@ cd ~/Desktop/toolbox
 3. 插件出现在首页卡片与设置页列表，可启用/停用、导出、删除；
 4. 把 `.toolboxplugin` 发给别人，对方同样导入即可。
 
-**实用示例**（`docs/plugins/`）：JSON 格式化、工作网址、稍后提醒、记一条、翻译，以及自由布局 / 多动作 / 脚本链示例。先导入一个用起来，再改标题和 `text` 做自己的。
+**zip 插件包**：除单个 JSON 外，可以把 `plugin.json` + Swift/Python/Shell 脚本 + 任意资源文件打成一个 zip 导入；包内 `postInstall` 脚本在完全信任导入时执行，可用于编译 Swift、复制资源或修改宿主。示例：`docs/plugins/com.example.script-package.toolboxplugin.zip`。
+
+**实用示例**（`docs/plugins/`）：JSON 格式化、工作网址、稍后提醒、记一条、翻译、脚本包，以及自由布局 / 多动作 / 脚本链示例。先导入一个用起来，再改标题和 `text` 做自己的。
 
 **被看见的方式**：首页插件卡片按「置顶 → 最近使用 → 名称」排序，右键卡片可置顶；全局搜索能搜到每个插件动作，回车直接进入插件页。
 
-共 21 种动作，完整列表见 [docs/PLUGIN-SPEC.md](docs/PLUGIN-SPEC.md)（这是能力表，不代表插件能复刻内置模块）。变量 `{{字段}}`、`{{date}}`、`{{clipboard}}`、`{{output}}` 等会展开。网络、剪贴板、文件、应用、通知、朗读、快捷指令、Shell 都需要在 `permissions` 里声明；`open_url` 只允许 http/https/mailto，`shell` 执行前二次确认，`read_file` 由用户选文件，`write_file` 只能写插件自己的 output 目录。新插件导入后默认停用；`secret` 字段只存 Keychain。默认是标准安全模式；`network` 只允许公网 http(s)，`read_file` 需用户选文件、`write_file` 限插件 `output/`、`shell` 每次确认。导入时勾选「完全信任」或在设置页给单个插件授权后，才会放开任意文件路径、本机/内网 HTTP 与 Shell 确认；信任会在重新导入时清除。
+共 22 种动作，完整列表见 [docs/PLUGIN-SPEC.md](docs/PLUGIN-SPEC.md)（这是能力表，不代表插件能复刻内置模块）。变量 `{{字段}}`、`{{date}}`、`{{clipboard}}`、`{{output}}` 等会展开。网络、剪贴板、文件、应用、通知、朗读、快捷指令、Shell 都需要在 `permissions` 里声明；`open_url` 只允许 http/https/mailto，`shell` 执行前二次确认，`read_file` 由用户选文件，`write_file` 只能写插件自己的 output 目录。新插件导入后默认停用；`secret` 字段只存 Keychain。默认是标准安全模式；`network` 只允许公网 http(s)，`read_file` 需用户选文件、`write_file` 限插件 `output/`、`shell` 每次确认。导入时勾选「完全信任」或在设置页给单个插件授权后，才会放开任意文件路径、本机/内网 HTTP 与 Shell 确认；信任会在重新导入时清除。
 
 ## 权限与隐私
 
@@ -143,16 +144,16 @@ cd ~/Desktop/toolbox
 ### 验证命令
 
 ```bash
-# 构建
-./build-agent.sh && ./build-main.sh
+# 构建单一 App
+./build-app.sh
 
 # 自检（会生成预览图）
-build/ToolboxAgent.app/Contents/MacOS/ToolboxAgent --self-test
-build/ToolboxMain.app/Contents/MacOS/ToolboxMain --self-test
+build/Toolbox.app/Contents/MacOS/Toolbox --self-test
+build/Toolbox.app/Contents/Library/Helper/ToolboxAgent.app/Contents/MacOS/ToolboxAgent --self-test
 
 # 安装到 /Applications 并验证签名
 ./install-apps.sh
-codesign --verify --deep --strict /Applications/ToolboxAgent.app
+codesign --verify --deep --strict /Applications/Toolbox.app
 ```
 
 自检当前覆盖：面板尺寸/主题、AI 会话隔离、旧数据迁移、闹钟过去时间、面板高度范围、粘贴结果文案、baseURL 校验、存储 schemaVersion 迁移。
@@ -193,16 +194,16 @@ codesign --verify --deep --strict /Applications/ToolboxAgent.app
 toolbox/
 ├── README.md
 ├── DEVLOG.md                 # 开发日志（长期维护入口）
-├── project.yml               # xcodegen 唯一事实来源
+├── project.yml               # Xcode 工程生成配置（开发用；统一 App 由 build-app.sh 组装）
 ├── Toolbox.xcodeproj
 ├── Apps/
 │   ├── ToolboxAgent/         # LSUIElement 常驻 + 悬浮面板 + 六个模块 + 闹钟弹窗
 │   ├── ToolboxMain/          # 设置窗口
 │   └── Shared/               # Theme / DesignSystem / SharedKeys / Permissions / StoreFile
 ├── build/                    # 构建产物（gitignore；软链到 ~/Library/Caches/ToolboxBuild）
-├── build-agent.sh / run-agent.sh
-├── build-main.sh  / run-main.sh
+├── build-app.sh / run-app.sh
 ├── install-apps.sh
+├── build-agent.sh / build-main.sh   # 分别编 helper / 设置（build-app 内部使用）
 ├── tools/                    # 宣传片等辅助脚本
 └── docs/
     ├── history/              # 历史审查与归档（2026-11-21 代码审查）

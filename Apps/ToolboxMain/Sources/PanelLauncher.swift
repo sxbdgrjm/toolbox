@@ -47,9 +47,20 @@ enum PanelLauncher {
         )
     }
 
+    static func ensureAgentRunning() {
+        guard !isAgentRunning else { return }
+        launchAgent { success in
+            if !success { NSLog("PanelLauncher: ToolboxAgent 启动失败") }
+        }
+    }
+
     private static func launchAgent(completion: @escaping (Bool) -> Void) {
+        let helper = "Contents/Library/Helper/ToolboxAgent.app"
         let candidates = [
-            Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("ToolboxAgent.app"),
+            Bundle.main.bundleURL.appendingPathComponent(helper),
+            URL(fileURLWithPath: "/Applications/Toolbox.app").appendingPathComponent(helper),
+            URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+                .appendingPathComponent("build/Toolbox.app").appendingPathComponent(helper),
             URL(fileURLWithPath: "/Applications/ToolboxAgent.app"),
             URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
                 .appendingPathComponent("build/ToolboxAgent.app"),

@@ -285,6 +285,86 @@ final class PluginStore: ObservableObject {
         return manifest
     }
 
+    /// 安装 zip 插件包：保留任意资源文件，优先保留旧的 values.json 与 output/。
+    @discardableResult
+    func installPreparedPackage(_ prepared: PreparedPluginPackage) throws -> PluginManifest {
+        let manifest = prepared.manifest
+        try manifest.validate()
+        ensureDirectory()
+
+        let previousManifest = plugin(id: manifest.id)?.manifest
+        let target = directory.appendingPathComponent(manifest.id, isDirectory: true)
+        let oldBackup = directory.appendingPathComponent(".old-\(UUID().uuidString)", isDirectory: true)
+        var movedOld = false
+
+        do {
+            if FileManager.default.fileExists(atPath: target.path) {
+                try FileManager.default.moveItem(at: target, to: oldBackup)
+                movedOld = true
+            }
+            try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+
+            let children = (try? FileManager.default.contentsOfDirectory(
+                at: prepared.contentRoot,
+                includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles]
+            )) ?? []
+            for child in children {
+                try FileManager.default.copyItem(
+                    at: child,
+                    to: target.appendingPathComponent(child.lastPathComponent)
+                )
+            }
+
+            // 旧用户数据优先：values.json / output 不随包覆盖
+            let newValues = target.appendingPathComponent("values.json")
+            let newOutput = target.appendingPathComponent("output", isDirectory: true)
+            if movedOld {
+                let oldValues = oldBackup.appendingPathComponent("values.json")
+                let oldOutput = oldBackup.appendingPathComponent("output", isDirectory: true)
+                if FileManager.default.fileExists(atPath: oldValues.path) {
+                    try? FileManager.default.removeItem(at: newValues)
+                    try? FileManager.default.copyItem(at: oldValues, to: newValues)
+                }
+                if FileManager.default.fileExists(atPath: oldOutput.path) {
+                    try? FileManager.default.removeItem(at: newOutput)
+                    try? FileManager.default.copyItem(at: oldOutput, to: newOutput)
+                }
+                let oldManifest = oldBackup.appendingPathComponent("plugin.json")
+                if FileManager.default.fileExists(atPath: oldManifest.path) {
+                    let stamp = Int(Date().timeIntervalSince1970 * 1000)
+                    let suffix = UUID().uuidString.prefix(4)
+                    try? FileManager.default.copyItem(
+                        at: oldManifest,
+                        to: target.appendingPathComponent("plugin.json.bak-\(stamp)-\(suffix)")
+                    )
+                }
+            }
+
+            if movedOld { try? FileManager.default.removeItem(at: oldBackup) }
+
+            let previousPermissions = Set(previousManifest?.permissions ?? [])
+            let newPermissions = Set(manifest.permissions)
+            let highRisk: Set<PluginPermission> = [.shell, .files, .network, .shortcuts]
+            let expandedHighRisk = !newPermissions.subtracting(previousPermissions).intersection(highRisk).isEmpty
+            if defaults?.object(forKey: enabledKey(manifest.id)) == nil || expandedHighRisk {
+                defaults?.set(false, forKey: enabledKey(manifest.id))
+            }
+            defaults?.removeObject(forKey: trustedKey(manifest.id))
+            pruneBackups(in: target)
+            load()
+            postChange()
+            return manifest
+        } catch {
+            // 恢复旧插件目录，避免失败后插件丢失
+            try? FileManager.default.removeItem(at: target)
+            if movedOld {
+                try? FileManager.default.moveItem(at: oldBackup, to: target)
+            }
+            throw error
+        }
+    }
+
     func uninstall(id: String) throws {
         guard let installed = plugin(id: id) else { return }
         for field in installed.manifest.fields where field.resolvedKind == .secret {
@@ -311,6 +391,31 @@ final class PluginStore: ObservableObject {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         return try encoder.encode(installed.manifest)
+    }
+
+    /// 插件目录是否带资源文件（脚本/图片等）；有则导出 zip 包。
+    func hasPackageResources(id: String) -> Bool {
+        guard let installed = plugin(id: id) else { return false }
+        let children = (try? FileManager.default.contentsOfDirectory(
+            at: installed.directory,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        )) ?? []
+        return children.contains { child in
+            let name = child.lastPathComponent
+            return name != "plugin.json" && name != "values.json"
+                && name != "output" && !name.hasPrefix("plugin.json.bak-")
+        }
+    }
+
+    func exportPackageData(for id: String) throws -> Data {
+        guard let installed = plugin(id: id) else {
+            throw PluginValidationError.unreadable
+        }
+        return try PluginPackage.exportArchive(
+            from: installed.directory,
+            manifest: installed.manifest
+        )
     }
 
     // MARK: 私有

@@ -44,6 +44,7 @@ toolbox/
 │   ├── history/                # 历史审查归档
 │   ├── research/               # 调研笔记
 │   └── assets/                 # 预览图
+├── build-app.sh / run-app.sh
 ├── build-agent.sh / build-main.sh / install-apps.sh
 ├── project.yml                 # xcodegen 唯一事实源
 └── DEVLOG.md
@@ -53,8 +54,8 @@ toolbox/
 
 | 进程 | 形态 | 职责 |
 |---|---|---|
-| `ToolboxAgent` | `LSUIElement`、菜单栏 ▦、`NSPanel(.nonactivatingPanel)` | 悬浮面板、六个模块、插件、闹钟弹窗、计时器 |
-| `ToolboxMain` | 普通窗口 App | 设置、主题、模块开关、AI 配置、插件管理、导入导出 |
+| `Toolbox.app` | 单一可见 App；设置窗口 + 内嵌 `Contents/Library/Helper/ToolboxAgent.app` | 设置、插件管理、导入导出 |
+| `ToolboxAgent`（helper） | `LSUIElement`、菜单栏 ▦、`NSPanel(.nonactivatingPanel)` | 悬浮面板、六个模块、插件运行、闹钟弹窗、计时器 |
 
 - 关闭主 App 不影响 Agent；`⌘⇧Space` 切显示/隐藏。
 - 两个进程通过 `UserDefaults(suiteName: "local.toolbox.state")` 共享配置，通过 `DistributedNotificationCenter` 发事件（主题、模块、插件、AI 配置、显隐）。
@@ -80,18 +81,16 @@ toolbox/
 ```bash
 cd ~/Desktop/toolbox
 
-./build-agent.sh && ./run-agent.sh     # 悬浮窗
-./build-main.sh  && ./run-main.sh      # 设置
-./build-agent.sh && ./build-main.sh && ./install-apps.sh  # 安装到 /Applications
+./build-app.sh && ./run-app.sh        # 单一 Toolbox.app（设置 + 内嵌 Agent）
+./build-app.sh && ./install-apps.sh   # 安装到 /Applications
 
 # 无 GUI 自检（同时生成预览图到仓库根目录）
-build/ToolboxAgent.app/Contents/MacOS/ToolboxAgent --self-test
-build/ToolboxMain.app/Contents/MacOS/ToolboxMain --self-test
+build/Toolbox.app/Contents/MacOS/Toolbox --self-test
+build/Toolbox.app/Contents/Library/Helper/ToolboxAgent.app/Contents/MacOS/ToolboxAgent --self-test
 ```
 
 - 构建产物经 `build` 软链到 `~/Library/Caches/ToolboxBuild`，避开 Desktop 的 Finder 元数据破坏签名。
-- Xcode 工程：`project.yml` 是唯一事实来源；改完执行  
-  `.tools/xcodegen/xcodegen/bin/xcodegen generate --spec project.yml`。
+- Xcode 工程：`project.yml` 仍保留双 target 供 IDE 开发；**发布/安装以 `build-app.sh` 组装的单一 Toolbox.app 为准**。
 - `--self-test` 覆盖：面板尺寸/正方形、主题、AI 会话隔离、旧数据迁移、闹钟过去时间、粘贴结果、baseURL、插件协议、布局/脚本、网络策略、流程/升级、示例插件、Shell 执行器、计算器百分比、导出不含 Key 等。
 - 自检进程会设 `TOOLBOX_DISABLE_KEYCHAIN=1`，避免 ad-hoc 重签后 Keychain ACL 弹窗卡住无 GUI 进程；正常 App 仍走 Keychain。
 
@@ -115,7 +114,7 @@ build/ToolboxMain.app/Contents/MacOS/ToolboxMain --self-test
 ### 6.1 当前能力（schemaVersion = 1）
 
 - **8 类权限**：`network / clipboard / files / shell / apps / notifications / speech / shortcuts`；
-- **21 种动作**：open_url / open_path / open_app / copy / paste / read_clipboard / show_text / http / shell / read_file / write_file / choose_file / save_file / notify / speak / transform / script / sequence / branch / open_settings / run_shortcut；
+- **22 种动作**：open_url / open_path / open_app / copy / paste / read_clipboard / show_text / http / shell / read_file / write_file / choose_file / save_file / notify / speak / transform / script / sequence / branch / open_settings / run_shortcut / run_script；
 - **9 种字段**：text / textarea / number / secret / select / toggle / date / slider / color；
 - 可选顶层 `layout` 布局树；`script` 内置 15 个文本 op；`sequence` / `branch` 支持流程；
 - 模板变量：字段、`{{output}}`、`{{date}}`、`{{clipboard}}`、`{{home}}` 等（与文本模板模块无关）。
@@ -135,13 +134,20 @@ PanelView 点击插件卡片
 
 - **HTTP**：`PluginNetworkPolicy` 先查字面 IP / 映射域名，再做 DNS 预解析；禁重定向；响应上限 5MB；
 - **Shell**：`PluginShellRunner` 用 `posix_spawn + POSIX_SPAWN_SETPGROUP`，30s 对组 SIGTERM、35s SIGKILL，1MB 截断，cwd 固定插件 `output/`；
-- 本机 HTTP：两个 App 的 Info.plist 已加 `NSAllowsLocalNetworking`，信任模式可访问 `localhost` / `.local`；
+- 本机 HTTP：Toolbox.app 与内嵌 helper 的 Info.plist 已加 `NSAllowsLocalNetworking`，信任模式可访问 `localhost` / `.local`；
 - **文件**：`read_file` 弹用户选择器 + 5MB；`write_file` 只允许 `output/` 相对路径，并解析 symlink 防越界；
 - **secret**：Keychain `plugin.<id>.<field>`；defaults 里存存在标记，避免每次打开插件读 Keychain；
 - **完全信任**：`PluginStore.isTrusted/setTrusted`，只由用户在导入勾选或设置页按钮授予；Runner 用它放开文件任意路径、本机/内网 HTTP、重定向、Shell 确认和任意 URL scheme，标准模式边界不变；
 - **校验**：`validate(mode: .install)` 严格（layout 必须覆盖字段、动作 id 全树唯一、数量/深度/权限）；`validate(mode: .load)` 宽松（旧插件 layout 漏字段不加载失败，运行器补显示）；
 - **导入**：确认页列权限/动作/域名/快捷指令，默认停用；新增高危权限强制停用；2MB 上限；备份保留 3 份；
 - **加载**：目录名必须等于 `manifest.id`，否则进 `loadFailures`；设置页可直接删除失败目录。
+
+### 6.2.1 zip 插件包与脚本
+
+- zip 包由 `PluginPackage.prepare` 安全解压（拒绝 `..`/绝对路径/符号链接，≤50MB、解压 ≤100MB、≤2000 文件），`PluginStore.installPreparedPackage` 保留旧 `values.json` / `output/`；
+- 包内任意资源解压到插件目录，模板变量 `{{plugin_dir}}` / `{{plugin_output}}` 可访问；
+- `run_script` 动作在完全信任下运行包内 `sh/bash/zsh/python3/node/swift/ruby/osascript` 脚本，环境变量 `TOOLBOX_PLUGIN_DIR` / `TOOLBOX_PLUGIN_OUTPUT` / `TOOLBOX_APP_BUNDLE`；
+- `postInstall` 只在 zip 导入且勾选完全信任时由主 App 执行，可修改宿主；修改 App bundle 会破坏 ad-hoc 签名，需重新签名。
 
 ### 6.3 新增动作 / 字段 / 校验的步骤
 
@@ -176,7 +182,7 @@ PanelView 点击插件卡片
 
 ## 9. 发布检查单
 
-- [ ] `./build-agent.sh`、`./build-main.sh` 通过；
+- [ ] `./build-app.sh` 通过，`Toolbox.app` 内嵌 helper 签名验证通过；
 - [ ] 两个 `--self-test` 通过；
 - [ ] 真机：展开/收起、正方形拖拽、滚轮、粘贴、闹钟、计时器、AI 发送、插件导入；
 - [ ] `install-apps.sh` 后从 `/Applications` 启动；

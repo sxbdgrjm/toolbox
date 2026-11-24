@@ -389,6 +389,7 @@ table(
         ["open_settings", "打开系统设置", "可选 pane", "无"],
         ["run_shortcut", "运行快捷指令", "shortcut", "无"],
         ["shell", "执行本机命令（30s 超时 / 1MB 上限）", "command", "shell（每次确认）"],
+        ["run_script", "运行包内 Swift/Python/Shell 脚本", "script，可选 interpreter / arguments", "shell + 完全信任"],
     ],
     widths=[1.2, 2.8, 1.6, 1.2],
 )
@@ -406,6 +407,7 @@ table(
         ["{{uuid}}", "新 UUID"],
         ["{{home}} / {{username}}", "主目录 / 当前用户名"],
         ["{{os}} / {{app_version}}", "系统版本 / 工具箱版本"],
+        ["{{plugin_dir}} / {{plugin_output}}", "zip 包目录 / output 目录"],
         ["{{output}}", "上一步动作的输出（script / 条件可用）"],
     ],
     widths=[1.8, 4.3],
@@ -536,9 +538,39 @@ code_block(doc, """
 }
 """)
 
+heading(doc, "zip 插件包（进阶）", 2)
+body(doc, "需要自带 Swift 脚本、Python 脚本、图片或模板时，可以把 plugin.json 和任意文件打成一个 zip：")
+code_block(doc, """
+my-plugin.zip
+├── plugin.json          # 必须在根目录
+├── scripts/hello.swift
+├── resources/notes.txt
+└── install.sh           # 可选，postInstall
+""")
+body(doc, "plugin.json 里声明安装脚本和 run_script 动作：")
+code_block(doc, """
+{
+  "postInstall": "install.sh",
+  "permissions": ["shell"],
+  "actions": [{
+    "id": "run", "title": "运行", "kind": "run_script",
+    "script": "scripts/hello.swift", "interpreter": "swift",
+    "arguments": ["{{name}}"]
+  }]
+}
+""")
+for item in [
+    "包内文件解压到插件目录，可用 {{plugin_dir}} 访问；",
+    "run_script 支持 sh / bash / zsh / python3 / node / swift / ruby / osascript，需要 shell 权限并开启完全信任；超时 120 秒、输出上限 1MB；",
+    "postInstall 只在导入时勾选完全信任才执行，且需要声明 shell 权限；按扩展名选择解释器（.py/.js/.swift/.rb，其他按 sh），可编译 Swift、复制资源或修改宿主；",
+    "限制：zip ≤50MB、解压 ≤100MB、≤2000 文件；不允许 ..、绝对路径、符号链接；",
+    "修改 Toolbox.app 时在 plugin.json 加 \"resignHost\": true，脚本成功后自动重新签名；不加则不签。",
+]:
+    bullet(doc, item)
+
 heading(doc, "5. 导入、升级、分享")
 heading(doc, "导入", 2)
-body(doc, "设置 → 插件 →「导入插件…」→ 选择 .toolboxplugin。导入前会确认权限、动作与将访问的域名/快捷指令；校验不通过会提示原因。新插件导入后默认停用，需要在列表里手动开启。")
+body(doc, "设置 → 插件 →「导入插件…」→ 选择 .toolboxplugin，或选择 .zip / .toolboxplugin.zip 插件包。导入前会确认权限、动作与将访问的域名/快捷指令；校验不通过会提示原因。新插件导入后默认停用，需要在列表里手动开启。")
 
 heading(doc, "升级", 2)
 bullet(doc, "保持 id 不变，改 version；")

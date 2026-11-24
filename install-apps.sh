@@ -1,57 +1,44 @@
 #!/bin/bash
-# 把 build/ 里的两个 App 覆盖安装到 /Applications。
-# 覆盖前先把旧 App 移到 ~/Library/Application Support/Toolbox/backups/<name>-<timestamp>.app，
-# 每个 App 只保留最近 3 份备份，避免无限增长。
+# 安装单一 Toolbox.app；旧的两个 App 会先备份再移除。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 DEST="/Applications"
+SRC="$ROOT/build/Toolbox.app"
+TARGET="$DEST/Toolbox.app"
 BACKUP_ROOT="$HOME/Library/Application Support/Toolbox/backups"
-KEEP_BACKUPS=3
+STAMP="$(date +%Y%m%d-%H%M%S)"
 
-for app in ToolboxAgent ToolboxMain; do
-  SRC="$ROOT/build/$app.app"
-  TARGET="$DEST/$app.app"
+if [ ! -d "$SRC" ]; then
+  echo "缺少 $SRC，请先运行 ./build-app.sh"
+  exit 1
+fi
 
-  if [ ! -d "$SRC" ]; then
-    echo "缺少 ${SRC}，请先运行 build-agent.sh / build-main.sh"
-    exit 1
-  fi
+pkill -f "Toolbox.app/Contents/MacOS/Toolbox" 2>/dev/null || true
+pkill -f "Toolbox.app/Contents/Library/Helper/ToolboxAgent.app" 2>/dev/null || true
+pkill -f "ToolboxAgent.app/Contents/MacOS/ToolboxAgent" 2>/dev/null || true
+pkill -f "ToolboxMain.app/Contents/MacOS/ToolboxMain" 2>/dev/null || true
+sleep 0.5
 
-  pkill -f "$app.app/Contents/MacOS/$app" 2>/dev/null || true
-  sleep 0.3
-
-  # 覆盖前备份旧版；备份失败只告警，不阻塞安装。
-  if [ -d "$TARGET" ]; then
-    mkdir -p "$BACKUP_ROOT"
-    STAMP="$(date +%Y%m%d-%H%M%S)"
-    BACKUP="$BACKUP_ROOT/$app-$STAMP.app"
-    if mv "$TARGET" "$BACKUP" 2>/dev/null; then
-      echo "已备份旧版：$BACKUP"
-    elif ditto "$TARGET" "$BACKUP" 2>/dev/null; then
-      rm -rf "$TARGET"
-      echo "已备份旧版（ditto）：$BACKUP"
+mkdir -p "$BACKUP_ROOT"
+for old in "$TARGET" "$DEST/ToolboxAgent.app" "$DEST/ToolboxMain.app"; do
+  if [ -d "$old" ]; then
+    name="$(basename "$old" .app)"
+    backup="$BACKUP_ROOT/$name-$STAMP.app"
+    if mv "$old" "$backup" 2>/dev/null; then
+      echo "已备份旧版：$backup"
     else
-      echo "!! 备份旧版失败，继续安装"
-    fi
-
-    # 只保留最近 KEEP_BACKUPS 份（按修改时间倒序，第 4 份起删除）。
-    if [ -d "$BACKUP_ROOT" ]; then
-      ls -1dt "$BACKUP_ROOT/$app"-*.app 2>/dev/null | tail -n +"$((KEEP_BACKUPS + 1))" | while IFS= read -r old; do
-        rm -rf "$old"
-        echo "已清理旧备份：$old"
-      done || true
+      rm -rf "$old"
     fi
   fi
-
-  rm -rf "$TARGET"
-  ditto "$SRC" "$TARGET"
-
-  # 复制后清理扩展属性 / 旧签名，再重新 ad-hoc 签名，避免 codesign 报 detritus
-  xattr -cr "$TARGET"
-  rm -rf "$TARGET/Contents/_CodeSignature"
-  codesign --force --deep --sign - --timestamp=none "$TARGET"
-  codesign --verify --deep --strict "$TARGET"
-
-  echo "已安装：$TARGET"
 done
+
+rm -rf "$TARGET"
+ditto "$SRC" "$TARGET"
+xattr -cr "$TARGET" 2>/dev/null || true
+rm -rf "$TARGET/Contents/_CodeSignature"
+codesign --force --deep --sign - --timestamp=none "$TARGET"
+codesign --verify --deep --strict "$TARGET"
+
+echo "已安装：${TARGET}（单一 App，内嵌 Agent helper）"
+open "$TARGET"

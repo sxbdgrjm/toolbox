@@ -444,11 +444,17 @@ final class PanelController {
     }
 
     private func launchOrActivateMainApp() {
-        let sibling = Bundle.main.bundleURL
+        let siblingMain = Bundle.main.bundleURL
             .deletingLastPathComponent()
             .appendingPathComponent("ToolboxMain.app")
-        let candidate = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "local.toolbox.main")
-            ?? sibling
+        let candidate: URL
+        if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "local.toolbox.main") {
+            candidate = app
+        } else if FileManager.default.fileExists(atPath: siblingMain.path) {
+            candidate = siblingMain
+        } else {
+            candidate = HostPaths.appBundle
+        }
 
         guard FileManager.default.fileExists(atPath: candidate.path) else {
             presentMissingMainAppAlert()
