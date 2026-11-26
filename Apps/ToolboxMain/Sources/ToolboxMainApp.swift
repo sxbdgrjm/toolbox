@@ -987,15 +987,16 @@ struct SettingsView: View {
         SettingsSectionCard(
             symbol: "puzzlepiece.extension.fill",
             title: "插件",
-            subtitle: "导入 .toolboxplugin · 声明式字段与动作",
+            subtitle: "导入 zip 插件包 · 模块 / 脚本 / 资源",
             tint: accent
         ) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("已安装 \(pluginStore.plugins.count) 个插件")
+                        let moduleCount = pluginStore.plugins.reduce(0) { $0 + ($1.manifest.modules?.count ?? 0) }
+                        Text("已安装 \(pluginStore.plugins.count) 个插件 · \(moduleCount) 个模块")
                             .font(.system(size: 12, weight: .medium))
-                        Text("插件只包含 JSON 声明，不执行任意代码；来源与权限自担。")
+                        Text("插件可以包含 JSON 声明、脚本和资源；脚本与宿主修改仅在完全信任后运行。")
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1014,7 +1015,7 @@ struct SettingsView: View {
                 }
 
                 if pluginStore.plugins.isEmpty {
-                    Text("还没有插件。用文本编辑器按 docs/PLUGIN-SPEC.md 写一个 JSON，后缀改成 .toolboxplugin 即可分享给别人导入。")
+                    Text("还没有插件。按 docs/PLUGIN-AUTHORING-GUIDE.md 写 plugin.json，把 plugin.json、scripts/main.swift 和资源打成 zip 导入；示例见 docs/plugins/。")
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

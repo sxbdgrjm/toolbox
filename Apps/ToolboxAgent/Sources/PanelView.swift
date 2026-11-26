@@ -727,7 +727,7 @@ struct ExpandedView: View {
 
     private var footerHint: String {
         if model.activePluginID != nil {
-            return "插件 · 按 manifest 声明的字段与动作运行"
+            return "插件 · 字段、脚本和模块由插件声明"
         }
         switch model.activeModule {
         case .paste: return "拖动标题移动 · 点「粘贴」插入模板"
