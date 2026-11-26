@@ -1024,11 +1024,14 @@ enum SelfTest {
             let assets = root.appendingPathComponent("assets", isDirectory: true)
             try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
             try "hello asset".write(to: assets.appendingPathComponent("data.txt"), atomically: true, encoding: .utf8)
+            let chineseAssets = root.appendingPathComponent("任意资源", isDirectory: true)
+            try FileManager.default.createDirectory(at: chineseAssets, withIntermediateDirectories: true)
+            try "中文资源".write(to: chineseAssets.appendingPathComponent("问候.txt"), atomically: true, encoding: .utf8)
 
             let zipURL = root.appendingPathComponent("com.example.package.toolboxplugin.zip")
             let zip = Process()
             zip.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
-            zip.arguments = ["-qr", zipURL.path, "plugin.json", "install.sh", "assets"]
+            zip.arguments = ["-qr", zipURL.path, "plugin.json", "install.sh", "assets", "任意资源"]
             zip.currentDirectoryURL = root
             try zip.run()
             zip.waitUntilExit()
@@ -1051,6 +1054,7 @@ enum SelfTest {
             let installed = try store.installPreparedPackage(prepared)
             let target = installDir.appendingPathComponent(installed.id, isDirectory: true)
             var ok = FileManager.default.fileExists(atPath: target.appendingPathComponent("assets/data.txt").path)
+                && FileManager.default.fileExists(atPath: target.appendingPathComponent("任意资源/问候.txt").path)
                 && FileManager.default.fileExists(atPath: target.appendingPathComponent("install.sh").path)
                 && store.plugin(id: installed.id) != nil
                 && store.hasPackageResources(id: installed.id)

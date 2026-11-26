@@ -153,7 +153,7 @@ enum PluginPackage {
         process.waitUntilExit()
         guard process.terminationStatus == 0 else {
             throw PluginPackageError.unzipFailed(
-                String(data: output, encoding: .utf8) ?? "打包失败"
+                String(decoding: output, as: UTF8.self)
             )
         }
         return try Data(contentsOf: archive)
@@ -238,7 +238,8 @@ enum PluginPackage {
             try process.run()
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
-            let output = String(data: data, encoding: .utf8) ?? ""
+            // unzip 遇到非 ASCII 文件名时可能输出非法 UTF-8；用 lossy 解码保留 ASCII 结构行
+            let output = String(decoding: data, as: UTF8.self)
             guard process.terminationStatus == 0 else {
                 throw PluginPackageError.unzipFailed(output.trimmingCharacters(in: .whitespacesAndNewlines))
             }
