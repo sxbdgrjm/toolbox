@@ -18,6 +18,7 @@ enum PluginPackageError: LocalizedError {
     case tooManyEntries
     case unsafePath(String)
     case missingManifest
+    case missingNative(String)
     case unzipFailed(String)
     case symlinkFound(String)
 
@@ -28,6 +29,7 @@ enum PluginPackageError: LocalizedError {
         case .tooManyEntries: return "插件包文件数超过 2000"
         case .unsafePath(let path): return "插件包含不安全路径：\(path)"
         case .missingManifest: return "插件包根目录缺少 plugin.json"
+        case .missingNative(let path): return "插件包缺少原生 dylib：\(path)"
         case .unzipFailed(let message): return "解压失败：\(message)"
         case .symlinkFound(let path): return "插件包包含符号链接：\(path)"
         }
@@ -85,6 +87,14 @@ enum PluginPackage {
             }
             let manifest = try JSONDecoder().decode(PluginManifest.self, from: data)
             try manifest.validate()
+            if let native = manifest.native {
+                let dylib = content.appendingPathComponent(native.dylib).standardizedFileURL
+                let root = content.standardizedFileURL.path
+                guard dylib.path.hasPrefix(root + "/"),
+                      FileManager.default.fileExists(atPath: dylib.path) else {
+                    throw PluginPackageError.missingNative(native.dylib)
+                }
+            }
             return PreparedPluginPackage(
                 manifest: manifest,
                 stagingRoot: staging,
