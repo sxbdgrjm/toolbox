@@ -22,8 +22,6 @@ ditto "$ROOT/build/ToolboxAgent.app" "$HELPER_DIR/ToolboxAgent.app"
 "$PB" -c "Set :CFBundleName Toolbox" "$APP/Contents/Info.plist"
 "$PB" -c "Set :CFBundleDisplayName 工具箱" "$APP/Contents/Info.plist"
 
-# 手册随 App 打包，设置页可直接打开，不暴露 Markdown
-cp "$ROOT/docs/PLUGIN-AUTHORING-GUIDE.docx" "$APP/Contents/Resources/PluginGuide.docx"
 
 # 只保留单一输出；两个中间 App 产物清理掉
 rm -rf "$ROOT/build/ToolboxAgent.app" "$ROOT/build/ToolboxMain.app"

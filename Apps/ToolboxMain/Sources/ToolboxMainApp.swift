@@ -987,7 +987,7 @@ struct SettingsView: View {
         SettingsSectionCard(
             symbol: "puzzlepiece.extension.fill",
             title: "插件",
-            subtitle: "导入 zip 插件包 · 添加模块 / 脚本 / 资源",
+            subtitle: "导入插件包 · 增加新功能",
             tint: accent
         ) {
             VStack(alignment: .leading, spacing: 12) {
@@ -996,17 +996,14 @@ struct SettingsView: View {
                         let moduleCount = pluginStore.plugins.reduce(0) { $0 + ($1.manifest.modules?.count ?? 0) }
                         Text("已安装 \(pluginStore.plugins.count) 个插件 · \(moduleCount) 个模块")
                             .font(.system(size: 12, weight: .medium))
-                        Text("插件可以添加首页模块、按钮和脚本；脚本与宿主修改仅在完全信任后运行。")
+                        Text("插件可以给工具箱增加新的模块和按钮。")
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 8)
-                    SettingsGhostButton(title: "导入插件…", symbol: "square.and.arrow.down") {
+                    SettingsGhostButton(title: "导入插件包…", symbol: "square.and.arrow.down") {
                         importPlugin()
-                    }
-                    SettingsGhostButton(title: "插件手册", symbol: "book") {
-                        openPluginGuide()
                     }
                     SettingsGhostButton(title: "打开目录", symbol: "folder") {
                         try? FileManager.default.createDirectory(
@@ -1018,7 +1015,7 @@ struct SettingsView: View {
                 }
 
                 if pluginStore.plugins.isEmpty {
-                    Text("还没有插件。把 plugin.json、scripts/main.swift 和资源文件做成 zip，点「导入插件…」；导入后可在这里启用、信任、导出或删除。")
+                    Text("还没有插件。点「导入插件包…」选择开发者发给你的压缩包即可。")
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1039,7 +1036,7 @@ struct SettingsView: View {
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(plugin.manifest.name)
                                         .font(.system(size: 12, weight: .medium))
-                                    Text("v\(plugin.manifest.version) · \(plugin.manifest.id) · \(plugin.manifest.permissionSummary)")
+                                    Text("v\(plugin.manifest.version) · \(plugin.manifest.permissionSummary)")
                                         .font(.system(size: 9.5))
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
@@ -1133,14 +1130,6 @@ struct SettingsView: View {
         }
     }
 
-    private func openPluginGuide() {
-        guard let url = Bundle.main.url(forResource: "PluginGuide", withExtension: "docx") else {
-            pluginStatus = "插件手册未打包，请重新安装 Toolbox.app"
-            return
-        }
-        NSWorkspace.shared.open(url)
-    }
-
     private func importPlugin() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
@@ -1222,9 +1211,8 @@ struct SettingsView: View {
         let highRisk: Set<PluginPermission> = [.shell, .files, .network, .shortcuts]
         let riskyPermissions = manifest.permissions.filter { highRisk.contains($0) }
         var details = [
-            "id：\(manifest.id)",
             "权限：\(manifest.permissionSummary)",
-            "动作：\(allActions.map(\.title).joined(separator: "、"))",
+            "功能：\(allActions.map(\.title).joined(separator: "、"))",
         ]
         if !extra.isEmpty { details.insert(contentsOf: extra, at: 0) }
         if !riskyPermissions.isEmpty {
