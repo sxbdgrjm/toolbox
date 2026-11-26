@@ -208,7 +208,7 @@ struct PluginRunnerView: View {
         return pageFields.filter { !ids.contains($0.id) }
     }
 
-    /// 旧插件的 layout 可能漏字段：加载时放宽校验，这里补出输入框，避免字段不可填。
+    /// 兜底：layout 漏字段时仍补出输入框，避免字段不可填。
     private var missingFieldsCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("以下字段未放入布局，已自动补在下方")

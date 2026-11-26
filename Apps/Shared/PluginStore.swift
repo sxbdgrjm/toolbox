@@ -4,7 +4,6 @@ import Foundation
 /// 已安装插件的读取、导入、删除与启用状态。放在 Shared，主 App 与 Agent 共用同一目录。
 final class PluginStore: ObservableObject {
     static let shared = PluginStore()
-    static let pluginFileExtension = "toolboxplugin"
 
     struct InstalledPlugin: Identifiable, Hashable {
         let manifest: PluginManifest
@@ -145,7 +144,7 @@ final class PluginStore: ObservableObject {
             let manifestURL = url.appendingPathComponent("plugin.json")
             guard let data = try? Data(contentsOf: manifestURL),
                   let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data),
-                  (try? manifest.validate(mode: .load)) != nil
+                  (try? manifest.validate()) != nil
             else {
                 failures.append(url.lastPathComponent)
                 NSLog("PluginStore: 插件加载失败 \(url.lastPathComponent)")
@@ -229,62 +228,6 @@ final class PluginStore: ObservableObject {
         sharedDefaults?.set(present, forKey: secretPresenceKey(pluginID: pluginID, fieldID: fieldID))
     }
 
-    @discardableResult
-    func install(from url: URL) throws -> PluginManifest {
-        guard let data = try? Data(contentsOf: url) else {
-            throw PluginValidationError.unreadable
-        }
-        guard data.count <= 2 * 1024 * 1024 else {
-            throw PluginValidationError.unreadable
-        }
-        return try install(data: data)
-    }
-
-    @discardableResult
-    func install(data: Data) throws -> PluginManifest {
-        guard data.count <= 2 * 1024 * 1024 else {
-            throw PluginValidationError.unreadable
-        }
-        let manifest: PluginManifest
-        do {
-            manifest = try JSONDecoder().decode(PluginManifest.self, from: data)
-        } catch {
-            throw PluginValidationError.unreadable
-        }
-        try manifest.validate()
-
-        ensureDirectory()
-        let target = directory.appendingPathComponent(manifest.id, isDirectory: true)
-        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
-
-        // 覆盖安装：保留旧版备份，便于回滚
-        let manifestURL = target.appendingPathComponent("plugin.json")
-        if FileManager.default.fileExists(atPath: manifestURL.path) {
-            let stamp = Int(Date().timeIntervalSince1970 * 1000)
-            let suffix = UUID().uuidString.prefix(4)
-            let backup = target.appendingPathComponent("plugin.json.bak-\(stamp)-\(suffix)")
-            try? FileManager.default.copyItem(at: manifestURL, to: backup)
-        }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(manifest).write(to: manifestURL, options: .atomic)
-
-        // 新安装默认停用；覆盖安装时若新增了高危权限，也强制停用要求重新确认。
-        let previousPermissions = Set(plugin(id: manifest.id)?.manifest.permissions ?? [])
-        let newPermissions = Set(manifest.permissions)
-        let highRisk: Set<PluginPermission> = [.shell, .files, .network, .shortcuts]
-        let expandedHighRisk = !newPermissions.subtracting(previousPermissions).intersection(highRisk).isEmpty
-        if defaults?.object(forKey: enabledKey(manifest.id)) == nil || expandedHighRisk {
-            defaults?.set(false, forKey: enabledKey(manifest.id))
-        }
-        // 任何重新导入都要求重新授权完全信任，避免新版本静默继承旧信任
-        defaults?.removeObject(forKey: trustedKey(manifest.id))
-        pruneBackups(in: target)
-        load()
-        postChange()
-        return manifest
-    }
-
     /// 安装 zip 插件包：保留任意资源文件，优先保留旧的 values.json 与 output/。
     @discardableResult
     func installPreparedPackage(_ prepared: PreparedPluginPackage) throws -> PluginManifest {
@@ -356,7 +299,7 @@ final class PluginStore: ObservableObject {
             postChange()
             return manifest
         } catch {
-            // 恢复旧插件目录，避免失败后插件丢失
+            // 恢复原插件目录，避免升级失败后插件丢失
             try? FileManager.default.removeItem(at: target)
             if movedOld {
                 try? FileManager.default.moveItem(at: oldBackup, to: target)
@@ -382,30 +325,6 @@ final class PluginStore: ObservableObject {
         lastUsed.removeValue(forKey: id)
         load()
         postChange()
-    }
-
-    func exportData(for id: String) throws -> Data {
-        guard let installed = plugin(id: id) else {
-            throw PluginValidationError.unreadable
-        }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try encoder.encode(installed.manifest)
-    }
-
-    /// 插件目录是否带资源文件（脚本/图片等）；有则导出 zip 包。
-    func hasPackageResources(id: String) -> Bool {
-        guard let installed = plugin(id: id) else { return false }
-        let children = (try? FileManager.default.contentsOfDirectory(
-            at: installed.directory,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        )) ?? []
-        return children.contains { child in
-            let name = child.lastPathComponent
-            return name != "plugin.json" && name != "values.json"
-                && name != "output" && !name.hasPrefix("plugin.json.bak-")
-        }
     }
 
     func exportPackageData(for id: String) throws -> Data {

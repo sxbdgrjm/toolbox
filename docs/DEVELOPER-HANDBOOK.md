@@ -139,7 +139,7 @@ PanelView 点击插件卡片
 - **文件**：`read_file` 弹用户选择器 + 5MB；`write_file` 只允许 `output/` 相对路径，并解析 symlink 防越界；
 - **secret**：Keychain `plugin.<id>.<field>`；defaults 里存存在标记，避免每次打开插件读 Keychain；
 - **完全信任**：`PluginStore.isTrusted/setTrusted`，只由用户在导入勾选或设置页按钮授予；Runner 用它放开文件任意路径、本机/内网 HTTP、重定向、Shell 确认和任意 URL scheme，标准模式边界不变；
-- **校验**：`validate(mode: .install)` 严格（layout 必须覆盖字段、动作 id 全树唯一、数量/深度/权限）；`validate(mode: .load)` 宽松（旧插件 layout 漏字段不加载失败，运行器补显示）；
+- **校验**：`validate()` 严格（layout 必须覆盖字段、动作 id 全树唯一、数量/深度/权限）；导入与加载同一套规则，不兼容旧格式；
 - **导入**：确认页列权限/动作/域名/快捷指令，默认停用；新增高危权限强制停用；2MB 上限；备份保留 3 份；
 - **加载**：目录名必须等于 `manifest.id`，否则进 `loadFailures`；设置页可直接删除失败目录。
 

@@ -2,8 +2,8 @@ import Foundation
 
 // MARK: - 插件协议（schemaVersion = 1）
 //
-// 一个插件就是一个 JSON 文件（后缀 .toolboxplugin），结构见 docs/PLUGIN-SPEC.md。
-// 宿主只解释声明式的字段、布局与动作，不执行插件附带的任意代码。
+// 一个插件就是一个 zip 包（根目录 plugin.json + 任意资源），结构见 docs/PLUGIN-SPEC.md。
+// 宿主解释声明式字段/布局/动作；只有 run_script / postInstall 在完全信任下才执行脚本。
 
 enum PluginPermission: String, Codable, CaseIterable, Hashable {
     case network
@@ -288,11 +288,6 @@ enum PluginValidationError: LocalizedError {
 }
 
 extension PluginManifest {
-    enum ValidationMode {
-        case install
-        case load
-    }
-
     static let transformModes: [String] = [
         "base64_encode", "base64_decode",
         "url_encode", "url_decode",
@@ -313,7 +308,7 @@ extension PluginManifest {
         "text", "divider", "spacer", "output", "image",
     ]
 
-    func validate(mode: ValidationMode = .install) throws {
+    func validate() throws {
         guard schemaVersion <= Self.currentSchemaVersion else {
             throw PluginValidationError.unsupportedSchema(schemaVersion)
         }
@@ -481,9 +476,9 @@ extension PluginManifest {
 
         if let layout {
             try validateLayout(layout, depth: 0)
-            // 旧插件可能在 layout 里漏字段：加载时放宽，运行时补显示；仅新导入严格拒绝
+            // 新格式不再兼容旧布局：字段必须全部出现在 layout 里
             let missing = fieldIDs.subtracting(layoutFieldIDs)
-            if !missing.isEmpty, mode == .install {
+            if !missing.isEmpty {
                 throw PluginValidationError.invalidLayout(
                     "字段未放入 layout：\(missing.sorted().joined(separator: "、"))"
                 )
@@ -507,7 +502,7 @@ extension PluginManifest {
             page.fields = module.fields
             page.actions = module.actions
             page.layout = module.layout
-            try page.validate(mode: mode)
+            try page.validate()
         }
     }
 }

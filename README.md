@@ -48,7 +48,7 @@ cd ~/Desktop/toolbox
 | 登录项 | **已实现** | 主 App → 数据与启动 | 「开机自动启动」开关（SMAppService） |
 | 数据备份 | **已实现** | 主 App → 数据与启动 | 导出/导入 JSON（不含 API Key） |
 | 剪贴板历史 | **未实现** | 无 | 规划中 |
-| 插件 | **已实现** | 主 App → 插件 / 首页卡片 | 导入 `.toolboxplugin` / zip 插件包；22 种动作、自由布局、脚本/流程、自定义首页模块、8 类权限、完全信任 |
+| 插件 | **已实现** | 主 App → 插件 / 首页卡片 | 导入 `.toolboxplugin.zip` / `.zip` 插件包；22 种动作、自由布局、脚本/流程、自定义首页模块、8 类权限、完全信任 |
 
 ### 悬浮窗操作速查
 
@@ -93,22 +93,28 @@ cd ~/Desktop/toolbox
 
 本项目不是 Raycast / Alfred 的插件生态替代品。差异在于“非激活悬浮窗 + 六模块同屏 + 主题化外观”；代价是插件为 JSON 声明式、不支持第三方原生代码，且未公证。
 
-## 写一个插件（v0.4 新增）
+## 写一个插件
 
-插件定位是**把一次动作写成按钮或分享模板**，不是扩展新的应用类型，也无法完整复刻六个内置模块；内置模块仍是产品主体，插件是附属能力。
+插件是一个 **zip 包**：
 
-插件就是一个 JSON 文件（后缀 `.toolboxplugin`），由宿主解释其中的**字段、布局和动作**；不加载第三方代码或动态库。唯一能执行命令的是 `shell` 动作，每次运行前都会显示完整命令并要求确认。
+```
+MyPlugin.zip
+├── plugin.json              # 根目录必需
+├── scripts/main.swift       # 主程序（约定位置）
+└── resources/...            # 任意资源，位置不限
+```
 
-1. 按 [docs/PLUGIN-SPEC.md](docs/PLUGIN-SPEC.md) 写 JSON（可参考 [示例](docs/plugins/com.example.hello.toolboxplugin)）；
-2. 主 App → **插件** →「导入插件…」选择文件；
-3. 插件出现在首页卡片与设置页列表，可启用/停用、导出、删除；
-4. 把 `.toolboxplugin` 发给别人，对方同样导入即可。
+1. 按 [插件开发手册](docs/PLUGIN-AUTHORING-GUIDE.md) / [插件协议](docs/PLUGIN-SPEC.md) 写 `plugin.json`、`scripts/main.swift` 和资源；
+2. 把文件夹打成 zip（`.toolboxplugin.zip` / `.zip`）；
+3. 主 App → **插件** →「导入插件包…」选择 zip；
+4. 插件出现在首页卡片与设置页列表，可启用/停用、导出、删除；
+5. 把整个 zip 发给别人，对方同样导入即可。
 
-**自定义内容**：插件可以在 `plugin.json` 里用 `modules` 增加新的首页模块/页面，每个模块有自己的字段、动作和布局。
+**自定义内容**：`plugin.json` 里的 `modules` 可以增加新的首页模块/页面，每个模块有自己的字段、动作和布局。
 
-**zip 插件包**：除单个 JSON 外，可以把 `plugin.json` + Swift/Python/Shell 脚本 + 任意资源文件打成一个 zip 导入；包内 `postInstall` 脚本在完全信任导入时执行，可用于编译 Swift、复制资源或修改宿主。示例：`docs/plugins/com.example.script-package.toolboxplugin.zip`。
+**脚本与宿主修改**：包内 `scripts/main.swift` / Python / Shell 通过 `run_script` 运行；`postInstall` 安装脚本只在完全信任导入时执行，可用于编译 Swift、复制资源或修改宿主（`resignHost: true` 自动重新签名）。
 
-**实用示例**（`docs/plugins/`）：JSON 格式化、工作网址、稍后提醒、记一条、翻译、脚本包，以及自由布局 / 多动作 / 脚本链示例。先导入一个用起来，再改标题和 `text` 做自己的。
+**实用示例**（`docs/plugins/`，全部为 zip 包）：问候、HTTP 状态、JSON 工具、工作网址、稍后提醒、记一条、翻译、脚本包，以及自由布局 / 多动作 / 脚本链示例。先导入一个用起来，再改标题和 `text` 做自己的。
 
 **被看见的方式**：首页插件卡片按「置顶 → 最近使用 → 名称」排序，右键卡片可置顶；全局搜索能搜到每个插件动作，回车直接进入插件页。
 
@@ -241,7 +247,7 @@ toolbox/
 | [docs/PLUGIN-AUTHORING-GUIDE.md](docs/PLUGIN-AUTHORING-GUIDE.md) | **插件开发手册**：zip 包、main.swift、动作/模块/宿主修改、分享 | 写插件先看 |
 | [docs/PLUGIN-AUTHORING-GUIDE.docx](docs/PLUGIN-AUTHORING-GUIDE.docx) | **插件开发手册 Word 版**（排版好，可直接转发） | 发给插件开发者 |
 | [docs/PLUGIN-SPEC.md](docs/PLUGIN-SPEC.md) | **插件协议 v1**：完整字段、动作、权限、版本策略 | 协议参考 |
-| [docs/plugins/](docs/plugins/) | 可导入的示例插件（问候 / HTTP 状态） | 快速试导入 |
+| [docs/plugins/](docs/plugins/) | 可导入的 zip 插件包示例 | 快速试导入 |
 
 ### 历史与归档
 

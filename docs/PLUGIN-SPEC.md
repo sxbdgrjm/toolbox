@@ -1,8 +1,8 @@
 # 工具箱插件协议（schemaVersion = 1）
 
-> 一个插件就是一个 JSON 文件，后缀 `.toolboxplugin`（内容仍是 JSON）。
-> 宿主只解释插件声明的**输入字段**与**动作**，不会执行插件附带的任意代码。
-> 面向插件作者的教程见 [插件作者指南](PLUGIN-AUTHORING-GUIDE.md)；改源代码看 [开发手册](DEVELOPER-HANDBOOK.md)。
+> 一个插件就是一个 **zip 包**：根目录 `plugin.json` + `scripts/main.swift` + 任意资源。
+> 宿主渲染声明式界面；脚本只在 `run_script` / `postInstall` 且完全信任时执行。
+> 面向插件作者的教程见 [插件开发手册](PLUGIN-AUTHORING-GUIDE.md)；改源代码看 [开发手册](DEVELOPER-HANDBOOK.md)。
 
 ---
 
@@ -353,7 +353,7 @@
 | `output` | 结果输出区 |
 | `image` | SF Symbol，`systemImage` |
 
-公共可选字段：`spacing`、`padding`、`children`。布局最多嵌套 8 层；引用不存在的字段/动作会被拒绝。新导入时**所有字段都必须放进 layout**，漏写会导致导入失败；旧插件加载时放宽此校验，运行器会把漏掉的字段自动补在下方。
+公共可选字段：`spacing`、`padding`、`children`。布局最多嵌套 8 层；引用不存在的字段/动作会被拒绝；**所有字段都必须放进 layout**，漏写会导致导入/加载失败（没有旧格式兼容）。
 
 ---
 
@@ -383,12 +383,12 @@
 
 ## 7. 分享与导入
 
-1. 作者：写 JSON，后缀改为 `.toolboxplugin`，发给对方；
-2. 用户 2：主 App → 插件 →「导入插件…」选择文件；
-3. 宿主校验 schemaVersion、id 格式、字段/动作 id 唯一、权限、动作必填字段；
+1. 作者：把 `plugin.json`、`scripts/main.swift` 和资源打成 zip，发给对方；
+2. 用户 2：主 App → 插件 →「导入插件包…」选择 zip；
+3. 宿主严格校验 schemaVersion、包路径、id 格式、字段/动作 id 唯一、权限、动作必填字段、layout 字段覆盖；
 4. 成功后出现在首页卡片、设置页列表，可启用/停用/导出/删除；
-5. 安装位置：`~/Library/Application Support/Toolbox/plugins/<id>/plugin.json`，目录名必须等于 `manifest.id`，否则会作为加载失败处理；
-6. 单个 JSON 文件大小上限 2MB；zip 插件包上限 50MB（解压 100MB / 2000 文件）；新导入的插件**默认停用**，需在设置页手动开启；导入用严格校验，加载已有插件用宽松校验（少数新增约束不会让旧插件变砖）。
+5. 安装位置：`~/Library/Application Support/Toolbox/plugins/<id>/`，目录名必须等于 `manifest.id`，否则会作为加载失败处理；
+6. zip ≤ 50MB（解压 100MB / 2000 文件）；新导入的插件**默认停用**，需在设置页手动开启；**没有旧格式兼容**，加载与导入都走同一套严格校验。
 
 同名 `id` 再次导入会覆盖，旧版本备份为 `plugin.json.bak-<时间戳>`。若新版本新增了 `shell` / `files` / `network` / `shortcuts` 中的权限，会强制停用，需要用户重新确认。导入确认页会递归列出嵌套动作里的域名与快捷指令。
 
@@ -398,23 +398,23 @@
 
 输出区最多显示前 200KB；Markdown 模式最多显示前 50KB。复制按钮始终复制完整内容。
 
-## 7.2 zip 插件包
+## 7.2 zip 插件包（唯一格式）
 
-除单个 JSON 外，插件也可以打成 **zip 包**（后缀 `.toolboxplugin.zip` / `.zip`）：
+插件包后缀 `.toolboxplugin.zip` / `.zip`：
 
 ```
 my-plugin.zip
 ├── plugin.json
-├── scripts/hello.swift      # 任意脚本/资源文件
+├── scripts/main.swift      # 约定主程序，任意脚本/资源也可
 ├── resources/notes.txt
-└── install.sh               # 可选，postInstall
+└── scripts/install.sh      # 可选，postInstall
 ```
 
 - `plugin.json` 必须在包根目录（或只有一个顶层目录时放在该目录内）；
 - 任意文件类型都会原样解压到插件目录，可用 `{{plugin_dir}}` 访问；
 - 限制：zip ≤ 50MB、解压后 ≤ 100MB、文件数 ≤ 2000；拒绝 `..`、绝对路径、符号链接；
 - 包内 `postInstall` 指向的脚本只有在**导入时勾选完全信任**才会执行，需要声明 `shell` 权限；按扩展名选择解释器（`.py`→python3、`.js`→node、`.swift`→swift、`.rb`→ruby，其他按 sh），可用于编译 Swift、复制资源或修改宿主文件；
-- 修改 `Toolbox.app` 会破坏 ad-hoc 签名，需自行重新签名，风险由用户承担。
+- 修改 `Toolbox.app` 会破坏 ad-hoc 签名；设置 `resignHost: true` 可在安装脚本成功后自动重新签名。
 
 ## 7.3 插件自定义模块（modules）
 

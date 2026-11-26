@@ -1135,35 +1135,9 @@ struct SettingsView: View {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [
-            UTType(filenameExtension: PluginStore.pluginFileExtension) ?? .json,
-            .json,
-            .zip,
-        ]
+        panel.allowedContentTypes = [.zip]
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        if PluginPackage.isZip(url) {
-            importZipPlugin(url)
-        } else {
-            importJSONPlugin(url)
-        }
-    }
-
-    private func importJSONPlugin(_ url: URL) {
-        guard let data = try? Data(contentsOf: url),
-              data.count <= 2 * 1024 * 1024,
-              let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data),
-              (try? manifest.validate()) != nil
-        else {
-            pluginStatus = "导入失败：文件无效、超过 2MB 或协议校验未通过"
-            return
-        }
-        guard let trusted = confirmPluginImport(manifest, extra: []) else { return }
-        do {
-            let installed = try pluginStore.install(data: data)
-            finishImport(installed, trusted: trusted)
-        } catch {
-            pluginStatus = "导入失败：\(error.localizedDescription)"
-        }
+        importZipPlugin(url)
     }
 
     private func importZipPlugin(_ url: URL) {
@@ -1307,16 +1281,11 @@ struct SettingsView: View {
     }
 
     private func exportPlugin(_ plugin: PluginStore.InstalledPlugin) {
-        let isPackage = pluginStore.hasPackageResources(id: plugin.id)
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = isPackage
-            ? "\(plugin.manifest.id).\(PluginStore.pluginFileExtension).zip"
-            : "\(plugin.manifest.id).\(PluginStore.pluginFileExtension)"
+        panel.nameFieldStringValue = "\(plugin.manifest.id).toolboxplugin.zip"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            let data = isPackage
-                ? try pluginStore.exportPackageData(for: plugin.id)
-                : try pluginStore.exportData(for: plugin.id)
+            let data = try pluginStore.exportPackageData(for: plugin.id)
             try data.write(to: url, options: .atomic)
             pluginStatus = "已导出：\(url.lastPathComponent)"
         } catch {

@@ -303,6 +303,28 @@ enum SelfTest {
     }
 
     @MainActor
+    private static func installTestPackage(json: String, store: PluginStore) throws -> PluginManifest {
+        guard let data = json.data(using: .utf8),
+              let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data) else {
+            throw PluginValidationError.unreadable
+        }
+        let staging = FileManager.default.temporaryDirectory
+            .appendingPathComponent("toolbox-test-package-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: staging) }
+        let content = staging.appendingPathComponent("content", isDirectory: true)
+        try FileManager.default.createDirectory(at: content, withIntermediateDirectories: true)
+        try data.write(to: content.appendingPathComponent("plugin.json"), options: .atomic)
+        let prepared = PreparedPluginPackage(
+            manifest: manifest,
+            stagingRoot: staging,
+            contentRoot: content,
+            fileCount: 1,
+            totalBytes: data.count
+        )
+        return try store.installPreparedPackage(prepared)
+    }
+
+    @MainActor
     private static func testPluginProtocol() -> Bool {
         let json = #"""
         {
@@ -338,7 +360,7 @@ enum SelfTest {
         let store = PluginStore(directory: dir, observesChanges: false)
         var installed = true
         do {
-            try store.install(data: data)
+            _ = try installTestPackage(json: json, store: store)
             installed = store.plugins.count == 1 && !store.isEnabled(manifest.id)
             store.setEnabled(manifest.id, true)
             installed = installed && store.isEnabled(manifest.id)
@@ -531,18 +553,6 @@ enum SelfTest {
             shortcutRejected = (try? manifest.validate()) == nil
         }
 
-        // 超大文件应被拒绝
-        let tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("toolbox-plugin-size-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: tempDir) }
-        let sizeStore = PluginStore(directory: tempDir, observesChanges: false)
-        var sizeRejected = false
-        do {
-            try sizeStore.install(data: Data(count: 2 * 1024 * 1024 + 1))
-        } catch {
-            sizeRejected = true
-        }
-
         // P2-1 slice 溢出、P3-1 json_get 布尔、P3-2 url_encode 严格编码
         var scriptEdgeOK = true
         if let opsData = #"[{"op": "slice", "index": 1, "length": 9223372036854775807}]"#.data(using: .utf8),
@@ -570,9 +580,8 @@ enum SelfTest {
             && nestedPermissionRejected
             && deepRejected
             && shortcutRejected
-            && sizeRejected
             && scriptEdgeOK
-        print("[selftest] plugin layout/script -> \(ok ? "OK" : "FAIL") (script=\(scriptOK), layout=\(layoutOK), badLayout=\(badLayoutRejected), nested=\(nestedPermissionRejected), deep=\(deepRejected), shortcut=\(shortcutRejected), size=\(sizeRejected), edge=\(scriptEdgeOK))")
+        print("[selftest] plugin layout/script -> \(ok ? "OK" : "FAIL") (script=\(scriptOK), layout=\(layoutOK), badLayout=\(badLayoutRejected), nested=\(nestedPermissionRejected), deep=\(deepRejected), shortcut=\(shortcutRejected), edge=\(scriptEdgeOK))")
         return ok
     }
 
@@ -694,13 +703,9 @@ enum SelfTest {
         """#
         var upgradeOK = false
         do {
-            if let data = v1.data(using: .utf8) {
-                try store.install(data: data)
-            }
+            _ = try installTestPackage(json: v1, store: store)
             store.setEnabled("com.example.upgrade", true)
-            if let data = v2.data(using: .utf8) {
-                try store.install(data: data)
-            }
+            _ = try installTestPackage(json: v2, store: store)
             upgradeOK = !store.isEnabled("com.example.upgrade")
                 && store.plugin(id: "com.example.upgrade")?.manifest.permissions.contains(.shell) == true
         } catch {
@@ -757,13 +762,12 @@ enum SelfTest {
         """#
         var cleanupOK = false
         do {
-            guard let data = cleanupJSON.data(using: .utf8) else { return false }
-            try cleanupStore.install(data: data)
+            _ = try installTestPackage(json: cleanupJSON, store: cleanupStore)
             cleanupStore.setEnabled(cleanupID, true)
             cleanupStore.togglePinned(cleanupID)
             cleanupStore.markUsed(cleanupID)
             try cleanupStore.uninstall(id: cleanupID)
-            try cleanupStore.install(data: data)
+            _ = try installTestPackage(json: cleanupJSON, store: cleanupStore)
             cleanupOK = !cleanupStore.isEnabled(cleanupID)
                 && !cleanupStore.isPinned(cleanupID)
                 && cleanupStore.lastUsed[cleanupID] == nil
@@ -824,11 +828,9 @@ enum SelfTest {
         }
         """#
         var missingFieldRejected = false
-        var missingFieldLoadsOK = false
         if let data = missingLayoutJSON.data(using: .utf8),
            let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data) {
             missingFieldRejected = (try? manifest.validate()) == nil
-            missingFieldLoadsOK = (try? manifest.validate(mode: .load)) != nil
         }
 
         // 目录名与插件 id 不一致应进入 loadFailures
@@ -936,14 +938,13 @@ enum SelfTest {
         """#
         var trustOK = false
         do {
-            guard let data = trustJSON.data(using: .utf8) else { return false }
             let trustStore = PluginStore(directory: trustDir, observesChanges: false)
-            try trustStore.install(data: data)
+            _ = try installTestPackage(json: trustJSON, store: trustStore)
             trustStore.setTrusted("com.example.trust", true)
             let reloaded = PluginStore(directory: trustDir, observesChanges: false)
             trustOK = reloaded.isTrusted("com.example.trust")
             // 重新导入必须清空信任，防止新版本静默继承
-            try trustStore.install(data: data)
+            _ = try installTestPackage(json: trustJSON, store: trustStore)
             trustOK = trustOK && !trustStore.isTrusted("com.example.trust")
             trustStore.setTrusted("com.example.trust", true)
             try trustStore.uninstall(id: "com.example.trust")
@@ -975,7 +976,6 @@ enum SelfTest {
             && failedRemoved
             && nestedDuplicateRejected
             && missingFieldRejected
-            && missingFieldLoadsOK
             && mismatchRejected
             && trustOK
             && trustPathOK
@@ -983,7 +983,7 @@ enum SelfTest {
             && postInstallPathRejected
             && modulesOK
             && duplicateModulesRejected
-        print("[selftest] plugin flow/upgrade -> \(ok ? "OK" : "FAIL") (flatten=\(flattenOK), upgrade=\(upgradeOK), outputCond=\(outputConditionOK), reserved=\(reservedFieldRejected), cleanup=\(cleanupOK), failedDelete=\(failedRemoved), nestedId=\(nestedDuplicateRejected), layoutFields=\(missingFieldRejected), layoutLoad=\(missingFieldLoadsOK), dirMismatch=\(mismatchRejected), trust=\(trustOK), trustPath=\(trustPathOK), scriptPath=\(scriptPathRejected), postPath=\(postInstallPathRejected), modules=\(modulesOK), dupModule=\(duplicateModulesRejected))")
+        print("[selftest] plugin flow/upgrade -> \(ok ? "OK" : "FAIL") (flatten=\(flattenOK), upgrade=\(upgradeOK), outputCond=\(outputConditionOK), reserved=\(reservedFieldRejected), cleanup=\(cleanupOK), failedDelete=\(failedRemoved), nestedId=\(nestedDuplicateRejected), layoutFields=\(missingFieldRejected), dirMismatch=\(mismatchRejected), trust=\(trustOK), trustPath=\(trustPathOK), scriptPath=\(scriptPathRejected), postPath=\(postInstallPathRejected), modules=\(modulesOK), dupModule=\(duplicateModulesRejected))")
         return ok
     }
 
@@ -998,19 +998,8 @@ enum SelfTest {
             at: directory,
             includingPropertiesForKeys: nil
         )) ?? []
-        let pluginFiles = files.filter { $0.pathExtension == "toolboxplugin" }
-        var ok = pluginFiles.count >= 8
-        for file in pluginFiles {
-            guard let data = try? Data(contentsOf: file),
-                  let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data),
-                  (try? manifest.validate()) != nil else {
-                print("[selftest] example invalid: \(file.lastPathComponent)")
-                ok = false
-                continue
-            }
-            _ = manifest
-        }
         let packageFiles = files.filter { $0.pathExtension == "zip" }
+        var ok = packageFiles.count >= 10
         for file in packageFiles {
             do {
                 let prepared = try PluginPackage.prepare(from: file)
@@ -1021,7 +1010,7 @@ enum SelfTest {
                 ok = false
             }
         }
-        print("[selftest] example plugins -> \(ok ? "OK" : "FAIL") (\(pluginFiles.count) 个 JSON + \(packageFiles.count) 个 zip)")
+        print("[selftest] example plugins -> \(ok ? "OK" : "FAIL") (\(packageFiles.count) 个 zip 包)")
         return ok
     }
 
@@ -1104,7 +1093,6 @@ enum SelfTest {
                 && FileManager.default.fileExists(atPath: target.appendingPathComponent("任意资源/问候.txt").path)
                 && FileManager.default.fileExists(atPath: target.appendingPathComponent("install.sh").path)
                 && store.plugin(id: installed.id) != nil
-                && store.hasPackageResources(id: installed.id)
 
             // 带资源导出应重新打成 zip，并再次可安装
             let exportedURL = root.appendingPathComponent("exported.zip")
@@ -1356,7 +1344,7 @@ enum SelfTest {
           ]
         }
         """#
-        guard let data = json.data(using: .utf8), (try? store.install(data: data)) != nil else { return }
+        guard (try? installTestPackage(json: json, store: store)) != nil else { return }
 
         let previewData = previewStores()
         let alarmStore = AlarmStore(loadsFromDisk: false)
