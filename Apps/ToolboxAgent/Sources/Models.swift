@@ -22,6 +22,7 @@ final class PanelModel: ObservableObject {
     @Published var isTransitioning: Bool = false
     @Published var activeModule: ModuleKind?
     @Published var activePluginID: String?
+    @Published var activePluginPageID: String?
     @Published var isManagingModules: Bool = false
     @Published var isSearching: Bool = false
     @Published var searchQuery: String = ""

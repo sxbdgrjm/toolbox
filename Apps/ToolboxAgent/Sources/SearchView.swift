@@ -211,6 +211,7 @@ struct SearchView: View {
             case template(TextTemplate)
             case launcher(LauncherEntry)
             case plugin(String)
+            case pluginPage(String, String)
             case cycleTheme
             case settings
             case collapse
@@ -300,6 +301,24 @@ struct SearchView: View {
 
             // 空搜索只列插件本身，避免首屏被动作撑爆
             guard !query.isEmpty else { continue }
+            // 插件自带模块/页面
+            if !query.isEmpty {
+                for page in plugin.manifest.modules ?? [] {
+                    guard matches(page.title) || matches(plugin.manifest.name) else { continue }
+                    items.append(
+                        SearchResult(
+                            id: "plugin-\(plugin.id)-page-\(page.id)",
+                            title: "\(plugin.manifest.name) · \(page.title)",
+                            subtitle: page.subtitle ?? "插件模块",
+                            symbol: page.icon ?? plugin.manifest.displayIcon,
+                            tint: Color(hexValue: page.tint ?? plugin.manifest.displayTintHex),
+                            hint: "打开",
+                            action: .pluginPage(plugin.id, page.id)
+                        )
+                    )
+                }
+            }
+
             // 动作标题独立匹配，不能被插件名/描述的过滤挡住
             for action in plugin.manifest.allActions {
                 guard matches(plugin.manifest.name) || matches(action.title) else { continue }
@@ -364,6 +383,7 @@ struct SearchView: View {
         case .module(let module):
             model.isSearching = false
             model.activePluginID = nil
+            model.activePluginPageID = nil
             withAnimation(.easeOut(duration: 0.16)) {
                 model.activeModule = module
             }
@@ -378,8 +398,18 @@ struct SearchView: View {
         case .plugin(let pluginID):
             model.isSearching = false
             pluginStore.markUsed(pluginID)
+            model.activePluginPageID = nil
             withAnimation(.easeOut(duration: 0.16)) {
                 model.activePluginID = pluginID
+                model.activeModule = nil
+            }
+            onClose()
+        case .pluginPage(let pluginID, let pageID):
+            model.isSearching = false
+            pluginStore.markUsed(pluginID)
+            withAnimation(.easeOut(duration: 0.16)) {
+                model.activePluginID = pluginID
+                model.activePluginPageID = pageID
                 model.activeModule = nil
             }
             onClose()

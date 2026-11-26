@@ -2,10 +2,10 @@
 
 > **这份文档给“工具箱源代码开发者”（我们/贡献者）看**：改 Swift 代码、加内置模块、调数据与构建、发版本。
 >
-> 只想做插件、不改源代码？请看 [插件作者指南](PLUGIN-AUTHORING-GUIDE.md)。
+> 只想做插件、不改源代码？请看 [插件开发手册](PLUGIN-AUTHORING-GUIDE.md)。
 >
 > 目标：30 分钟内跑起来，并按统一规范扩展。
-> 相关文档：[插件协议](PLUGIN-SPEC.md) · [插件作者指南](PLUGIN-AUTHORING-GUIDE.md) · [开发日志](../DEVLOG.md) · [README](../README.md)
+> 相关文档：[插件协议](PLUGIN-SPEC.md) · [插件开发手册](PLUGIN-AUTHORING-GUIDE.md) · [开发日志](../DEVLOG.md) · [README](../README.md)
 
 ---
 
@@ -115,6 +115,7 @@ build/Toolbox.app/Contents/Library/Helper/ToolboxAgent.app/Contents/MacOS/Toolbo
 
 - **8 类权限**：`network / clipboard / files / shell / apps / notifications / speech / shortcuts`；
 - **22 种动作**：open_url / open_path / open_app / copy / paste / read_clipboard / show_text / http / shell / read_file / write_file / choose_file / save_file / notify / speak / transform / script / sequence / branch / open_settings / run_shortcut / run_script；
+- **自定义首页模块**：`modules` 数组，每个模块有独立 fields / actions / layout，首页多出卡片；
 - **9 种字段**：text / textarea / number / secret / select / toggle / date / slider / color；
 - 可选顶层 `layout` 布局树；`script` 内置 15 个文本 op；`sequence` / `branch` 支持流程；
 - 模板变量：字段、`{{output}}`、`{{date}}`、`{{clipboard}}`、`{{home}}` 等（与文本模板模块无关）。
@@ -142,7 +143,13 @@ PanelView 点击插件卡片
 - **导入**：确认页列权限/动作/域名/快捷指令，默认停用；新增高危权限强制停用；2MB 上限；备份保留 3 份；
 - **加载**：目录名必须等于 `manifest.id`，否则进 `loadFailures`；设置页可直接删除失败目录。
 
-### 6.2.1 zip 插件包与脚本
+### 6.2.1 自定义模块
+
+- `PluginModule`（manifest 的 `modules`）复用主页面校验：模块 id 唯一、字段/动作/布局合法；模块使用 manifest 权限与信任状态；
+- 首页 `PanelView` 生成模块卡片，点击后 `PanelModel.activePluginPageID` 指定页面，`PluginRunnerView(pageID:)` 渲染模块字段/动作/布局；
+- 模块字段值写 `values-<module-id>.json`，不和主页面共用。
+
+### 6.2.2 zip 插件包与脚本
 
 - zip 包由 `PluginPackage.prepare` 安全解压（拒绝 `..`/绝对路径/符号链接，≤50MB、解压 ≤100MB、≤2000 文件），`PluginStore.installPreparedPackage` 保留旧 `values.json` / `output/`；
 - 包内任意资源解压到插件目录，模板变量 `{{plugin_dir}}` / `{{plugin_output}}` 可访问；
@@ -158,7 +165,7 @@ PanelView 点击插件卡片
 5. `SelfTest`：加 decode、validate、权限缺失、边界/溢出用例；
 6. 文档：更新 `PLUGIN-SPEC.md`、`PLUGIN-AUTHORING-GUIDE.md`，重新生成 Word，更新 `DEVLOG.md`。
 
-插件作者教程见 [插件作者指南](PLUGIN-AUTHORING-GUIDE.md)，不要在这份手册里写面向普通用户的步骤。
+插件开发者教程见 [插件开发手册](PLUGIN-AUTHORING-GUIDE.md)，不要在这份手册里写面向普通用户的步骤。
 
 ## 7. UI 规范
 

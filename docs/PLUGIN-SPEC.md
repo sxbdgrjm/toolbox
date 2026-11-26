@@ -47,6 +47,7 @@
 | `actions` | [Action] | 是 | 至少一个动作 |
 | `postInstall` | String | 否 | zip 插件包内的安装脚本相对路径；需要声明 `shell` 权限，且仅在完全信任导入时执行，可修改宿主/复制资源 |
 | `resignHost` | Bool | 否 | `postInstall` 修改了 `Toolbox.app` 时设为 true，脚本成功后自动重新签名 |
+| `modules` | [Module] | 否 | 插件自定义首页模块/页面；见 7.3 |
 
 ### 权限
 
@@ -414,6 +415,44 @@ my-plugin.zip
 - 限制：zip ≤ 50MB、解压后 ≤ 100MB、文件数 ≤ 2000；拒绝 `..`、绝对路径、符号链接；
 - 包内 `postInstall` 指向的脚本只有在**导入时勾选完全信任**才会执行，需要声明 `shell` 权限；按扩展名选择解释器（`.py`→python3、`.js`→node、`.swift`→swift、`.rb`→ruby，其他按 sh），可用于编译 Swift、复制资源或修改宿主文件；
 - 修改 `Toolbox.app` 会破坏 ad-hoc 签名，需自行重新签名，风险由用户承担。
+
+## 7.3 插件自定义模块（modules）
+
+插件除了自己的主页面，还能向工具箱首页增加**自定义模块卡片**。每个模块有自己的字段、动作和布局：
+
+```json
+"modules": [
+  {
+    "id": "dashboard",
+    "title": "Dashboard",
+    "subtitle": "由插件新增的首页模块",
+    "icon": "square.grid.2x2",
+    "tint": "10B981",
+    "fields": [
+      { "id": "note", "label": "Note", "kind": "text" }
+    ],
+    "actions": [
+      { "id": "show", "title": "Show", "kind": "show_text", "text": "{{note}}" }
+    ],
+    "layout": {
+      "type": "vstack",
+      "children": [
+        { "type": "text", "text": "Dashboard", "style": "title" },
+        { "type": "field", "field": "note" },
+        { "type": "button", "action": "show" },
+        { "type": "output" }
+      ]
+    }
+  }
+]
+```
+
+- `modules` 为可选数组；每个模块的 `id` 在插件内唯一，字符范围 `a-z0-9_-`；
+- 模块复用 manifest 的 `permissions` / 信任状态；
+- 每个模块的字段、动作、布局按主页面同样的规则校验；
+- 首页会多出对应卡片；点开后使用模块自己的输入、按钮和结果区；
+- 模块页的字段值单独存 `values-<module-id>.json`，不会和主页面互相覆盖；
+- 模块页仍可访问 `plugin.json` 所在目录与 `output/`。
 
 ## 8. 安全边界
 

@@ -287,11 +287,19 @@ struct ExpandedView: View {
         .onChange(of: pluginStore.enabledIDs) { _, _ in
             if let id = model.activePluginID, !pluginStore.isEnabled(id) {
                 model.activePluginID = nil
+                model.activePluginPageID = nil
             }
         }
     }
 
     // MARK: 头部
+
+    private var activePluginPage: PluginModule? {
+        guard let pluginID = model.activePluginID,
+              let pageID = model.activePluginPageID,
+              let plugin = pluginStore.plugin(id: pluginID) else { return nil }
+        return plugin.manifest.modules?.first { $0.id == pageID }
+    }
 
     private var header: some View {
         HStack(spacing: 10) {
@@ -319,27 +327,31 @@ struct ExpandedView: View {
             } else if let pluginID = model.activePluginID,
                       pluginStore.isEnabled(pluginID),
                       let plugin = pluginStore.plugin(id: pluginID) {
+                let page = activePluginPage
                 IconActionButton(
                     symbol: "chevron.left",
                     theme: theme,
                     size: 28,
                     help: "返回模块列表"
                 ) {
-                    withAnimation(.easeOut(duration: 0.16)) { model.activePluginID = nil }
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        model.activePluginID = nil
+                        model.activePluginPageID = nil
+                    }
                 }
 
                 IconTile(
-                    symbol: plugin.manifest.displayIcon,
-                    tint: Color(hexValue: plugin.manifest.displayTintHex),
+                    symbol: page?.icon ?? plugin.manifest.displayIcon,
+                    tint: Color(hexValue: page?.tint ?? plugin.manifest.displayTintHex),
                     theme: theme,
                     size: 30
                 )
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(plugin.manifest.name)
+                    Text(page?.title ?? plugin.manifest.name)
                         .font(.system(size: 14, weight: .semibold, design: theme.fontDesign))
                         .foregroundStyle(theme.primaryText)
-                    Text("插件 · v\(plugin.manifest.version)")
+                    Text(page == nil ? "插件 · v\(plugin.manifest.version)" : "模块 · \(plugin.manifest.name)")
                         .font(.system(size: 10, design: theme.fontDesign))
                         .foregroundStyle(theme.secondaryText)
                         .lineLimit(1)
@@ -462,10 +474,11 @@ struct ExpandedView: View {
                     actions: actions,
                     pluginDirectory: plugin.directory,
                     isTrusted: pluginStore.isTrusted(plugin.id),
+                    pageID: model.activePluginPageID,
                     onNotify: { model.setStatus($0) },
                     onUsed: { pluginStore.markUsed(plugin.id) }
                 )
-                .id(plugin.id)
+                .id("\(plugin.id)-\(model.activePluginPageID ?? "main")")
                 .onDisappear { actions.resignKey() }
                 .transition(
                     .asymmetric(
@@ -519,9 +532,22 @@ struct ExpandedView: View {
                 $0.manifest.name.localizedStandardCompare($1.manifest.name) == .orderedAscending
             }
             : pluginStore.sortedPlugins(pluginStore.enabledPlugins)
+        let pluginEntries: [PluginGridEntry] = visiblePlugins.flatMap { plugin in
+            var entries = [PluginGridEntry(id: plugin.id, plugin: plugin, module: nil)]
+            if !model.isManagingModules {
+                for module in plugin.manifest.modules ?? [] {
+                    entries.append(PluginGridEntry(
+                        id: "\(plugin.id)-\(module.id)",
+                        plugin: plugin,
+                        module: module
+                    ))
+                }
+            }
+            return entries
+        }
 
         // 7–9 个时压缩卡片高度，尽量一屏放下；更多时回落到滚动
-        let totalCount = visibleModules.count + visiblePlugins.count
+        let totalCount = visibleModules.count + pluginEntries.count
         let rows = max(1, Int(ceil(Double(totalCount) / Double(columnCount))))
         let availableHeight = max(theme.panelSize.height - 100, 220)
         let dynamicHeight = (availableHeight - columnSpacing * CGFloat(rows - 1)) / CGFloat(rows)
@@ -560,9 +586,16 @@ struct ExpandedView: View {
                         .frame(height: gridCardHeight)
                     }
 
-                    ForEach(visiblePlugins) { plugin in
+                    ForEach(pluginEntries) { entry in
+                        let plugin = entry.plugin
                         PluginCardView(
-                            manifest: plugin.manifest,
+                            title: entry.module?.title ?? plugin.manifest.name,
+                            subtitle: entry.module?.subtitle ?? plugin.manifest.description,
+                            symbol: entry.module?.icon ?? plugin.manifest.displayIcon,
+                            tintHex: entry.module?.tint ?? plugin.manifest.displayTintHex,
+                            badge: entry.module == nil
+                                ? "插件 · v\(plugin.manifest.version)"
+                                : "模块 · \(plugin.manifest.name)",
                             theme: theme,
                             compact: compactCard,
                             isManaging: model.isManagingModules,
@@ -574,13 +607,14 @@ struct ExpandedView: View {
                                 pluginStore.markUsed(plugin.id)
                                 withAnimation(.easeOut(duration: 0.16)) {
                                     model.activePluginID = plugin.id
+                                    model.activePluginPageID = entry.module?.id
                                     model.activeModule = nil
                                 }
                             }
                         }
                         .frame(height: gridCardHeight)
                         .contextMenu {
-                            if !model.isManagingModules {
+                            if !model.isManagingModules, entry.module == nil {
                                 Button(pluginStore.isPinned(plugin.id) ? "取消置顶" : "置顶") {
                                     pluginStore.togglePinned(plugin.id)
                                 }
@@ -588,7 +622,7 @@ struct ExpandedView: View {
                         }
                     }
 
-                    let totalVisible = visibleModules.count + visiblePlugins.count
+                    let totalVisible = visibleModules.count + pluginEntries.count
                     if totalVisible % columnCount != 0 {
                         ForEach(0..<(columnCount - totalVisible % columnCount), id: \.self) { _ in
                             Color.clear
@@ -796,8 +830,18 @@ private struct ModuleCardView: View {
 
 // MARK: - 插件卡片
 
+private struct PluginGridEntry: Identifiable {
+    let id: String
+    let plugin: PluginStore.InstalledPlugin
+    let module: PluginModule?
+}
+
 private struct PluginCardView: View {
-    let manifest: PluginManifest
+    let title: String
+    let subtitle: String?
+    let symbol: String
+    let tintHex: String
+    let badge: String
     let theme: ThemeTokens
     var compact: Bool = false
     let isManaging: Bool
@@ -809,8 +853,8 @@ private struct PluginCardView: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top, spacing: 8) {
                     IconTile(
-                        symbol: manifest.displayIcon,
-                        tint: Color(hexValue: manifest.displayTintHex),
+                        symbol: symbol,
+                        tint: Color(hexValue: tintHex),
                         theme: theme,
                         size: 34
                     )
@@ -828,13 +872,13 @@ private struct PluginCardView: View {
 
                 Spacer(minLength: compact ? 3 : 8)
 
-                Text(manifest.name)
+                Text(title)
                     .font(.system(size: 13.5, weight: .semibold, design: theme.fontDesign))
                     .foregroundStyle(theme.primaryText)
                     .lineLimit(1)
 
-                if let description = manifest.description, !description.isEmpty {
-                    Text(description)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
                         .font(.system(size: 10, design: theme.fontDesign))
                         .foregroundStyle(theme.secondaryText)
                         .lineLimit(compact ? 1 : 2)
@@ -846,7 +890,7 @@ private struct PluginCardView: View {
                 HStack(spacing: 4) {
                     Image(systemName: "puzzlepiece.extension")
                         .font(.system(size: 8.5))
-                    Text("插件 · v\(manifest.version)")
+                    Text(badge)
                         .font(.system(size: 9.5, weight: .medium, design: theme.fontDesign))
                 }
                 .foregroundStyle(theme.tertiaryText)
@@ -857,8 +901,8 @@ private struct PluginCardView: View {
             .clipShape(RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
         }
         .buttonStyle(.plain)
-        .cardSurface(theme, glow: theme.cardGlow ? Color(hexValue: manifest.displayTintHex) : nil)
+        .cardSurface(theme, glow: theme.cardGlow ? Color(hexValue: tintHex) : nil)
         .opacity(isManaging && !isEnabled ? 0.55 : 1)
-        .help(isManaging ? "点击开启 / 关闭该插件" : manifest.name)
+        .help(isManaging ? "点击开启 / 关闭该插件" : title)
     }
 }

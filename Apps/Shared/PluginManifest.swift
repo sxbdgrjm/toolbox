@@ -177,6 +177,18 @@ struct PluginLayout: Codable, Hashable {
     var style: String?
 }
 
+/// 插件自带的一个额外首页模块/页面：可以有自己的字段、动作和布局。
+struct PluginModule: Codable, Identifiable, Hashable {
+    let id: String
+    let title: String
+    var subtitle: String?
+    var icon: String?
+    var tint: String?
+    var fields: [PluginField]
+    var actions: [PluginAction]
+    var layout: PluginLayout?
+}
+
 struct PluginManifest: Codable, Identifiable, Hashable {
     static let currentSchemaVersion = 1
 
@@ -194,6 +206,8 @@ struct PluginManifest: Codable, Identifiable, Hashable {
     var layout: PluginLayout?
     /// zip 插件包里的安装脚本（相对路径）；仅在用户开启完全信任后执行，可用于修改宿主/复制资源。
     var postInstall: String?
+    /// 额外首页模块/页面；插件可以借此向工具箱首页增加内容。
+    var modules: [PluginModule]?
     /// postInstall 修改了 Toolbox.app 时设为 true，主 App 会在脚本成功后自动重新签名。
     var resignHost: Bool?
 
@@ -222,6 +236,7 @@ enum PluginValidationError: LocalizedError {
     case emptyActions
     case duplicateActionID(String)
     case duplicateFieldID(String)
+    case duplicateModuleID(String)
     case invalidFieldOptions(String)
     case missingPermission(PluginPermission, String)
     case missingField(String, String)
@@ -248,6 +263,8 @@ enum PluginValidationError: LocalizedError {
             return "插件内 action id 重复：\(id)。"
         case .duplicateFieldID(let id):
             return "插件内 field id 重复：\(id)。"
+        case .duplicateModuleID(let id):
+            return "插件内模块 id 重复：\(id)。"
         case .invalidFieldOptions(let id):
             return "下拉字段「\(id)」需要非空 options。"
         case .missingPermission(let permission, let action):
@@ -471,6 +488,26 @@ extension PluginManifest {
                     "字段未放入 layout：\(missing.sorted().joined(separator: "、"))"
                 )
             }
+        }
+
+        var moduleIDs = Set<String>()
+        for module in modules ?? [] {
+            guard module.id.range(of: #"^[a-z0-9_-]+$"#, options: .regularExpression) != nil else {
+                throw PluginValidationError.invalidLayout("模块 id 必须是小写字母/数字/-/_：\(module.id)")
+            }
+            guard moduleIDs.insert(module.id).inserted else {
+                throw PluginValidationError.duplicateModuleID(module.id)
+            }
+            guard !module.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw PluginValidationError.invalidLayout("模块 title 不能为空")
+            }
+            // 用模块自己的字段/动作/布局复用整套页面校验（不递归 modules）
+            var page = self
+            page.modules = nil
+            page.fields = module.fields
+            page.actions = module.actions
+            page.layout = module.layout
+            try page.validate(mode: mode)
         }
     }
 }

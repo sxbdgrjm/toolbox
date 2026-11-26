@@ -11,6 +11,7 @@ struct PluginRunnerView: View {
     let actions: PanelActions
     var pluginDirectory: URL? = nil
     var isTrusted: Bool = false
+    var pageID: String? = nil
     var onNotify: (String) -> Void = { _ in }
     var onUsed: (() -> Void)? = nil
 
@@ -26,7 +27,20 @@ struct PluginRunnerView: View {
 
     private static let speechSynthesizer = AVSpeechSynthesizer()
 
-    private var tint: Color { Color(hexValue: manifest.displayTintHex) }
+    private var activePage: PluginModule? {
+        guard let pageID else { return nil }
+        return manifest.modules?.first { $0.id == pageID }
+    }
+
+    private var pageFields: [PluginField] { activePage?.fields ?? manifest.fields }
+    private var pageActions: [PluginAction] { activePage?.actions ?? manifest.actions }
+    private var pageLayout: PluginLayout? { activePage?.layout ?? manifest.layout }
+    private var pageTitle: String { activePage?.title ?? manifest.name }
+    private var pageDescription: String? { activePage?.subtitle ?? manifest.description }
+    private var pageTintHex: String { activePage?.tint ?? manifest.displayTintHex }
+    private var pageValuesFileName: String { pageID.map { "values-\($0).json" } ?? "values.json" }
+
+    private var tint: Color { Color(hexValue: pageTintHex) }
 
     private var pluginDirectoryPath: String {
         pluginDirectory?.path
@@ -54,7 +68,7 @@ struct PluginRunnerView: View {
                         .foregroundStyle(Color(hex: 0xFF9F0A))
                 }
 
-                if let layout = manifest.layout {
+                if let layout = pageLayout {
                     renderLayout(layout)
                     if !missingLayoutFields.isEmpty {
                         missingFieldsCard
@@ -63,14 +77,14 @@ struct PluginRunnerView: View {
                         outputCard
                     }
                 } else {
-                    if let description = manifest.description, !description.isEmpty {
+                    if let description = pageDescription, !description.isEmpty {
                         Text(description)
                             .font(.system(size: 10.5, design: theme.fontDesign))
                             .foregroundStyle(theme.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
                     }
 
-                    if !manifest.fields.isEmpty {
+                    if !pageFields.isEmpty {
                         fieldsCard
                     }
 
@@ -128,7 +142,7 @@ struct PluginRunnerView: View {
                     layoutChildren(layout)
                 }
             case .field:
-                if let field = manifest.fields.first(where: { $0.id == layout.field }) {
+                if let field = pageFields.first(where: { $0.id == layout.field }) {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(field.label)
                             .font(.system(size: 10, weight: .medium, design: theme.fontDesign))
@@ -137,7 +151,7 @@ struct PluginRunnerView: View {
                     }
                 }
             case .button:
-                if let action = manifest.actions.first(where: { $0.id == layout.action }) {
+                if let action = pageActions.first(where: { $0.id == layout.action }) {
                     actionButton(action)
                 }
             case .text:
@@ -189,9 +203,9 @@ struct PluginRunnerView: View {
     }
 
     private var missingLayoutFields: [PluginField] {
-        guard let layout = manifest.layout else { return [] }
+        guard let layout = pageLayout else { return [] }
         let ids = layoutFieldIDs(layout)
-        return manifest.fields.filter { !ids.contains($0.id) }
+        return pageFields.filter { !ids.contains($0.id) }
     }
 
     /// 旧插件的 layout 可能漏字段：加载时放宽校验，这里补出输入框，避免字段不可填。
@@ -225,7 +239,7 @@ struct PluginRunnerView: View {
 
     private var fieldsCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(manifest.fields) { field in
+            ForEach(pageFields) { field in
                 VStack(alignment: .leading, spacing: 3) {
                     Text(field.label)
                         .font(.system(size: 10, weight: .medium, design: theme.fontDesign))
@@ -328,7 +342,7 @@ struct PluginRunnerView: View {
 
     private var actionsCard: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(manifest.actions) { action in
+            ForEach(pageActions) { action in
                 actionButton(action)
             }
 
@@ -427,22 +441,22 @@ struct PluginRunnerView: View {
         var next: [String: String] = [:]
         // 先恢复用户上次输入，再用 defaultValue 补缺失字段
         if let directory = pluginDirectory,
-           let data = try? Data(contentsOf: directory.appendingPathComponent("values.json")),
+           let data = try? Data(contentsOf: directory.appendingPathComponent(pageValuesFileName)),
            let stored = try? JSONDecoder().decode([String: String].self, from: data) {
-            let allowedIDs = Set(manifest.fields.map(\.id))
-            let secretIDs = Set(manifest.fields.filter { $0.resolvedKind == .secret }.map(\.id))
+            let allowedIDs = Set(pageFields.map(\.id))
+            let secretIDs = Set(pageFields.filter { $0.resolvedKind == .secret }.map(\.id))
             next = stored.filter { allowedIDs.contains($0.key) && !secretIDs.contains($0.key) }
         }
-        for field in manifest.fields where next[field.id] == nil {
+        for field in pageFields where next[field.id] == nil {
             next[field.id] = field.defaultValue ?? ""
         }
-        for field in manifest.fields where field.resolvedKind == .select {
+        for field in pageFields where field.resolvedKind == .select {
             let options = field.options ?? []
             if let current = next[field.id], !options.contains(current), let first = options.first {
                 next[field.id] = first
             }
         }
-        for field in manifest.fields where field.resolvedKind == .secret {
+        for field in pageFields where field.resolvedKind == .secret {
             let account = PluginStore.secretAccount(pluginID: manifest.id, fieldID: field.id)
             let presence = PluginStore.storedSecretPresence(pluginID: manifest.id, fieldID: field.id)
             guard presence != false else { continue }
@@ -469,10 +483,10 @@ struct PluginRunnerView: View {
 
     private func persistValues() {
         guard didLoadStoredValues else { return }
-        let allowedIDs = Set(manifest.fields.map(\.id))
-        let secretIDs = Set(manifest.fields.filter { $0.resolvedKind == .secret }.map(\.id))
+        let allowedIDs = Set(pageFields.map(\.id))
+        let secretIDs = Set(pageFields.filter { $0.resolvedKind == .secret }.map(\.id))
 
-        for field in manifest.fields where field.resolvedKind == .secret {
+        for field in pageFields where field.resolvedKind == .secret {
             guard let value = values[field.id], !value.isEmpty else { continue }
             guard savedSecrets[field.id] != value else { continue }
             let saved = Keychain.set(
@@ -490,7 +504,7 @@ struct PluginRunnerView: View {
         guard let directory = pluginDirectory else { return }
         let stored = values.filter { allowedIDs.contains($0.key) && !secretIDs.contains($0.key) }
         guard let data = try? JSONEncoder().encode(stored) else { return }
-        try? data.write(to: directory.appendingPathComponent("values.json"), options: .atomic)
+        try? data.write(to: directory.appendingPathComponent(pageValuesFileName), options: .atomic)
     }
 
     private func rendered(_ template: String) -> String {
@@ -943,7 +957,7 @@ struct PluginRunnerView: View {
     }
 
     private func sendNotification(_ action: PluginAction) {
-        let title = rendered(action.notifyTitle ?? manifest.name)
+        let title = rendered(action.notifyTitle ?? pageTitle)
         let body = rendered(action.text ?? "")
         let minutes = max(action.delayMinutes ?? 0, 0)
         let center = UNUserNotificationCenter.current()

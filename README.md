@@ -48,7 +48,7 @@ cd ~/Desktop/toolbox
 | 登录项 | **已实现** | 主 App → 数据与启动 | 「开机自动启动」开关（SMAppService） |
 | 数据备份 | **已实现** | 主 App → 数据与启动 | 导出/导入 JSON（不含 API Key） |
 | 剪贴板历史 | **未实现** | 无 | 规划中 |
-| 插件 | **已实现** | 主 App → 插件 / 首页卡片 | 导入 `.toolboxplugin` / zip 插件包；22 种动作、自由布局、脚本/流程、8 类权限、完全信任 |
+| 插件 | **已实现** | 主 App → 插件 / 首页卡片 | 导入 `.toolboxplugin` / zip 插件包；22 种动作、自由布局、脚本/流程、自定义首页模块、8 类权限、完全信任 |
 
 ### 悬浮窗操作速查
 
@@ -103,6 +103,8 @@ cd ~/Desktop/toolbox
 2. 主 App → **插件** →「导入插件…」选择文件；
 3. 插件出现在首页卡片与设置页列表，可启用/停用、导出、删除；
 4. 把 `.toolboxplugin` 发给别人，对方同样导入即可。
+
+**自定义内容**：插件可以在 `plugin.json` 里用 `modules` 增加新的首页模块/页面，每个模块有自己的字段、动作和布局。
 
 **zip 插件包**：除单个 JSON 外，可以把 `plugin.json` + Swift/Python/Shell 脚本 + 任意资源文件打成一个 zip 导入；包内 `postInstall` 脚本在完全信任导入时执行，可用于编译 Swift、复制资源或修改宿主。示例：`docs/plugins/com.example.script-package.toolboxplugin.zip`。
 
@@ -236,8 +238,8 @@ toolbox/
 
 | 文档 | 内容 | 时效 |
 |---|---|---|
-| [docs/PLUGIN-AUTHORING-GUIDE.md](docs/PLUGIN-AUTHORING-GUIDE.md) | **插件作者指南**：五分钟写第一个插件、动作、权限、分享、排错 | 写插件先看 |
-| [docs/PLUGIN-AUTHORING-GUIDE.docx](docs/PLUGIN-AUTHORING-GUIDE.docx) | **插件作者指南 Word 版**（排版好，可直接转发） | 发给插件作者 |
+| [docs/PLUGIN-AUTHORING-GUIDE.md](docs/PLUGIN-AUTHORING-GUIDE.md) | **插件开发手册**：zip 包、main.swift、动作/模块/宿主修改、分享 | 写插件先看 |
+| [docs/PLUGIN-AUTHORING-GUIDE.docx](docs/PLUGIN-AUTHORING-GUIDE.docx) | **插件开发手册 Word 版**（排版好，可直接转发） | 发给插件开发者 |
 | [docs/PLUGIN-SPEC.md](docs/PLUGIN-SPEC.md) | **插件协议 v1**：完整字段、动作、权限、版本策略 | 协议参考 |
 | [docs/plugins/](docs/plugins/) | 可导入的示例插件（问候 / HTTP 状态） | 快速试导入 |
 

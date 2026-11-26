@@ -874,6 +874,51 @@ enum SelfTest {
             postInstallPathRejected = (try? manifest.validate()) == nil
         }
 
+        // 插件自带模块：校验通过、重复 id 被拒
+        let modulesJSON = #"""
+        {
+          "schemaVersion": 1, "id": "com.example.modules", "name": "模块插件",
+          "version": "1.0.0", "permissions": [], "fields": [],
+          "actions": [{"id": "main", "title": "主页面", "kind": "show_text", "text": "main"}],
+          "modules": [{
+            "id": "dashboard", "title": "Dashboard", "subtitle": "自定义页面",
+            "fields": [],
+            "actions": [{"id": "show", "title": "显示", "kind": "show_text", "text": "module"}],
+            "layout": {"type": "vstack", "children": [
+              {"type": "text", "text": "自定义模块", "style": "title"},
+              {"type": "button", "action": "show"},
+              {"type": "output"}
+            ]}
+          }]
+        }
+        """#
+        var modulesOK = false
+        if let data = modulesJSON.data(using: .utf8),
+           let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data) {
+            modulesOK = (try? manifest.validate()) != nil
+                && manifest.modules?.first?.id == "dashboard"
+        }
+        let duplicateModulesJSON = #"""
+        {
+          "schemaVersion": 1, "id": "com.example.dupmodules", "name": "重复模块",
+          "version": "1.0.0", "permissions": [], "fields": [],
+          "actions": [{"id": "main", "title": "主页", "kind": "show_text", "text": "main"}],
+          "modules": [
+            {"id": "same", "title": "A", "fields": [],
+             "actions": [{"id": "a", "title": "A", "kind": "show_text", "text": "a"}],
+             "layout": {"type": "vstack", "children": [{"type": "button", "action": "a"}]}},
+            {"id": "same", "title": "B", "fields": [],
+             "actions": [{"id": "b", "title": "B", "kind": "show_text", "text": "b"}],
+             "layout": {"type": "vstack", "children": [{"type": "button", "action": "b"}]}}
+          ]
+        }
+        """#
+        var duplicateModulesRejected = false
+        if let data = duplicateModulesJSON.data(using: .utf8),
+           let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data) {
+            duplicateModulesRejected = (try? manifest.validate()) == nil
+        }
+
         // 完全信任：持久化、重新导入清除、卸载清除
         let trustDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("toolbox-plugin-trust-\(UUID().uuidString)", isDirectory: true)
@@ -936,7 +981,9 @@ enum SelfTest {
             && trustPathOK
             && scriptPathRejected
             && postInstallPathRejected
-        print("[selftest] plugin flow/upgrade -> \(ok ? "OK" : "FAIL") (flatten=\(flattenOK), upgrade=\(upgradeOK), outputCond=\(outputConditionOK), reserved=\(reservedFieldRejected), cleanup=\(cleanupOK), failedDelete=\(failedRemoved), nestedId=\(nestedDuplicateRejected), layoutFields=\(missingFieldRejected), layoutLoad=\(missingFieldLoadsOK), dirMismatch=\(mismatchRejected), trust=\(trustOK), trustPath=\(trustPathOK), scriptPath=\(scriptPathRejected), postPath=\(postInstallPathRejected))")
+            && modulesOK
+            && duplicateModulesRejected
+        print("[selftest] plugin flow/upgrade -> \(ok ? "OK" : "FAIL") (flatten=\(flattenOK), upgrade=\(upgradeOK), outputCond=\(outputConditionOK), reserved=\(reservedFieldRejected), cleanup=\(cleanupOK), failedDelete=\(failedRemoved), nestedId=\(nestedDuplicateRejected), layoutFields=\(missingFieldRejected), layoutLoad=\(missingFieldLoadsOK), dirMismatch=\(mismatchRejected), trust=\(trustOK), trustPath=\(trustPathOK), scriptPath=\(scriptPathRejected), postPath=\(postInstallPathRejected), modules=\(modulesOK), dupModule=\(duplicateModulesRejected))")
         return ok
     }
 
