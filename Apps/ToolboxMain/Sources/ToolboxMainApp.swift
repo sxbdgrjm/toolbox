@@ -987,7 +987,7 @@ struct SettingsView: View {
         SettingsSectionCard(
             symbol: "puzzlepiece.extension.fill",
             title: "插件",
-            subtitle: "导入 zip 插件包 · 模块 / 脚本 / 资源",
+            subtitle: "导入 zip 插件包 · 添加模块 / 脚本 / 资源",
             tint: accent
         ) {
             VStack(alignment: .leading, spacing: 12) {
@@ -996,7 +996,7 @@ struct SettingsView: View {
                         let moduleCount = pluginStore.plugins.reduce(0) { $0 + ($1.manifest.modules?.count ?? 0) }
                         Text("已安装 \(pluginStore.plugins.count) 个插件 · \(moduleCount) 个模块")
                             .font(.system(size: 12, weight: .medium))
-                        Text("插件可以包含 JSON 声明、脚本和资源；脚本与宿主修改仅在完全信任后运行。")
+                        Text("插件可以添加首页模块、按钮和脚本；脚本与宿主修改仅在完全信任后运行。")
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1004,6 +1004,9 @@ struct SettingsView: View {
                     Spacer(minLength: 8)
                     SettingsGhostButton(title: "导入插件…", symbol: "square.and.arrow.down") {
                         importPlugin()
+                    }
+                    SettingsGhostButton(title: "插件手册", symbol: "book") {
+                        openPluginGuide()
                     }
                     SettingsGhostButton(title: "打开目录", symbol: "folder") {
                         try? FileManager.default.createDirectory(
@@ -1015,7 +1018,7 @@ struct SettingsView: View {
                 }
 
                 if pluginStore.plugins.isEmpty {
-                    Text("还没有插件。按 docs/PLUGIN-AUTHORING-GUIDE.md 写 plugin.json，把 plugin.json、scripts/main.swift 和资源打成 zip 导入；示例见 docs/plugins/。")
+                    Text("还没有插件。把 plugin.json、scripts/main.swift 和资源文件做成 zip，点「导入插件…」；导入后可在这里启用、信任、导出或删除。")
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1128,6 +1131,14 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private func openPluginGuide() {
+        guard let url = Bundle.main.url(forResource: "PluginGuide", withExtension: "docx") else {
+            pluginStatus = "插件手册未打包，请重新安装 Toolbox.app"
+            return
+        }
+        NSWorkspace.shared.open(url)
     }
 
     private func importPlugin() {
