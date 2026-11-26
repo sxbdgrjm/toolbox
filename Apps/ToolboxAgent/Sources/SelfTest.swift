@@ -76,6 +76,7 @@ enum SelfTest {
         if !testPluginFlowAndUpgrade() { passed = false }
         if !testExamplePlugins() { passed = false }
         if !testPluginPackage() { passed = false }
+        if !testNativePluginRuntime() { passed = false }
         if !testShellExecutor() { passed = false }
 
         renderPreviews()
@@ -1012,6 +1013,128 @@ enum SelfTest {
         }
         print("[selftest] example plugins -> \(ok ? "OK" : "FAIL") (\(packageFiles.count) 个 zip 包)")
         return ok
+    }
+
+    @MainActor
+    private static func testNativePluginRuntime() -> Bool {
+        let sdkURL = URL(fileURLWithPath: "Apps/Shared/NativePluginSDK.swift")
+        guard FileManager.default.fileExists(atPath: sdkURL.path) else {
+            print("[selftest] native plugin -> SKIP (不在项目目录)")
+            return true
+        }
+
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("toolbox-native-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let sourceURL = root.appendingPathComponent("TestPlugin.swift")
+            let dylibURL = root.appendingPathComponent("TestPlugin.dylib")
+            let source = #"""
+            import AppKit
+            import SwiftUI
+
+            @objc(TestNativePlugin)
+            final class TestNativePlugin: NSObject, ToolboxNativePlugin {
+                func makeViewController(moduleID: String, context: ToolboxPluginContextProtocol) -> NSViewController? {
+                    context.setStatus("native-context-ok")
+                    context.log("native test")
+                    let title = context.pluginName + ":" + moduleID
+                    return NSHostingController(rootView: Text(title))
+                }
+            }
+            """#
+            try source.write(to: sourceURL, atomically: true, encoding: .utf8)
+
+            let sdkProcess = Process()
+            sdkProcess.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+            sdkProcess.arguments = ["--show-sdk-path"]
+            let sdkPipe = Pipe()
+            sdkProcess.standardOutput = sdkPipe
+            sdkProcess.standardError = FileHandle.nullDevice
+            try sdkProcess.run()
+            sdkProcess.waitUntilExit()
+            let sdkData = sdkPipe.fileHandleForReading.readDataToEndOfFile()
+            let sdkPath = String(decoding: sdkData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard sdkProcess.terminationStatus == 0, !sdkPath.isEmpty else {
+                print("[selftest] native plugin -> SKIP (xcrun sdk)")
+                return true
+            }
+
+            let compile = Process()
+            compile.executableURL = URL(fileURLWithPath: "/usr/bin/swiftc")
+            compile.arguments = [
+                "-sdk", sdkPath,
+                "-swift-version", "5",
+                "-emit-library",
+                "-o", dylibURL.path,
+                sourceURL.path,
+                sdkURL.path,
+                "-framework", "AppKit",
+                "-framework", "SwiftUI",
+            ]
+            let compilePipe = Pipe()
+            compile.standardOutput = compilePipe
+            compile.standardError = compilePipe
+            try compile.run()
+            compile.waitUntilExit()
+            guard compile.terminationStatus == 0 else {
+                let output = String(decoding: compilePipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                print("[selftest] native plugin -> FAIL (compile) \(output.prefix(500))")
+                return false
+            }
+
+            let manifestJSON = #"""
+            {
+              "schemaVersion": 1,
+              "id": "com.example.native-test",
+              "name": "Native Test",
+              "version": "1.0.0",
+              "permissions": ["native"],
+              "fields": [],
+              "actions": [],
+              "native": {
+                "dylib": "TestPlugin.dylib",
+                "entryClass": "TestNativePlugin",
+                "apiVersion": 1,
+                "modules": [{"id": "test", "title": "Test", "icon": "puzzlepiece"}]
+              }
+            }
+            """#
+            let data = Data(manifestJSON.utf8)
+            try data.write(to: root.appendingPathComponent("plugin.json"))
+            let manifest = try JSONDecoder().decode(PluginManifest.self, from: data)
+            try manifest.validate()
+            let installed = PluginStore.InstalledPlugin(manifest: manifest, directory: root)
+            let model = PanelModel()
+            let theme = ThemeTokens.tokens(for: .frosted)
+            let trusted = NativePluginHost.shared.makeViewController(
+                installed: installed,
+                moduleID: "test",
+                theme: theme,
+                model: model,
+                isTrusted: true
+            )
+            let untrusted = NativePluginHost.shared.makeViewController(
+                installed: installed,
+                moduleID: "test",
+                theme: theme,
+                model: model,
+                isTrusted: false
+            )
+            var ok = false
+            if case .success(let controller) = trusted {
+                ok = controller is NSViewController && model.statusText == "native-context-ok"
+            } else if case .failure(let error) = trusted {
+                print("[selftest] native plugin load error: \(error.localizedDescription)")
+            }
+            if case .failure = untrusted { ok = ok && true } else { ok = false }
+            print("[selftest] native plugin -> \(ok ? "OK" : "FAIL")")
+            return ok
+        } catch {
+            print("[selftest] native plugin -> FAIL \(error)")
+            return false
+        }
     }
 
     private static func testShellExecutor() -> Bool {

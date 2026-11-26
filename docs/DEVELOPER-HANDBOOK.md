@@ -149,7 +149,14 @@ PanelView 点击插件卡片
 - 首页 `PanelView` 生成模块卡片，点击后 `PanelModel.activePluginPageID` 指定页面，`PluginRunnerView(pageID:)` 渲染模块字段/动作/布局；
 - 模块字段值写 `values-<module-id>.json`，不和主页面共用。
 
-### 6.2.2 zip 插件包与脚本
+### 6.2.2 原生插件（native）
+
+- manifest `native` 指向包内 dylib、`@objc` 入口类与模块元数据；
+- 只有完全信任后 `NativePluginHost` 才 `dlopen`，通过 Objective-C selector 调 `makeViewControllerWithModuleID:context:`，把返回的 `NSViewController` 放进面板；
+- 上下文由 `NativePluginContext` 提供主题、目录、状态栏、剪贴板、面板高度等服务；
+- 原生代码与宿主同进程，无崩溃隔离；只支持 arm64，且 dylib 作为可执行代码必须信任。
+
+### 6.2.3 zip 插件包与脚本
 
 - zip 包由 `PluginPackage.prepare` 安全解压（拒绝 `..`/绝对路径/符号链接，≤50MB、解压 ≤100MB、≤2000 文件），`PluginStore.installPreparedPackage` 保留旧 `values.json` / `output/`；
 - 包内任意资源解压到插件目录，模板变量 `{{plugin_dir}}` / `{{plugin_output}}` 可访问；

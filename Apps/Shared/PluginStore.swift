@@ -288,7 +288,7 @@ final class PluginStore: ObservableObject {
 
             let previousPermissions = Set(previousManifest?.permissions ?? [])
             let newPermissions = Set(manifest.permissions)
-            let highRisk: Set<PluginPermission> = [.shell, .files, .network, .shortcuts]
+            let highRisk: Set<PluginPermission> = [.shell, .files, .network, .shortcuts, .native]
             let expandedHighRisk = !newPermissions.subtracting(previousPermissions).intersection(highRisk).isEmpty
             if defaults?.object(forKey: enabledKey(manifest.id)) == nil || expandedHighRisk {
                 defaults?.set(false, forKey: enabledKey(manifest.id))

@@ -993,7 +993,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .leading, spacing: 1) {
-                        let moduleCount = pluginStore.plugins.reduce(0) { $0 + ($1.manifest.modules?.count ?? 0) }
+                        let moduleCount = pluginStore.plugins.reduce(0) { $0 + ($1.manifest.modules?.count ?? 0) + ($1.manifest.native?.modules.count ?? 0) }
                         Text("已安装 \(pluginStore.plugins.count) 个插件 · \(moduleCount) 个模块")
                             .font(.system(size: 12, weight: .medium))
                         Text("插件可以给工具箱增加新的模块和按钮。")
@@ -1151,7 +1151,14 @@ struct SettingsView: View {
             if let postInstall = prepared.manifest.postInstall {
                 extra.append("安装脚本：\(postInstall)（仅在完全信任时执行）")
             }
+            if let native = prepared.manifest.native {
+                extra.append("原生模块：\(native.modules.map(\.title).joined(separator: "、"))（dylib 会作为本机代码加载）")
+            }
             guard let trusted = confirmPluginImport(prepared.manifest, extra: extra) else { return }
+            if prepared.manifest.native != nil, !trusted {
+                pluginStatus = "原生插件需要完全信任，未安装"
+                return
+            }
             let installed = try pluginStore.installPreparedPackage(prepared)
             finishImport(installed, trusted: trusted)
             if trusted, let postInstall = installed.postInstall {
@@ -1182,12 +1189,17 @@ struct SettingsView: View {
         let addedPermissions = Set(manifest.permissions)
             .subtracting(previous?.permissions ?? [])
             .sorted { $0.rawValue < $1.rawValue }
-        let highRisk: Set<PluginPermission> = [.shell, .files, .network, .shortcuts]
+        let highRisk: Set<PluginPermission> = [.shell, .files, .network, .shortcuts, .native]
         let riskyPermissions = manifest.permissions.filter { highRisk.contains($0) }
         var details = [
             "权限：\(manifest.permissionSummary)",
-            "功能：\(allActions.map(\.title).joined(separator: "、"))",
         ]
+        if !allActions.isEmpty {
+            details.append("功能：\(allActions.map(\.title).joined(separator: "、"))")
+        }
+        if let native = manifest.native {
+            details.append("原生模块：\(native.modules.map(\.title).joined(separator: "、"))")
+        }
         if !extra.isEmpty { details.insert(contentsOf: extra, at: 0) }
         if !riskyPermissions.isEmpty {
             details.append("⚠ 高危权限：\(riskyPermissions.map(\.displayName).joined(separator: "、"))")

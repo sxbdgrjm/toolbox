@@ -212,6 +212,7 @@ struct SearchView: View {
             case launcher(LauncherEntry)
             case plugin(String)
             case pluginPage(String, String)
+            case nativePage(String, String)
             case cycleTheme
             case settings
             case collapse
@@ -285,7 +286,8 @@ struct SearchView: View {
         }
 
         for plugin in pluginStore.sortedPlugins(pluginStore.enabledPlugins) {
-            if matches(plugin.manifest.name) || matches(plugin.manifest.description ?? "") {
+            let hasDeclarativePage = !plugin.manifest.actions.isEmpty || plugin.manifest.layout != nil
+            if hasDeclarativePage, matches(plugin.manifest.name) || matches(plugin.manifest.description ?? "") {
                 items.append(
                     SearchResult(
                         id: "plugin-\(plugin.id)",
@@ -317,6 +319,22 @@ struct SearchView: View {
                         )
                     )
                 }
+            }
+
+            // 原生插件模块
+            for native in plugin.manifest.native?.modules ?? [] {
+                guard matches(native.title) || matches(plugin.manifest.name) else { continue }
+                items.append(
+                    SearchResult(
+                        id: "plugin-\(plugin.id)-native-\(native.id)",
+                        title: "\(plugin.manifest.name) · \(native.title)",
+                        subtitle: native.subtitle ?? "原生模块",
+                        symbol: native.icon ?? plugin.manifest.displayIcon,
+                        tint: Color(hexValue: native.tint ?? plugin.manifest.displayTintHex),
+                        hint: "打开",
+                        action: .nativePage(plugin.id, native.id)
+                    )
+                )
             }
 
             // 动作标题独立匹配，不能被插件名/描述的过滤挡住
@@ -384,6 +402,7 @@ struct SearchView: View {
             model.isSearching = false
             model.activePluginID = nil
             model.activePluginPageID = nil
+            model.activeNativeModuleID = nil
             withAnimation(.easeOut(duration: 0.16)) {
                 model.activeModule = module
             }
@@ -399,6 +418,7 @@ struct SearchView: View {
             model.isSearching = false
             pluginStore.markUsed(pluginID)
             model.activePluginPageID = nil
+            model.activeNativeModuleID = nil
             withAnimation(.easeOut(duration: 0.16)) {
                 model.activePluginID = pluginID
                 model.activeModule = nil
@@ -410,6 +430,17 @@ struct SearchView: View {
             withAnimation(.easeOut(duration: 0.16)) {
                 model.activePluginID = pluginID
                 model.activePluginPageID = pageID
+                model.activeNativeModuleID = nil
+                model.activeModule = nil
+            }
+            onClose()
+        case .nativePage(let pluginID, let moduleID):
+            model.isSearching = false
+            pluginStore.markUsed(pluginID)
+            withAnimation(.easeOut(duration: 0.16)) {
+                model.activePluginID = pluginID
+                model.activeNativeModuleID = moduleID
+                model.activePluginPageID = nil
                 model.activeModule = nil
             }
             onClose()

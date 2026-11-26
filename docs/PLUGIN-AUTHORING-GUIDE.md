@@ -25,8 +25,10 @@
 MyPlugin.zip
 ├── plugin.json              # 必需，必须在根目录
 ├── scripts/
-│   ├── main.swift           # 约定位置：主程序
+│   ├── main.swift           # 约定位置：主程序 / 原生插件源码
 │   └── install.sh           # 可选：postInstall 安装脚本
+├── native/
+│   └── MyPlugin.dylib       # 可选：原生 Swift 插件
 └── resources/
     └── hello.txt            # 资源可以放任意目录
 ```
@@ -120,6 +122,7 @@ print(resource)
 | `actions` | [Action] | 是 | 主页面动作，至少一个 |
 | `layout` | Layout | 否 | 主页面自由布局 |
 | `modules` | [Module] | 否 | 额外首页模块/页面 |
+| `native` | Native | 否 | 原生 Swift 插件（dylib + 入口类 + 模块元数据） |
 | `postInstall` | String | 否 | zip 包安装脚本相对路径 |
 | `resignHost` | Bool | 否 | 安装脚本改宿主后自动重签名 |
 
@@ -135,6 +138,7 @@ print(resource)
 | `notifications` | 系统通知 |
 | `speech` | 朗读 |
 | `shortcuts` | 运行快捷指令 |
+| `native` | 加载原生 dylib（必须完全信任） |
 
 > `run_script` / `postInstall` 必须声明 `shell`，并且用户要开启「完全信任」。
 
@@ -218,6 +222,69 @@ print(resource)
 - 模块字段值单独存 `values-<module-id>.json`。
 
 ---
+
+## 5.5 原生 Swift 插件（真正自定义 UI）
+
+如果声明式字段/布局不够，插件可以携带预编译 dylib，直接用 SwiftUI / AppKit 做界面。
+
+### SDK
+
+复制 [docs/plugin-sdk/ToolboxPluginSDK.swift](plugin-sdk/ToolboxPluginSDK.swift) 到工程，插件入口：
+
+```swift
+import AppKit
+import SwiftUI
+
+@objc(MyNativePlugin)
+final class MyNativePlugin: NSObject, ToolboxNativePlugin {
+    func makeViewController(moduleID: String, context: ToolboxPluginContextProtocol) -> NSViewController? {
+        guard moduleID == "clock" else { return nil }
+        return NSHostingController(rootView: MyClockView(context: context))
+    }
+}
+```
+
+### plugin.json
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "com.example.nativeclock",
+  "name": "Native Clock",
+  "version": "1.0.0",
+  "permissions": ["native"],
+  "fields": [],
+  "actions": [],
+  "native": {
+    "dylib": "native/NativeClock.dylib",
+    "entryClass": "NativeClockPlugin",
+    "apiVersion": 1,
+    "modules": [
+      { "id": "clock", "title": "Native Clock", "icon": "clock.fill", "tint": "0EA5E9" }
+    ]
+  }
+}
+```
+
+### 编译
+
+```bash
+swiftc -emit-library -o native/MyNativePlugin.dylib \
+  scripts/main.swift docs/plugin-sdk/ToolboxPluginSDK.swift \
+  -framework AppKit -framework SwiftUI
+```
+
+### 上下文 API
+
+`ToolboxPluginContextProtocol` 提供：
+
+- `pluginID` / `pluginName` / `themeName` / `accentHex`
+- `panelWidth` / `panelHeight`
+- `pluginDirectoryPath` / `dataDirectoryPath`
+- `setStatus(_:)` / `openURL(_:)` / `copyToClipboard(_:)`
+- `requestPanelHeight(_:)` / `log(_:)`
+
+原生插件在完全信任后才会加载，和宿主同进程执行；一个 dylib 可以通过多个 `native.modules` 提供多张首页卡片。当前只支持 arm64，不做崩溃隔离——只加载自己信任的插件。
 
 ## 6. 自由布局（layout）
 

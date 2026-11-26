@@ -61,6 +61,7 @@
 | `notifications` | `notify` |
 | `speech` | `speak` |
 | `shortcuts` | `run_shortcut` |
+| `native` | 加载包内 dylib（不映射普通动作；必须完全信任） |
 
 导入时设置页会显示权限摘要并弹出确认（递归列出 id、权限、动作、将访问的域名与快捷指令名；高危权限单独标注；含变量的 URL 会提示实际域名由运行时决定）；新插件导入后默认停用。`shell` 动作执行前宿主还会显示完整命令并二次确认。
 
@@ -407,7 +408,8 @@ my-plugin.zip
 ├── plugin.json
 ├── scripts/main.swift      # 约定主程序，任意脚本/资源也可
 ├── resources/notes.txt
-└── scripts/install.sh      # 可选，postInstall
+├── scripts/install.sh      # 可选，postInstall
+└── native/Plugin.dylib     # 可选，原生 Swift 插件
 ```
 
 - `plugin.json` 必须在包根目录（或只有一个顶层目录时放在该目录内）；
@@ -453,6 +455,39 @@ my-plugin.zip
 - 首页会多出对应卡片；点开后使用模块自己的输入、按钮和结果区；
 - 模块页的字段值单独存 `values-<module-id>.json`，不会和主页面互相覆盖；
 - 模块页仍可访问 `plugin.json` 所在目录与 `output/`。
+
+## 7.4 原生 Swift 插件（`native`）
+
+需要真正的 SwiftUI / AppKit 自定义界面时，插件可以携带预编译 dylib：
+
+```json
+"permissions": ["native"],
+"fields": [],
+"actions": [],
+"native": {
+  "dylib": "native/MyPlugin.dylib",
+  "entryClass": "MyPlugin",
+  "apiVersion": 1,
+  "modules": [
+    { "id": "clock", "title": "Clock", "icon": "clock.fill", "tint": "0EA5E9" }
+  ]
+}
+```
+
+- `native` 存在时 `actions` 可以为空（没有声明式页面）；
+- `dylib` 必须是包内相对路径；`entryClass` 必须是 `@objc(ClassName)` 的 NSObject 类；
+- 宿主在用户**完全信任**后 `dlopen`，调用 `makeViewController(moduleID:context:)`；
+- native 模块会作为首页卡片出现，点击后直接渲染 `NSViewController`；
+- SDK 文件：[docs/plugin-sdk/ToolboxPluginSDK.swift](plugin-sdk/ToolboxPluginSDK.swift)；
+- 原生插件与宿主同进程运行，拥有进程权限，可能崩溃面板；只加载可信 dylib；当前仅支持 arm64。
+
+编译示例：
+
+```bash
+swiftc -emit-library -o native/MyPlugin.dylib \
+  scripts/main.swift docs/plugin-sdk/ToolboxPluginSDK.swift \
+  -framework AppKit -framework SwiftUI
+```
 
 ## 8. 安全边界
 

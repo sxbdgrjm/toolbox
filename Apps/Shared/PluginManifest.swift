@@ -14,6 +14,7 @@ enum PluginPermission: String, Codable, CaseIterable, Hashable {
     case notifications
     case speech
     case shortcuts
+    case native
 
     var displayName: String {
         switch self {
@@ -25,6 +26,7 @@ enum PluginPermission: String, Codable, CaseIterable, Hashable {
         case .notifications: return "通知"
         case .speech: return "朗读"
         case .shortcuts: return "快捷指令"
+        case .native: return "原生代码"
         }
     }
 }
@@ -189,6 +191,23 @@ struct PluginModule: Codable, Identifiable, Hashable {
     var layout: PluginLayout?
 }
 
+/// 原生 Swift 插件模块元数据；宿主先展示卡片，点击时再加载 dylib。
+struct NativeModuleSpec: Codable, Identifiable, Hashable {
+    let id: String
+    let title: String
+    var subtitle: String?
+    var icon: String?
+    var tint: String?
+}
+
+/// 原生插件描述。dylib 是包内相对路径，entryClass 是 @objc 类名。
+struct NativePluginSpec: Codable, Hashable {
+    let dylib: String
+    let entryClass: String
+    var apiVersion: Int
+    var modules: [NativeModuleSpec]
+}
+
 struct PluginManifest: Codable, Identifiable, Hashable {
     static let currentSchemaVersion = 1
 
@@ -208,6 +227,8 @@ struct PluginManifest: Codable, Identifiable, Hashable {
     var postInstall: String?
     /// 额外首页模块/页面；插件可以借此向工具箱首页增加内容。
     var modules: [PluginModule]?
+    /// 原生 Swift 插件：加载包内 dylib 并渲染真正的 AppKit / SwiftUI 页面。
+    var native: NativePluginSpec?
     /// postInstall 修改了 Toolbox.app 时设为 true，主 App 会在脚本成功后自动重新签名。
     var resignHost: Bool?
 
@@ -319,8 +340,10 @@ extension PluginManifest {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw PluginValidationError.emptyName
         }
-        guard !actions.isEmpty else {
-            throw PluginValidationError.emptyActions
+        if native == nil {
+            guard !actions.isEmpty else {
+                throw PluginValidationError.emptyActions
+            }
         }
         guard actions.count <= 100 else {
             throw PluginValidationError.invalidLayout("动作数量超过 100 个")
@@ -482,6 +505,37 @@ extension PluginManifest {
                 throw PluginValidationError.invalidLayout(
                     "字段未放入 layout：\(missing.sorted().joined(separator: "、"))"
                 )
+            }
+        }
+
+        if let native {
+            guard native.apiVersion == 1 else {
+                throw PluginValidationError.invalidLayout("原生插件 apiVersion 只支持 1")
+            }
+            try validateRelativeScriptPath(native.dylib)
+            guard native.dylib.hasSuffix(".dylib") else {
+                throw PluginValidationError.invalidLayout("原生插件 dylib 必须是 .dylib")
+            }
+            guard native.entryClass.range(of: #"^[A-Za-z_][A-Za-z0-9_]*$"#, options: .regularExpression) != nil else {
+                throw PluginValidationError.invalidLayout("原生插件 entryClass 必须是合法的 Objective-C 类名")
+            }
+            guard permissions.contains(.native) else {
+                throw PluginValidationError.missingPermission(.native, "native")
+            }
+            guard !native.modules.isEmpty else {
+                throw PluginValidationError.invalidLayout("原生插件至少需要一个 module")
+            }
+            var nativeIDs = Set<String>()
+            for module in native.modules {
+                guard module.id.range(of: #"^[a-z0-9_-]+$"#, options: .regularExpression) != nil else {
+                    throw PluginValidationError.invalidLayout("原生模块 id 必须是小写字母/数字/-/_：\(module.id)")
+                }
+                guard nativeIDs.insert(module.id).inserted else {
+                    throw PluginValidationError.invalidLayout("原生模块 id 重复：\(module.id)")
+                }
+                guard !module.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw PluginValidationError.invalidLayout("原生模块 title 不能为空")
+                }
             }
         }
 
