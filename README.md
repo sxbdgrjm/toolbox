@@ -147,7 +147,7 @@ cd ~/Desktop/toolbox
 # 构建单一 App
 ./build-app.sh
 
-# 自检（会生成预览图）
+# 自检（预览图写入 .build/previews/）
 build/Toolbox.app/Contents/MacOS/Toolbox --self-test
 build/Toolbox.app/Contents/Library/Helper/ToolboxAgent.app/Contents/MacOS/ToolboxAgent --self-test
 

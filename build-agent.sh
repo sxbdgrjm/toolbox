@@ -62,5 +62,5 @@ sign_app "$APP" || {
 
 echo ""
 echo "构建完成：$APP"
-echo "启动：$ROOT/run-agent.sh"
+echo "统一 App：./build-app.sh && ./run-app.sh"
 echo "自检：$APP/Contents/MacOS/ToolboxAgent --self-test"

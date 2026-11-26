@@ -84,7 +84,7 @@ cd ~/Desktop/toolbox
 ./build-app.sh && ./run-app.sh        # 单一 Toolbox.app（设置 + 内嵌 Agent）
 ./build-app.sh && ./install-apps.sh   # 安装到 /Applications
 
-# 无 GUI 自检（同时生成预览图到仓库根目录）
+# 无 GUI 自检（预览图写入 .build/previews/）
 build/Toolbox.app/Contents/MacOS/Toolbox --self-test
 build/Toolbox.app/Contents/Library/Helper/ToolboxAgent.app/Contents/MacOS/ToolboxAgent --self-test
 ```

@@ -88,8 +88,10 @@ enum MainPreview {
             return false
         }
 
-        let url = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            .appendingPathComponent(name)
+        let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent(".build/previews", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent(name)
         do {
             try tiffData.write(to: url)
             print("[preview] written: \(url.lastPathComponent) \(rep.pixelsWide)x\(rep.pixelsHigh)")

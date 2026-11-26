@@ -1623,8 +1623,10 @@ enum SelfTest {
             print("[selftest] WARN: preview encode failed for \(name)")
             return
         }
-        let url = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            .appendingPathComponent(name)
+        let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent(".build/previews", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent(name)
         do {
             try png.write(to: url)
             print("[selftest] preview written: \(url.lastPathComponent) \(bitmap.pixelsWide)x\(bitmap.pixelsHigh)")
@@ -1651,8 +1653,10 @@ enum SelfTest {
             print("[selftest] WARN: preview render failed for \(name)")
             return
         }
-        let url = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            .appendingPathComponent(name)
+        let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent(".build/previews", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent(name)
         do {
             try png.write(to: url)
             print("[selftest] preview written: \(url.lastPathComponent)")
