@@ -349,6 +349,7 @@ struct SettingsView: View {
     @StateObject private var keyStatus = AIKeyStatusTracker()
     @StateObject private var pluginStore = PluginStore.shared
     @State private var pluginStatus = ""
+    @State private var restartPromptShown = false
     @StateObject private var panelState = PanelStateTracker()
     @StateObject private var transfer = DataTransferStatus()
 
@@ -405,6 +406,26 @@ struct SettingsView: View {
         }
         .onReceive(panelState.$revision) { _ in
             reloadAppearanceState()
+        }
+        .onChange(of: pluginStore.nativePluginChanged) { _, changed in
+            guard changed, !restartPromptShown else { return }
+            restartPromptShown = true
+            presentRestartPrompt()
+        }
+    }
+
+    private func presentRestartPrompt() {
+        let alert = NSAlert()
+        alert.messageText = "需要重启工具箱"
+        alert.informativeText = "检测到原生插件发生变化，新的界面和代码需要重启工具箱才能加载。"
+        alert.addButton(withTitle: "现在重启")
+        alert.addButton(withTitle: "稍后")
+        alert.alertStyle = .informational
+        let response = alert.runModal()
+        pluginStore.clearNativePluginChange()
+        restartPromptShown = false
+        if response == .alertFirstButtonReturn {
+            AppRestart.restartHost()
         }
     }
 

@@ -77,6 +77,7 @@ enum SelfTest {
         if !testExamplePlugins() { passed = false }
         if !testPluginPackage() { passed = false }
         if !testNativePluginRuntime() { passed = false }
+        if !testNativeRestartDetection() { passed = false }
         if !testShellExecutor() { passed = false }
 
         renderPreviews()
@@ -1133,6 +1134,61 @@ enum SelfTest {
             return ok
         } catch {
             print("[selftest] native plugin -> FAIL \(error)")
+            return false
+        }
+    }
+
+    @MainActor
+    private static func testNativeRestartDetection() -> Bool {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("toolbox-native-restart-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let store = PluginStore(directory: dir, observesChanges: false)
+            let json = #"""
+            {
+              "schemaVersion": 1,
+              "id": "com.example.native-restart",
+              "name": "Native Restart",
+              "version": "1.0.0",
+              "permissions": ["native"],
+              "fields": [],
+              "actions": [],
+              "native": {
+                "dylib": "native/Plugin.dylib",
+                "entryClass": "NativeRestartPlugin",
+                "apiVersion": 1,
+                "modules": [{"id": "one", "title": "One"}]
+              }
+            }
+            """#
+            guard let data = json.data(using: .utf8),
+                  let manifest = try? JSONDecoder().decode(PluginManifest.self, from: data) else {
+                print("[selftest] native restart -> FAIL (decode)")
+                return false
+            }
+            let staging = dir.appendingPathComponent("staging", isDirectory: true)
+            let content = staging.appendingPathComponent("content", isDirectory: true)
+            try FileManager.default.createDirectory(at: content.appendingPathComponent("native"), withIntermediateDirectories: true)
+            try data.write(to: content.appendingPathComponent("plugin.json"))
+            try Data("fake".utf8).write(to: content.appendingPathComponent("native/Plugin.dylib"))
+            let prepared = PreparedPluginPackage(
+                manifest: manifest,
+                stagingRoot: staging,
+                contentRoot: content,
+                fileCount: 2,
+                totalBytes: data.count + 4
+            )
+            _ = try store.installPreparedPackage(prepared)
+            let detected = store.nativePluginChanged
+            store.clearNativePluginChange()
+            let cleared = !store.nativePluginChanged
+            let ok = detected && cleared
+            print("[selftest] native restart detection -> \(ok ? "OK" : "FAIL") (detected=\(detected), cleared=\(cleared))")
+            return ok
+        } catch {
+            print("[selftest] native restart detection -> FAIL \(error)")
             return false
         }
     }

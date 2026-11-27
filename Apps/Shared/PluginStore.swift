@@ -17,10 +17,13 @@ final class PluginStore: ObservableObject {
     @Published private(set) var pinnedIDs: Set<String> = []
     @Published private(set) var trustedIDs: Set<String> = []
     @Published private(set) var lastUsed: [String: Date] = [:]
+    /// 原生插件文件发生变化，需要重启才能重新加载 dylib 时置 true。
+    @Published private(set) var nativePluginChanged = false
 
     private let defaults = UserDefaults(suiteName: SharedKeys.suiteName)
     private let directory: URL
     private var observers: [NSObjectProtocol] = []
+    private var lastNativeSignature: String?
 
     init(directory: URL? = nil, observesChanges: Bool = true) {
         self.directory = directory ?? Self.defaultDirectory
@@ -170,6 +173,29 @@ final class PluginStore: ObservableObject {
             }
         }
         lastUsed = used
+
+        let signature = Self.nativeSignature(for: loaded)
+        if let lastNativeSignature, lastNativeSignature != signature {
+            nativePluginChanged = true
+        }
+        lastNativeSignature = signature
+    }
+
+    private static func nativeSignature(for plugins: [InstalledPlugin]) -> String {
+        plugins.compactMap { plugin -> String? in
+            guard let native = plugin.manifest.native else { return nil }
+            let dylib = plugin.directory.appendingPathComponent(native.dylib)
+            let attrs = try? FileManager.default.attributesOfItem(atPath: dylib.path)
+            let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+            let modified = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+            return "\(plugin.id)|\(native.dylib)|\(native.entryClass)|\(size)|\(modified)"
+        }
+        .sorted()
+        .joined(separator: "\n")
+    }
+
+    func clearNativePluginChange() {
+        nativePluginChanged = false
     }
 
     // MARK: 安装 / 删除

@@ -110,7 +110,7 @@ MyPlugin.zip
 4. 插件出现在首页卡片与设置页列表，可启用/停用、导出、删除；
 5. 把整个 zip 发给别人，对方同样导入即可。
 
-**自定义内容**：`plugin.json` 里的 `modules` 可以增加声明式首页模块；`native` 可以携带预编译 dylib，用 SwiftUI / AppKit 写真正的原生界面。
+**自定义内容**：`plugin.json` 里的 `modules` 可以增加声明式首页模块；`native` 可以携带预编译 dylib，用 SwiftUI / AppKit 写真正的原生界面；原生插件更新后设置页会检测并询问是否重启。
 
 **脚本与宿主修改**：包内 `scripts/main.swift` / Python / Shell 通过 `run_script` 运行；`postInstall` 安装脚本只在完全信任导入时执行，可用于编译 Swift、复制资源或修改宿主（`resignHost: true` 自动重新签名）。
 

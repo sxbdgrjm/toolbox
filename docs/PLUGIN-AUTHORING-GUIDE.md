@@ -286,6 +286,8 @@ swiftc -emit-library -o native/MyNativePlugin.dylib \
 
 原生插件在完全信任后才会加载，和宿主同进程执行；一个 dylib 可以通过多个 `native.modules` 提供多张首页卡片。当前只支持 arm64，不做崩溃隔离——只加载自己信任的插件。
 
+更新/替换原生插件后，设置页会检测到 dylib 变化并询问是否重启工具箱；点「现在重启」会同时重启设置 App 和 Agent。
+
 ## 6. 自由布局（layout）
 
 ```json

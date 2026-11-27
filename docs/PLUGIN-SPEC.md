@@ -479,7 +479,8 @@ my-plugin.zip
 - 宿主在用户**完全信任**后 `dlopen`，调用 `makeViewController(moduleID:context:)`；
 - native 模块会作为首页卡片出现，点击后直接渲染 `NSViewController`；
 - SDK 文件：[docs/plugin-sdk/ToolboxPluginSDK.swift](plugin-sdk/ToolboxPluginSDK.swift)；
-- 原生插件与宿主同进程运行，拥有进程权限，可能崩溃面板；只加载可信 dylib；当前仅支持 arm64。
+- 原生插件与宿主同进程运行，拥有进程权限，可能崩溃面板；只加载可信 dylib；当前仅支持 arm64；
+- 原生插件更新后设置页会提示重启，重启会同时结束设置 App 与 Agent。
 
 编译示例：
 
