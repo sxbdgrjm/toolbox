@@ -7,6 +7,7 @@ enum AppRestart {
     static let agentBundleID = "local.toolbox.agent"
 
     static func restartHost() {
+        UserDefaults(suiteName: SharedKeys.suiteName)?.set(false, forKey: SharedKeys.nativePluginRestartPending)
         let running = NSRunningApplication.runningApplications(withBundleIdentifier: settingsBundleID)
             + NSRunningApplication.runningApplications(withBundleIdentifier: agentBundleID)
         for app in running where app.processIdentifier != getpid() {

@@ -403,6 +403,11 @@ struct SettingsView: View {
                 MainAppDelegate.openSettingsWindow = { [openWindow] in openWindow(id: "settings") }
             }
             loadState()
+            if !MainPreview.isRendering,
+               UserDefaults(suiteName: SharedKeys.suiteName)?.bool(forKey: SharedKeys.nativePluginRestartPending) == true {
+                restartPromptShown = true
+                presentRestartPrompt()
+            }
         }
         .onReceive(panelState.$revision) { _ in
             reloadAppearanceState()
