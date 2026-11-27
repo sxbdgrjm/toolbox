@@ -403,11 +403,6 @@ struct SettingsView: View {
                 MainAppDelegate.openSettingsWindow = { [openWindow] in openWindow(id: "settings") }
             }
             loadState()
-            if !MainPreview.isRendering,
-               UserDefaults(suiteName: SharedKeys.suiteName)?.bool(forKey: SharedKeys.nativePluginRestartPending) == true {
-                restartPromptShown = true
-                presentRestartPrompt()
-            }
         }
         .onReceive(panelState.$revision) { _ in
             reloadAppearanceState()
@@ -422,7 +417,7 @@ struct SettingsView: View {
     private func presentRestartPrompt() {
         let alert = NSAlert()
         alert.messageText = "需要重启工具箱"
-        alert.informativeText = "检测到原生插件发生变化，新的界面和代码需要重启工具箱才能加载。"
+        alert.informativeText = "原生插件已安装、更新或删除。重启后才能加载最新代码并清理旧插件状态。"
         alert.addButton(withTitle: "现在重启")
         alert.addButton(withTitle: "稍后")
         alert.alertStyle = .informational
@@ -1178,7 +1173,7 @@ struct SettingsView: View {
                 extra.append("安装脚本：\(postInstall)（仅在完全信任时执行）")
             }
             if let native = prepared.manifest.native {
-                extra.append("原生模块：\(native.modules.map(\.title).joined(separator: "、"))（dylib 会作为本机代码加载）")
+                extra.append("原生模块：\(native.modules.map(\.title).joined(separator: "、"))（dylib 会作为本机代码加载；插件崩溃会导致面板退出）")
             }
             guard let trusted = confirmPluginImport(prepared.manifest, extra: extra) else { return }
             if prepared.manifest.native != nil, !trusted {
@@ -1284,20 +1279,24 @@ struct SettingsView: View {
             let result = await PluginShellRunner.execute(command, workingDirectory: output, timeout: 120)
             let shouldResign = installed.manifest.resignHost == true
             await MainActor.run {
+                var message: String
                 if result.timedOut {
-                    pluginStatus = "已导入，但安装脚本超过 120 秒被终止"
+                    message = "已导入，但安装脚本超过 120 秒被终止"
                 } else if result.status == 0 {
-                    pluginStatus = "已导入，安装脚本执行完成"
-                    if shouldResign {
-                        if resignHostApp() {
-                            pluginStatus += "（宿主已重新签名）"
-                        } else {
-                            pluginStatus += "；宿主签名失败，请手动 codesign"
-                        }
-                    }
+                    message = "已导入，安装脚本执行完成"
                 } else {
-                    pluginStatus = "已导入，但安装脚本失败（退出码 \(result.status)）"
+                    message = "已导入，但安装脚本失败（退出码 \(result.status)）"
                 }
+
+                // 脚本可能已经修改了宿主；只要跑过且声明 resignHost，就必须重签并校验。
+                if shouldResign {
+                    if resignHostApp() {
+                        message += "；宿主已重新签名并通过校验"
+                    } else {
+                        message += "；宿主签名失败，请手动执行 codesign"
+                    }
+                }
+                pluginStatus = message
             }
         }
     }
@@ -1332,12 +1331,16 @@ struct SettingsView: View {
     }
 
     private func resignHostApp() -> Bool {
+        guard runCodesign(["--force", "--deep", "--sign", "-", "--timestamp=none", HostPaths.appBundlePath]) else {
+            return false
+        }
+        return runCodesign(["--verify", "--deep", "--strict", HostPaths.appBundlePath])
+    }
+
+    private func runCodesign(_ arguments: [String]) -> Bool {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
-        process.arguments = [
-            "--force", "--deep", "--sign", "-", "--timestamp=none",
-            HostPaths.appBundlePath,
-        ]
+        process.arguments = arguments
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice

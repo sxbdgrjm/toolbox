@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ObjectiveC.runtime
 import SwiftUI
 
 enum NativePluginError: LocalizedError {
@@ -11,6 +12,8 @@ enum NativePluginError: LocalizedError {
     case entryInvalid(String)
     case methodMissing(String)
     case viewMissing(String)
+    case entryClassConflict(String)
+    case restartRequired
 
     var errorDescription: String? {
         switch self {
@@ -22,6 +25,8 @@ enum NativePluginError: LocalizedError {
         case .entryInvalid(let name): return "原生插件入口类无效：\(name)"
         case .methodMissing(let name): return "原生插件缺少 makeViewController 方法：\(name)"
         case .viewMissing(let module): return "原生插件没有返回模块视图：\(module)"
+        case .entryClassConflict(let name): return "入口类 \(name) 已被其他插件占用；请重启后重试，或让插件使用唯一类名"
+        case .restartRequired: return "原生插件已更新，需要重启工具箱才能加载新代码"
         }
     }
 }
@@ -52,7 +57,9 @@ final class NativePluginContext: NSObject, ToolboxPluginContextProtocol {
     var panelHeight: Double { Double(theme.panelSize.height) }
     var pluginDirectoryPath: String { installed.directory.path }
     var dataDirectoryPath: String {
-        installed.directory.appendingPathComponent("output", isDirectory: true).path
+        let output = installed.directory.appendingPathComponent("output", isDirectory: true)
+        try? FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        return output.path
     }
 
     func setStatus(_ text: String) {
@@ -60,6 +67,11 @@ final class NativePluginContext: NSObject, ToolboxPluginContextProtocol {
     }
 
     func openURL(_ url: URL) {
+        guard let scheme = url.scheme?.lowercased(),
+              ["http", "https", "mailto"].contains(scheme) else {
+            NSLog("NativePlugin[\(installed.id)]: 拒绝打开不支持的 URL scheme")
+            return
+        }
         NSWorkspace.shared.open(url)
     }
 
@@ -117,21 +129,38 @@ final class NativePluginHost {
         let signature = "\(dylib.path)|\(size)|\(modified)"
 
         let entry: NSObject
-        if let existing = loaded[installed.id], existing.signature == signature {
+        if let existing = loaded[installed.id] {
+            // 同一插件的 dylib 已变化：旧代码仍在进程里，不能静默替换。
+            guard existing.signature == signature else {
+                return .failure(.restartRequired)
+            }
             entry = existing.entry
         } else {
-            // 不 dlclose 旧句柄：旧页面可能仍持有 dylib 中的代码，卸载会崩溃。
-            // 重新导入后新句柄替换缓存，旧句柄留到进程退出。
-            loaded[installed.id] = nil
             guard let handle = dlopen(dylib.path, RTLD_NOW | RTLD_LOCAL) else {
                 let message = String(cString: dlerror())
                 return .failure(.loadFailed(message))
             }
-            guard let cls = NSClassFromString(spec.entryClass) as? NSObject.Type else {
+            guard let cls = NSClassFromString(spec.entryClass) else {
                 dlclose(handle)
                 return .failure(.entryClassMissing(spec.entryClass))
             }
-            let object = cls.init()
+            // ObjC 类名是进程全局的；必须确认这个类来自当前 dylib，避免串插件。
+            guard let imageName = class_getImageName(cls) else {
+                dlclose(handle)
+                return .failure(.entryInvalid(spec.entryClass))
+            }
+            let imagePath = URL(fileURLWithPath: String(cString: imageName))
+                .resolvingSymlinksInPath().standardizedFileURL.path
+            let expectedPath = dylib.resolvingSymlinksInPath().standardizedFileURL.path
+            guard imagePath == expectedPath else {
+                dlclose(handle)
+                return .failure(.entryClassConflict(spec.entryClass))
+            }
+            guard let objectClass = cls as? NSObject.Type else {
+                dlclose(handle)
+                return .failure(.entryInvalid(spec.entryClass))
+            }
+            let object = objectClass.init()
             guard let nsObject = object as? NSObject else {
                 dlclose(handle)
                 return .failure(.entryInvalid(spec.entryClass))
@@ -155,12 +184,6 @@ final class NativePluginHost {
             return .failure(.viewMissing(module.title))
         }
         return .success(viewController)
-    }
-
-    func unload(pluginID: String) {
-        if let entry = loaded.removeValue(forKey: pluginID) {
-            dlclose(entry.handle)
-        }
     }
 }
 

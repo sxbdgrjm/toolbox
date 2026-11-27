@@ -177,7 +177,6 @@ final class PluginStore: ObservableObject {
         let signature = Self.nativeSignature(for: loaded)
         if let lastNativeSignature, lastNativeSignature != signature {
             nativePluginChanged = true
-            defaults?.set(true, forKey: SharedKeys.nativePluginRestartPending)
         }
         lastNativeSignature = signature
     }
@@ -197,7 +196,6 @@ final class PluginStore: ObservableObject {
 
     func clearNativePluginChange() {
         nativePluginChanged = false
-        defaults?.set(false, forKey: SharedKeys.nativePluginRestartPending)
     }
 
     // MARK: 安装 / 删除

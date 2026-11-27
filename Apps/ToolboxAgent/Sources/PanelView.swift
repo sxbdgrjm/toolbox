@@ -488,7 +488,7 @@ struct ExpandedView: View {
                         isTrusted: pluginStore.isTrusted(plugin.id),
                         onNotify: { model.setStatus($0) }
                     )
-                    .id("\(plugin.id)-native-\(native.id)")
+                    .id("\(plugin.id)-native-\(native.id)-\(theme.kind.rawValue)")
                     .onDisappear { actions.resignKey() }
                 } else {
                     PluginRunnerView(

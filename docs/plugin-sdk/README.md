@@ -11,5 +11,6 @@ swiftc -emit-library \
 ```
 
 插件入口类必须继承 `NSObject`，显式标注 `@objc(MyPlugin)`，并实现 `ToolboxNativePlugin`。
+`@objc` 类名在进程内必须全局唯一，建议使用带插件前缀的类名。
 
 宿主只会在插件被用户设为「完全信任」后 `dlopen` 这个 dylib。原生代码和宿主同进程运行，拥有进程权限，必须只加载可信插件。
