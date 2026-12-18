@@ -1030,9 +1030,6 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("工具箱 v\(update.currentVersion)")
                             .font(.system(size: 12, weight: .medium))
-                        Text("导入官方升级包即可更新，无需重新下载安装包。")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
                     SettingsGhostButton(title: "导入升级包…", symbol: "square.and.arrow.down") {
@@ -1040,33 +1037,19 @@ struct SettingsView: View {
                     }
                 }
 
-                Rectangle()
-                    .fill(palette.divider)
-                    .frame(height: 0.5)
-
                 if let rollbackVersion = update.rollbackVersion {
+                    Rectangle()
+                        .fill(palette.divider)
+                        .frame(height: 0.5)
                     HStack(alignment: .center, spacing: 10) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("可回滚到 v\(rollbackVersion)")
-                                .font(.system(size: 12, weight: .medium))
-                            Text("只保留最近一次更新；回滚后需重启。")
-                                .font(.system(size: 10))
-                                .foregroundStyle(.secondary)
-                        }
+                        Text("可回滚到 v\(rollbackVersion)")
+                            .font(.system(size: 12, weight: .medium))
                         Spacer(minLength: 8)
                         SettingsGhostButton(title: "回滚上一版", symbol: "arrow.uturn.backward") {
                             update.rollback()
                         }
                     }
-                } else {
-                    Text("暂无可回滚的更新。")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
                 }
-
-                Text("v4.x 小更新可回滚上一版；v5.0.0 大更新安装后不可回滚。")
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(.secondary)
 
                 if let last = update.state.history.last {
                     let action = last.action == "rollback" ? "回滚" : "安装"
