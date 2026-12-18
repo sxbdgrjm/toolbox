@@ -256,12 +256,16 @@ final class PluginStore: ObservableObject {
 
     /// 安装 zip 插件包：保留任意资源文件，优先保留旧的 values.json 与 output/。
     @discardableResult
-    func installPreparedPackage(_ prepared: PreparedPluginPackage) throws -> PluginManifest {
+    func installPreparedPackage(
+        _ prepared: PreparedPluginPackage,
+        preserveTrust: Bool = false
+    ) throws -> PluginManifest {
         let manifest = prepared.manifest
         try manifest.validate()
         ensureDirectory()
 
         let previousManifest = plugin(id: manifest.id)?.manifest
+        let wasTrusted = isTrusted(manifest.id)
         let target = directory.appendingPathComponent(manifest.id, isDirectory: true)
         let oldBackup = directory.appendingPathComponent(".old-\(UUID().uuidString)", isDirectory: true)
         var movedOld = false
@@ -320,6 +324,12 @@ final class PluginStore: ObservableObject {
                 defaults?.set(false, forKey: enabledKey(manifest.id))
             }
             defaults?.removeObject(forKey: trustedKey(manifest.id))
+            // 升级包安装：仅当旧版本已信任且新版本没有增加权限时保留信任。
+            if preserveTrust, wasTrusted, let previousManifest,
+               newPermissions.isSubset(of: Set(previousManifest.permissions)) {
+                defaults?.set(true, forKey: trustedKey(manifest.id))
+                trustedIDs.insert(manifest.id)
+            }
             pruneBackups(in: target)
             load()
             postChange()
@@ -332,6 +342,18 @@ final class PluginStore: ObservableObject {
             }
             throw error
         }
+    }
+
+    /// 升级包移除插件：移除程序文件与常规开关状态，保留 Keychain 和插件数据，方便回滚恢复。
+    func removeForUpdate(id: String) throws {
+        guard let installed = plugin(id: id) else { return }
+        try FileManager.default.removeItem(at: installed.directory)
+        defaults?.removeObject(forKey: enabledKey(id))
+        defaults?.removeObject(forKey: pinnedKey(id))
+        defaults?.removeObject(forKey: usedKey(id))
+        defaults?.removeObject(forKey: trustedKey(id))
+        load()
+        postChange()
     }
 
     func uninstall(id: String) throws {

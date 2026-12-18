@@ -22,6 +22,10 @@ ditto "$ROOT/build/ToolboxAgent.app" "$HELPER_DIR/ToolboxAgent.app"
 "$PB" -c "Set :CFBundleName Toolbox" "$APP/Contents/Info.plist"
 "$PB" -c "Set :CFBundleDisplayName 工具箱" "$APP/Contents/Info.plist"
 
+VERSION="$(tr -d '\n' < "$ROOT/VERSION")"
+"$PB" -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
+"$PB" -c "Set :CFBundleShortVersionString $VERSION" "$HELPER_DIR/ToolboxAgent.app/Contents/Info.plist"
+
 
 # 只保留单一输出；两个中间 App 产物清理掉
 rm -rf "$ROOT/build/ToolboxAgent.app" "$ROOT/build/ToolboxMain.app"

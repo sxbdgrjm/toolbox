@@ -78,6 +78,9 @@ enum SelfTest {
         if !testPluginPackage() { passed = false }
         if !testNativePluginRuntime() { passed = false }
         if !testNativeRestartDetection() { passed = false }
+        if !testUpdateSystem() { passed = false }
+        if !testUpdatePlugins() { passed = false }
+        if !testUpdateSignedBundle() { passed = false }
         if !testShellExecutor() { passed = false }
 
         renderPreviews()
@@ -1191,6 +1194,368 @@ enum SelfTest {
             print("[selftest] native restart detection -> FAIL \(error)")
             return false
         }
+    }
+
+    // MARK: - 升级包 / 回滚测试
+
+    private static func makeTestZip(directory: URL, output: URL) throws {
+        try? FileManager.default.removeItem(at: output)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        process.arguments = ["-qr", output.path, "."]
+        process.currentDirectoryURL = directory
+        process.standardInput = FileHandle.nullDevice
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        try process.run()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            let message = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            throw UpdateError.package("测试 zip 失败：\(message)")
+        }
+    }
+
+    private static func writeTestInfoPlist(at url: URL, version: String, build: String) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let plist: [String: Any] = [
+            "CFBundleIdentifier": "local.toolbox.update-test",
+            "CFBundleShortVersionString": version,
+            "CFBundleVersion": build,
+            "CFBundleName": "Toolbox",
+        ]
+        let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try data.write(to: url, options: .atomic)
+    }
+
+    private static func makeUpdatePackage(
+        root: URL,
+        appBundle: URL,
+        version: String,
+        marker: String,
+        migrations: [UpdateMigration] = [],
+        pluginZips: [URL] = [],
+        removePlugins: [String]? = nil,
+        minVersion: String? = nil,
+        extraFiles: [UpdateFileSpec] = []
+    ) throws -> (URL, UpdateManifest) {
+        let name = "update-\(version)"
+        let pkg = root.appendingPathComponent(name, isDirectory: true)
+        try? FileManager.default.removeItem(at: pkg)
+        try FileManager.default.createDirectory(at: pkg.appendingPathComponent("payload"), withIntermediateDirectories: true)
+        let markerURL = pkg.appendingPathComponent("payload/marker.txt")
+        try marker.write(to: markerURL, atomically: true, encoding: .utf8)
+        let markerHash = try UpdatePackage.sha256Hex(of: markerURL)
+        var files = [UpdateFileSpec(source: "payload/marker.txt", target: "Contents/Resources/marker.txt", sha256: markerHash)]
+        files.append(contentsOf: extraFiles)
+        var plugins: [UpdatePluginSpec] = []
+        if !pluginZips.isEmpty {
+            try FileManager.default.createDirectory(at: pkg.appendingPathComponent("plugins"), withIntermediateDirectories: true)
+            for (index, zip) in pluginZips.enumerated() {
+                let destination = pkg.appendingPathComponent("plugins/p\(index).zip")
+                try FileManager.default.copyItem(at: zip, to: destination)
+                plugins.append(UpdatePluginSpec(source: "plugins/p\(index).zip", sha256: try UpdatePackage.sha256Hex(of: destination)))
+            }
+        }
+        let manifest = UpdateManifest(
+            format: UpdateManifest.formatName,
+            formatVersion: 1,
+            version: version,
+            build: nil,
+            name: "Toolbox \(version)",
+            notes: "test",
+            createdAt: "2026-12-18",
+            minVersion: minVersion,
+            files: files,
+            plugins: plugins.isEmpty ? nil : plugins,
+            removePlugins: removePlugins,
+            migrations: migrations.isEmpty ? nil : migrations
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(manifest).write(to: pkg.appendingPathComponent("update.json"))
+        let output = root.appendingPathComponent("\(name).toolboxupdate.zip")
+        try makeTestZip(directory: pkg, output: output)
+        return (output, manifest)
+    }
+
+    @MainActor
+    private static func testUpdateSystem() -> Bool {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("toolbox-update-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = root.appendingPathComponent("Toolbox.app", isDirectory: true)
+        let suite = "toolbox.update.test.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { return false }
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        do {
+            try FileManager.default.createDirectory(at: app.appendingPathComponent("Contents/Resources"), withIntermediateDirectories: true)
+            try writeTestInfoPlist(
+                at: app.appendingPathComponent("Contents/Info.plist"),
+                version: "4.0.0",
+                build: "400"
+            )
+            try "4.0.0".write(to: app.appendingPathComponent("Contents/Resources/marker.txt"), atomically: true, encoding: .utf8)
+            let support = root.appendingPathComponent("support", isDirectory: true)
+            let jsonURL = support.appendingPathComponent("modules/test/data.json")
+            try FileManager.default.createDirectory(at: jsonURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try #"{"a":{"b":"old"},"keep":1}"#.write(to: jsonURL, atomically: true, encoding: .utf8)
+            defaults.set("old", forKey: "updateTestKey")
+            let manager = UpdateManager(appBundle: app, supportDirectory: support, defaults: defaults, signApp: false)
+
+            let migrations: [UpdateMigration] = [
+                UpdateMigration(target: .defaults, op: .set, key: "updateTestKey", path: nil, file: nil, from: nil, to: nil, value: .string("new")),
+                UpdateMigration(target: .json, op: .set, key: nil, path: "a.b", file: "modules/test/data.json", from: nil, to: nil, value: .string("new")),
+            ]
+
+            var ok = manager.currentVersion == "4.0.0"
+            let v401URL = try makeUpdatePackage(root: root, appBundle: app, version: "4.0.1", marker: "4.0.1", migrations: migrations).0
+            let p401 = try UpdatePackage.prepare(from: v401URL)
+            defer { UpdatePackage.cleanup(p401) }
+            let plan = try manager.plan(for: p401.manifest)
+            ok = ok && plan.rollbackable && !plan.isMajor && plan.currentVersion == "4.0.0" && plan.newVersion == "4.0.1"
+            var state = try manager.apply(p401, installPlugin: { _ in }, removePlugin: { _ in })
+            ok = ok && state.currentVersion == "4.0.1" && manager.currentVersion == "4.0.1"
+                && (try? String(contentsOf: app.appendingPathComponent("Contents/Resources/marker.txt"), encoding: .utf8)) == "4.0.1"
+                && defaults.string(forKey: "updateTestKey") == "new"
+            if let data = try? Data(contentsOf: jsonURL),
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let a = obj["a"] as? [String: Any] {
+                ok = ok && (a["b"] as? String) == "new"
+            } else { ok = false }
+            ok = ok && state.rollback?.previousVersion == "4.0.0"
+            let rollbackState = try manager.rollback()
+            ok = ok && rollbackState.currentVersion == "4.0.0" && manager.currentVersion == "4.0.0"
+                && rollbackState.rollback == nil
+                && (try? String(contentsOf: app.appendingPathComponent("Contents/Resources/marker.txt"), encoding: .utf8)) == "4.0.0"
+                && defaults.string(forKey: "updateTestKey") == "old"
+            if let data = try? Data(contentsOf: jsonURL),
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let a = obj["a"] as? [String: Any] {
+                ok = ok && (a["b"] as? String) == "old" && (obj["keep"] as? Int) == 1
+            } else { ok = false }
+            var secondRollbackRejected = false
+            do { _ = try manager.rollback() } catch { secondRollbackRejected = true }
+            ok = ok && secondRollbackRejected
+
+            // 迁移中途失败：自动恢复 app、默认值和 JSON 文件
+            let failingMigrations: [UpdateMigration] = [
+                UpdateMigration(target: .defaults, op: .set, key: "updateTestKey", path: nil, file: nil, from: nil, to: nil, value: .string("broken")),
+                UpdateMigration(target: .json, op: .remove, key: nil, path: "a", file: "modules/test/missing.json", from: nil, to: nil, value: nil),
+            ]
+            let badURL = try makeUpdatePackage(root: root, appBundle: app, version: "4.0.9", marker: "4.0.9", migrations: failingMigrations).0
+            let badPrepared = try UpdatePackage.prepare(from: badURL)
+            defer { UpdatePackage.cleanup(badPrepared) }
+            var failedApplyRejected = false
+            do { _ = try manager.apply(badPrepared, installPlugin: { _ in }, removePlugin: { _ in }) } catch { failedApplyRejected = true }
+            let badRolledBack = manager.currentVersion == "4.0.0"
+                && (try? String(contentsOf: app.appendingPathComponent("Contents/Resources/marker.txt"), encoding: .utf8)) == "4.0.0"
+                && defaults.string(forKey: "updateTestKey") == "old"
+                && manager.loadState().rollback == nil
+            ok = ok && failedApplyRejected && badRolledBack
+
+            // 4.0.1 -> 4.1.0 只保留 4.0.1 回滚点
+            let p401b = try UpdatePackage.prepare(from: v401URL)
+            defer { UpdatePackage.cleanup(p401b) }
+            _ = try manager.apply(p401b, installPlugin: { _ in }, removePlugin: { _ in })
+            let v410URL = try makeUpdatePackage(root: root, appBundle: app, version: "4.1.0", marker: "4.1.0").0
+            let p410 = try UpdatePackage.prepare(from: v410URL)
+            defer { UpdatePackage.cleanup(p410) }
+            state = try manager.apply(p410, installPlugin: { _ in }, removePlugin: { _ in })
+            ok = ok && state.rollback?.previousVersion == "4.0.1"
+            let rb = try manager.rollback()
+            ok = ok && rb.currentVersion == "4.0.1" && manager.currentVersion == "4.0.1"
+
+            // 5.0.0 大更新不可回滚
+            let v500URL = try makeUpdatePackage(root: root, appBundle: app, version: "5.0.0", marker: "5.0.0").0
+            let p500 = try UpdatePackage.prepare(from: v500URL)
+            defer { UpdatePackage.cleanup(p500) }
+            state = try manager.apply(p500, installPlugin: { _ in }, removePlugin: { _ in })
+            ok = ok && state.rollback == nil && state.history.last?.major == true && manager.currentVersion == "5.0.0"
+                && !FileManager.default.fileExists(atPath: manager.rollbackDirectory.path)
+            var majorRollbackRejected = false
+            do { _ = try manager.rollback() } catch { majorRollbackRejected = true }
+            ok = ok && majorRollbackRejected
+
+            var downgradeRejected = false
+            do {
+                let old = try UpdatePackage.prepare(from: v401URL)
+                defer { UpdatePackage.cleanup(old) }
+                _ = try manager.plan(for: old.manifest)
+            } catch { downgradeRejected = true }
+            ok = ok && downgradeRejected
+
+            // 哈希篡改 / 路径越界
+            let tamperedURL = try makeUpdatePackage(root: root, appBundle: app, version: "5.0.1", marker: "x").0
+            let tamperedPkg = root.appendingPathComponent("update-5.0.1")
+            try "tampered".write(to: tamperedPkg.appendingPathComponent("payload/marker.txt"), atomically: true, encoding: .utf8)
+            try makeTestZip(directory: tamperedPkg, output: tamperedURL)
+            var hashRejected = false
+            do { _ = try UpdatePackage.prepare(from: tamperedURL) } catch { hashRejected = true }
+            ok = ok && hashRejected
+            ok = ok && !UpdatePackage.isSafeRelative("../evil") && !UpdatePackage.isSafeRelative("/tmp/x")
+            ok = ok && UpdatePackage.isSafeRelative("payload/marker.txt")
+
+            print("[selftest] update system -> \(ok ? "OK" : "FAIL") (rollback=\(rollbackState.currentVersion), majorNoRollback=\(majorRollbackRejected), hash=\(hashRejected))")
+            return ok
+        } catch {
+            print("[selftest] update system -> FAIL \(error)")
+            return false
+        }
+    }
+
+    private static func makeSimplePluginPackage(root: URL, version: String, title: String) throws -> URL {
+        let dir = root.appendingPathComponent("plugin-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let manifest = """
+        {
+          "schemaVersion": 1,
+          "id": "com.example.update-test",
+          "name": "\(title)",
+          "version": "\(version)",
+          "permissions": [],
+          "fields": [],
+          "actions": [{"id": "s", "title": "Show", "kind": "show_text", "text": "\(title)"}]
+        }
+        """
+        try manifest.write(to: dir.appendingPathComponent("plugin.json"), atomically: true, encoding: .utf8)
+        let out = root.appendingPathComponent("plugin-\(UUID().uuidString).zip")
+        try makeTestZip(directory: dir, output: out)
+        return out
+    }
+
+    @MainActor
+    private static func testUpdatePlugins() -> Bool {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("toolbox-update-plugin-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = root.appendingPathComponent("Toolbox.app", isDirectory: true)
+        let support = root.appendingPathComponent("support", isDirectory: true)
+        let pluginStore = PluginStore(directory: support.appendingPathComponent("plugins", isDirectory: true), observesChanges: false)
+        guard let pluginDefaults = UserDefaults(suiteName: SharedKeys.suiteName) else { return false }
+        defer {
+            for suffix in ["enabled", "pinned", "lastUsedAt", "trusted"] {
+                pluginDefaults.removeObject(forKey: "plugin.com.example.update-test.\(suffix)")
+            }
+        }
+        do {
+            try FileManager.default.createDirectory(at: app.appendingPathComponent("Contents/Resources"), withIntermediateDirectories: true)
+            try writeTestInfoPlist(at: app.appendingPathComponent("Contents/Info.plist"), version: "4.0.0", build: "400")
+            try "4.0.0".write(to: app.appendingPathComponent("Contents/Resources/marker.txt"), atomically: true, encoding: .utf8)
+            let manager = UpdateManager(appBundle: app, supportDirectory: support, defaults: pluginDefaults, signApp: false)
+
+            let pluginV1 = try makeSimplePluginPackage(root: root, version: "1.0.0", title: "Update Plugin v1")
+            let p1 = try PluginPackage.prepare(from: pluginV1)
+            defer { PluginPackage.cleanup(p1) }
+            _ = try pluginStore.installPreparedPackage(p1)
+            pluginStore.setTrusted("com.example.update-test", true)
+            let pluginV2 = try makeSimplePluginPackage(root: root, version: "1.1.0", title: "Update Plugin v2")
+            let updateURL = try makeUpdatePackage(root: root, appBundle: app, version: "4.0.2", marker: "4.0.2", pluginZips: [pluginV2]).0
+            let prepared = try UpdatePackage.prepare(from: updateURL)
+            defer { UpdatePackage.cleanup(prepared) }
+            let state = try manager.apply(
+                prepared,
+                installPlugin: { package in
+                    _ = try pluginStore.installPreparedPackage(package, preserveTrust: true)
+                },
+                removePlugin: { id in
+                    try pluginStore.uninstall(id: id)
+                },
+                refreshPlugins: { pluginStore.load() }
+            )
+            var ok = pluginStore.plugin(id: "com.example.update-test")?.manifest.version == "1.1.0"
+                && pluginStore.isTrusted("com.example.update-test")
+                && state.rollback?.previousVersion == "4.0.0"
+            _ = try manager.rollback { pluginStore.load() }
+            ok = ok && pluginStore.plugin(id: "com.example.update-test")?.manifest.version == "1.0.0"
+                && pluginStore.isTrusted("com.example.update-test")
+
+            // 升级移除插件 + 回滚恢复（插件数据与信任状态）
+            let removeURL = try makeUpdatePackage(
+                root: root, appBundle: app, version: "4.0.3", marker: "4.0.3",
+                removePlugins: ["com.example.update-test"]
+            ).0
+            let removePrepared = try UpdatePackage.prepare(from: removeURL)
+            defer { UpdatePackage.cleanup(removePrepared) }
+            _ = try manager.apply(
+                removePrepared,
+                installPlugin: { _ in },
+                removePlugin: { id in try pluginStore.removeForUpdate(id: id) },
+                refreshPlugins: { pluginStore.load() }
+            )
+            let removed = pluginStore.plugin(id: "com.example.update-test") == nil
+            _ = try manager.rollback { pluginStore.load() }
+            let restoredVersion = pluginStore.plugin(id: "com.example.update-test")?.manifest.version
+            let restoredTrust = pluginStore.isTrusted("com.example.update-test")
+            let restored = restoredVersion == "1.0.0" && restoredTrust
+            ok = ok && removed && restored
+            print("[selftest] update plugins/trust -> \(ok ? "OK" : "FAIL") (remove=\(removed), restore=\(restored), version=\(restoredVersion ?? "nil"), trust=\(restoredTrust))")
+            return ok
+        } catch {
+            print("[selftest] update plugins/trust -> FAIL \(error)")
+            return false
+        }
+    }
+
+    private static func testUpdateSignedBundle() -> Bool {
+        let sourceApp = HostPaths.appBundle
+        guard FileManager.default.fileExists(atPath: sourceApp.appendingPathComponent("Contents/Info.plist").path) else {
+            print("[selftest] update signed bundle -> SKIP")
+            return true
+        }
+        let current = (try? PropertyListSerialization.propertyList(
+            from: Data(contentsOf: sourceApp.appendingPathComponent("Contents/Info.plist")),
+            format: nil
+        ) as? [String: Any])?["CFBundleShortVersionString"] as? String ?? "4.0.0"
+        guard let semver = SemVer(current) else { return false }
+        let next = "\(semver.major).\(semver.minor).\(semver.patch + 1)"
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("toolbox-update-sign-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = root.appendingPathComponent("Toolbox.app", isDirectory: true)
+        let suite = "toolbox.update.sign.test.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { return false }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: sourceApp, to: app)
+            let manager = UpdateManager(
+                appBundle: app,
+                supportDirectory: root.appendingPathComponent("support", isDirectory: true),
+                defaults: defaults,
+                signApp: true
+            )
+            let updateURL = try makeUpdatePackage(root: root, appBundle: app, version: next, marker: "signed-\(next)").0
+            let prepared = try UpdatePackage.prepare(from: updateURL)
+            defer { UpdatePackage.cleanup(prepared) }
+            let state = try manager.apply(prepared, installPlugin: { _ in }, removePlugin: { _ in })
+            let appliedOK = state.currentVersion == next && manager.currentVersion == next
+                && Self.verifyCodesign(app)
+            let rolled = try manager.rollback()
+            let rollbackOK = rolled.currentVersion == current && manager.currentVersion == current
+                && Self.verifyCodesign(app)
+            let ok = appliedOK && rollbackOK
+            print("[selftest] update signed bundle -> \(ok ? "OK" : "FAIL") (apply=\(appliedOK), rollback=\(rollbackOK))")
+            return ok
+        } catch {
+            print("[selftest] update signed bundle -> FAIL \(error)")
+            return false
+        }
+    }
+
+    private static func verifyCodesign(_ app: URL) -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        process.arguments = ["--verify", "--deep", "--strict", app.path]
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+            process.waitUntilExit()
+            return process.terminationStatus == 0
+        } catch { return false }
     }
 
     private static func testShellExecutor() -> Bool {

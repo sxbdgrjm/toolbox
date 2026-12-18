@@ -199,7 +199,7 @@ def main():
 
     meta = doc.add_paragraph()
     meta.paragraph_format.space_after = Pt(14)
-    set_run(meta.add_run("版本 2.0 · 2026-11-26 · 适用于工具箱 v0.5+"), size=9.5, color=MUTED)
+    set_run(meta.add_run("版本 2.1 · 2026-12-18 · 适用于工具箱 v4.0.0+"), size=9.5, color=MUTED)
 
     rule = doc.add_paragraph()
     rule.paragraph_format.space_after = Pt(12)

@@ -348,6 +348,7 @@ struct SettingsView: View {
     @StateObject private var visibility = VisibilityTracker()
     @StateObject private var keyStatus = AIKeyStatusTracker()
     @StateObject private var pluginStore = PluginStore.shared
+    @StateObject private var update = UpdateController()
     @State private var pluginStatus = ""
     @State private var restartPromptShown = false
     @StateObject private var panelState = PanelStateTracker()
@@ -403,12 +404,13 @@ struct SettingsView: View {
                 MainAppDelegate.openSettingsWindow = { [openWindow] in openWindow(id: "settings") }
             }
             loadState()
+            update.refresh()
         }
         .onReceive(panelState.$revision) { _ in
             reloadAppearanceState()
         }
         .onChange(of: pluginStore.nativePluginChanged) { _, changed in
-            guard changed, !restartPromptShown else { return }
+            guard changed, !restartPromptShown, !update.isUpdating else { return }
             restartPromptShown = true
             presentRestartPrompt()
         }
@@ -464,7 +466,7 @@ struct SettingsView: View {
                 HStack(spacing: 7) {
                     Text("工具箱")
                         .font(.system(size: 20, weight: .bold))
-                    Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.3.0")")
+                    Text("v\(update.currentVersion)")
                         .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 6)
@@ -557,6 +559,7 @@ struct SettingsView: View {
                 appearanceSection
                 moduleSection
                 pluginSection
+                versionSection
                 panelSection
                 aiSection
                 dataSection
@@ -1004,6 +1007,84 @@ struct SettingsView: View {
 
     // MARK: AI
 
+    // MARK: 版本管理
+
+    private var versionSection: some View {
+        SettingsSectionCard(
+            symbol: "arrow.triangle.2.circlepath",
+            title: "版本管理",
+            subtitle: "升级包 · 回滚",
+            tint: accent
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 10) {
+                    SettingsIconTile(
+                        symbol: "shippingbox.fill",
+                        gradient: [Color(hex: 0x0EA5E9), Color(hex: 0x6366F1)],
+                        size: 30,
+                        symbolSize: 13,
+                        symbolColor: .white,
+                        borderColor: .white.opacity(0.24),
+                        glowOpacity: 0.28
+                    )
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("工具箱 v\(update.currentVersion)")
+                            .font(.system(size: 12, weight: .medium))
+                        Text("导入官方升级包即可更新，无需重新下载安装包。")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    SettingsGhostButton(title: "导入升级包…", symbol: "square.and.arrow.down") {
+                        importPackageOrUpdate()
+                    }
+                }
+
+                Rectangle()
+                    .fill(palette.divider)
+                    .frame(height: 0.5)
+
+                if let rollbackVersion = update.rollbackVersion {
+                    HStack(alignment: .center, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("可回滚到 v\(rollbackVersion)")
+                                .font(.system(size: 12, weight: .medium))
+                            Text("只保留最近一次更新；回滚后需重启。")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        SettingsGhostButton(title: "回滚上一版", symbol: "arrow.uturn.backward") {
+                            update.rollback()
+                        }
+                    }
+                } else {
+                    Text("暂无可回滚的更新。")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                }
+
+                Text("v4.x 小更新可回滚上一版；v5.0.0 大更新安装后不可回滚。")
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(.secondary)
+
+                if let last = update.state.history.last {
+                    let action = last.action == "rollback" ? "回滚" : "安装"
+                    Text("最近记录：\(action) v\(last.version)")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                }
+
+                if !update.status.isEmpty {
+                    Text(update.status)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
     private var pluginSection: some View {
         SettingsSectionCard(
             symbol: "puzzlepiece.extension.fill",
@@ -1023,8 +1104,8 @@ struct SettingsView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 8)
-                    SettingsGhostButton(title: "导入插件包…", symbol: "square.and.arrow.down") {
-                        importPlugin()
+                    SettingsGhostButton(title: "导入插件 / 升级包…", symbol: "square.and.arrow.down") {
+                        importPackageOrUpdate()
                     }
                     SettingsGhostButton(title: "打开目录", symbol: "folder") {
                         try? FileManager.default.createDirectory(
@@ -1036,7 +1117,7 @@ struct SettingsView: View {
                 }
 
                 if pluginStore.plugins.isEmpty {
-                    Text("还没有插件。点「导入插件包…」选择开发者发给你的压缩包即可。")
+                    Text("还没有插件。点「导入插件 / 升级包…」选择插件包或升级包即可。")
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1151,14 +1232,18 @@ struct SettingsView: View {
         }
     }
 
-    private func importPlugin() {
+    private func importPackageOrUpdate() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = [.zip]
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        importZipPlugin(url)
+        if UpdatePackage.looksLikeUpdate(url) {
+            update.importPackage(from: url)
+        } else {
+            importZipPlugin(url)
+        }
     }
 
     private func importZipPlugin(_ url: URL) {

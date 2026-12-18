@@ -19,7 +19,9 @@ toolbox/
 │   │   ├── DesignSystem.swift  # IconTile / PillButton / cardSurface
 │   │   ├── SharedKeys.swift    # UserDefaults suite + 通知名
 │   │   ├── ModuleCatalog.swift # 内置六模块目录（单一事实源）
-│   │   ├── PluginManifest.swift# 插件协议 v1 + 校验
+│   │   ├── UpdatePackage.swift
+│   ├── UpdateManager.swift
+│   ├── PluginManifest.swift# 插件协议 v1 + 校验
 │   │   ├── PluginStore.swift   # 插件安装/启停/导出/加载
 │   │   ├── PluginScript.swift  # 插件文本处理指令（script 动作）
 │   │   ├── PluginNetworkPolicy.swift # 插件 HTTP 边界（IP/DNS）
@@ -173,6 +175,16 @@ PanelView 点击插件卡片
 6. 文档：更新 `PLUGIN-SPEC.md`、`PLUGIN-AUTHORING-GUIDE.md`，重新生成 Word，更新 `DEVLOG.md`。
 
 插件开发者教程见 [插件开发手册](PLUGIN-AUTHORING-GUIDE.md)，不要在这份手册里写面向普通用户的步骤。
+
+## 6.5 升级包系统（v4.0.0）
+
+- `Apps/Shared/UpdatePackage.swift`：SemVer、`update.json` 模型、安全 zip 解压、哈希/路径/版本/迁移校验；`looksLikeUpdate` 用于和插件 zip 共入口区分；
+- `Apps/Shared/UpdateManager.swift`：`plan` → 快照 `Toolbox.app`/插件目录/迁移数据 → 应用 core 文件（只允许 `Contents/`）→ 安装插件（`preserveTrust`）→ 应用迁移 → 改 Info.plist 版本 → codesign+verify → 记录状态；失败恢复；`rollback` 恢复快照；
+- 状态：`~/Library/Application Support/Toolbox/updates/state.json`；回滚快照：`updates/rollback/`（只保留一个）；大更新（major 增加）清除回滚；
+- `Apps/ToolboxMain/Sources/UpdateController.swift`：设置页版本管理、确认弹窗、重启提示；`UpdateManager` 不依赖 UI；
+- 升级包内插件禁止 `postInstall`；`removePlugins` 走 `PluginStore.removeForUpdate`（保留数据和 Keychain 以便回滚）；
+- 规范：[UPGRADE-PACKAGE.md](UPGRADE-PACKAGE.md)；生成工具：`tools/make_update_package.py`；
+- 测试：SelfTest 的 `update system` / `update plugins/trust` / `update signed bundle` 覆盖哈希、版本、回滚、迁移、失败恢复与真实 codesign 更新。
 
 ## 7. UI 规范
 

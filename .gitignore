@@ -30,3 +30,6 @@ tools/promo/sfx.wav
 tools/promo/remux
 
 build
+
+# 本地编辑器配置
+.vscode/
