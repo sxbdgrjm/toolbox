@@ -413,6 +413,7 @@ my-plugin.zip
 ```
 
 - `plugin.json` 必须在包根目录（或只有一个顶层目录时放在该目录内）；
+- 通过 Toolbox 升级包分发插件时，插件包不得带 `postInstall`；升级包内插件更新保留信任仅在权限未增加时成立；详见 [UPGRADE-PACKAGE.md](UPGRADE-PACKAGE.md)；
 - 任意文件类型都会原样解压到插件目录，可用 `{{plugin_dir}}` 访问；
 - 限制：zip ≤ 50MB、解压后 ≤ 100MB、文件数 ≤ 2000；拒绝 `..`、绝对路径、符号链接；
 - 包内 `postInstall` 指向的脚本只有在**导入时勾选完全信任**才会执行，需要声明 `shell` 权限；按扩展名选择解释器（`.py`→python3、`.js`→node、`.swift`→swift、`.rb`→ruby，其他按 sh），可用于编译 Swift、复制资源或修改宿主文件；

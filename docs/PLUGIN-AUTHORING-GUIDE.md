@@ -3,7 +3,7 @@
 > 给做插件的人：不需要改工具箱源代码，也不需要 Xcode。
 > 一个插件就是一个 **zip 包**，里面有 `plugin.json`、脚本和资源文件；工具箱导入后渲染界面、执行脚本。
 >
-> 协议完整字段：[PLUGIN-SPEC.md](PLUGIN-SPEC.md) · 示例包：[docs/plugins/](plugins/) · Word 版：[PLUGIN-AUTHORING-GUIDE.docx](PLUGIN-AUTHORING-GUIDE.docx)
+> 协议完整字段：[PLUGIN-SPEC.md](PLUGIN-SPEC.md) · 升级包规范：[UPGRADE-PACKAGE.md](UPGRADE-PACKAGE.md) · 示例包：[docs/plugins/](plugins/) · Word 版：[PLUGIN-AUTHORING-GUIDE.docx](PLUGIN-AUTHORING-GUIDE.docx)
 
 ---
 
@@ -287,6 +287,17 @@ swiftc -emit-library -o native/MyNativePlugin.dylib \
 原生插件在完全信任后才会加载，和宿主同进程执行；一个 dylib 可以通过多个 `native.modules` 提供多张首页卡片。`entryClass` 必须是全局唯一类名，建议带插件前缀（同名类会被拒绝）。当前只支持 arm64，不做崩溃隔离——插件崩溃会导致面板/Agent 退出，只加载自己信任的插件。
 
 更新/替换原生插件后，设置页会检测到 dylib 变化并询问是否重启工具箱；点「现在重启」会同时重启设置 App 和 Agent，选「稍后」则本次不再提醒。
+
+## 5.6 通过升级包发布插件更新
+
+Toolbox v4.0.0+ 的升级包可以带 `plugins/*.zip`，一次更新同时升级多个插件：
+
+- 升级包格式见 [UPGRADE-PACKAGE.md](UPGRADE-PACKAGE.md)；
+- 升级包里的插件 zip **不能带 `postInstall`**（升级包按声明式规则执行，不跑安装脚本）；
+- 新插件默认停用，需要用户自行开启；已有插件更新时，若旧版本已信任且权限没有增加，会保留信任；权限增加则要求重新信任；
+- 原生插件同样可以随升级包更新；更新后需要重启工具箱（升级确认/重启流程会处理）；
+- 回滚会恢复更新前的插件文件及 enabled / pinned / trusted 状态；移除插件不会删 Keychain 密钥；
+- 插件版本（`plugin.json` 的 `version`）继续由作者自行维护；升级包的版本号是 Toolbox 的 `version`。
 
 ## 6. 自由布局（layout）
 

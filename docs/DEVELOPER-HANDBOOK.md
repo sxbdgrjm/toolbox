@@ -14,42 +14,58 @@
 ```
 toolbox/
 ├── Apps/
-│   ├── Shared/                 # 两个 target 共享
-│   │   ├── Theme.swift         # ThemeKind / ThemeTokens / PanelMetrics
-│   │   ├── DesignSystem.swift  # IconTile / PillButton / cardSurface
-│   │   ├── SharedKeys.swift    # UserDefaults suite + 通知名
-│   │   ├── ModuleCatalog.swift # 内置六模块目录（单一事实源）
-│   │   ├── UpdatePackage.swift
-│   ├── UpdateManager.swift
-│   ├── PluginManifest.swift# 插件协议 v1 + 校验
-│   │   ├── PluginStore.swift   # 插件安装/启停/导出/加载
-│   │   ├── PluginScript.swift  # 插件文本处理指令（script 动作）
-│   │   ├── PluginNetworkPolicy.swift # 插件 HTTP 边界（IP/DNS）
-│   │   ├── AIConfig.swift      # AI 配置 + 地址归一化
-│   │   ├── StoreFile.swift     # schemaVersion 信封 + 损坏备份
-│   │   └── Permissions.swift / Keychain.swift
-│   ├── ToolboxAgent/           # LSUIElement 常驻 + 悬浮面板
+│   ├── Shared/                      # 两个 target 共享
+│   │   ├── Theme.swift              # ThemeKind / ThemeTokens / PanelMetrics
+│   │   ├── DesignSystem.swift       # IconTile / PillButton / cardSurface
+│   │   ├── SharedKeys.swift         # UserDefaults suite + 通知名
+│   │   ├── ModuleCatalog.swift      # 内置六模块目录
+│   │   ├── UpdatePackage.swift      # 升级包格式、SemVer、安全解压与校验
+│   │   ├── UpdateManager.swift      # 升级应用、快照、回滚、声明式迁移
+│   │   ├── PluginManifest.swift     # 插件协议 v1 + 校验
+│   │   ├── PluginStore.swift        # 插件安装/启停/信任/导出/加载
+│   │   ├── PluginPackage.swift      # zip 安全解压与导出
+│   │   ├── PluginScript.swift       # 插件文本处理指令（script 动作）
+│   │   ├── PluginShellRunner.swift  # 插件/脚本/安装钩子的 shell runner
+│   │   ├── PluginNetworkPolicy.swift# 插件 HTTP 边界（IP/DNS）
+│   │   ├── NativePluginSDK.swift    # 原生插件协议（ToolboxNativePlugin）
+│   │   ├── AIConfig.swift           # AI 配置 + 地址归一化
+│   │   ├── StoreFile.swift          # schemaVersion 信封 + 损坏备份
+│   │   ├── AppRestart.swift         # 结束设置 App + Agent 并重开
+│   │   └── Permissions.swift / Keychain.swift / HostPaths.swift
+│   ├── ToolboxAgent/                # LSUIElement 常驻 + 悬浮面板
 │   │   └── Sources/
 │   │       ├── PanelController.swift  # 窗口、拖动、缩放、粘贴、通知
 │   │       ├── PanelView.swift        # 首页网格 / 模块页 / 管理态
-│   │       ├── Models.swift           # PanelModel / PanelActions / ModuleKind 扩展
+│   │       ├── Models.swift           # PanelModel / PanelActions / ModuleKind
 │   │       ├── PluginRunnerView.swift # 插件运行器（布局/字段/动作）
-│   │       ├── PluginShellRunner.swift# 插件 shell 执行器（posix_spawn）
+│   │       ├── NativePluginHost.swift # 原生 dylib 加载/上下文/容器
+│   │       ├── SearchView.swift       # 全局搜索（含插件模块）
 │   │       ├── AIChatView.swift / AIService.swift / MarkdownView.swift
 │   │       ├── Alarm* / Timer* / Paste* / Launcher*
-│   │       └── SelfTest.swift         # 无 GUI 自检 + 预览图
-│   └── ToolboxMain/            # 设置窗口
-│       └── Sources/ToolboxMainApp.swift
+│   │       └── SelfTest.swift         # 无 GUI 自检 + 升级/原生/插件回归
+│   └── ToolboxMain/                  # 设置窗口
+│       └── Sources/
+│           ├── ToolboxMainApp.swift   # 设置界面、插件导入
+│           ├── UpdateController.swift # 升级包导入/回滚/合并弹窗
+│           ├── MainPreview.swift / SettingsDesign.swift / PanelLauncher.swift
 ├── docs/
-│   ├── PLUGIN-SPEC.md          # 插件协议
-│   ├── DEVELOPER-HANDBOOK.md   # 本文
-│   ├── history/                # 历史审查归档
-│   ├── research/               # 调研笔记
-│   └── assets/                 # 预览图
+│   ├── PLUGIN-SPEC.md               # 插件协议
+│   ├── PLUGIN-AUTHORING-GUIDE.md    # 插件开发手册（Word 由脚本生成）
+│   ├── UPGRADE-PACKAGE.md           # 升级包规范
+│   ├── plugin-sdk/                  # 原生插件 SDK 与编译说明
+│   ├── DEVELOPER-HANDBOOK.md        # 本文
+│   ├── history/ / research/ / assets/
+├── tools/
+│   ├── make_update_package.py       # 生成 .toolboxupdate.zip
+│   ├── build_plugin_guide_docx.py   # Markdown → Word
+│   └── promo/
+├── VERSION                          # 单一版本源（build-app 写入 Info.plist）
+├── CHANGELOG.md
+├── README.md / DEVLOG.md
 ├── build-app.sh / run-app.sh
 ├── build-agent.sh / build-main.sh / install-apps.sh
-├── project.yml                 # xcodegen 唯一事实源
-└── DEVLOG.md
+├── project.yml                      # IDE 参考；发布以 build-app.sh 为准
+└── build -> ~/Library/Caches/ToolboxBuild
 ```
 
 ## 2. 进程与生命周期
@@ -93,7 +109,7 @@ build/Toolbox.app/Contents/Library/Helper/ToolboxAgent.app/Contents/MacOS/Toolbo
 
 - 构建产物经 `build` 软链到 `~/Library/Caches/ToolboxBuild`，避开 Desktop 的 Finder 元数据破坏签名。
 - Xcode 工程：`project.yml` 仍保留双 target 供 IDE 开发；**发布/安装以 `build-app.sh` 组装的单一 Toolbox.app 为准**。
-- `--self-test` 覆盖：面板尺寸/正方形、主题、AI 会话隔离、旧数据迁移、闹钟过去时间、粘贴结果、baseURL、插件协议、布局/脚本、网络策略、流程/升级、示例插件、Shell 执行器、计算器百分比、导出不含 Key 等。
+- `--self-test` 覆盖：面板尺寸/正方形、主题、AI 会话隔离、旧数据迁移、闹钟过去时间、粘贴结果、baseURL、插件协议、布局/脚本、网络策略、流程/升级、示例插件、原生插件加载、升级包/回滚/trust/签名、Shell 执行器、计算器百分比、导出不含 Key 等。
 - 自检进程会设 `TOOLBOX_DISABLE_KEYCHAIN=1`，避免 ad-hoc 重签后 Keychain ACL 弹窗卡住无 GUI 进程；正常 App 仍走 Keychain。
 
 ## 5. 新增一个内置模块
@@ -176,13 +192,15 @@ PanelView 点击插件卡片
 
 插件开发者教程见 [插件开发手册](PLUGIN-AUTHORING-GUIDE.md)，不要在这份手册里写面向普通用户的步骤。
 
-## 6.5 升级包系统（v4.0.0）
+## 6.5 升级包系统（v4.0.0 / v4.0.1）
 
 - `Apps/Shared/UpdatePackage.swift`：SemVer、`update.json` 模型、安全 zip 解压、哈希/路径/版本/迁移校验；`looksLikeUpdate` 用于和插件 zip 共入口区分；
 - `Apps/Shared/UpdateManager.swift`：`plan` → 快照 `Toolbox.app`/插件目录/迁移数据 → 应用 core 文件（只允许 `Contents/`）→ 安装插件（`preserveTrust`）→ 应用迁移 → 改 Info.plist 版本 → codesign+verify → 记录状态；失败恢复；`rollback` 恢复快照；
 - 状态：`~/Library/Application Support/Toolbox/updates/state.json`；回滚快照：`updates/rollback/`（只保留一个）；大更新（major 增加）清除回滚；
-- `Apps/ToolboxMain/Sources/UpdateController.swift`：设置页版本管理、确认弹窗、重启提示；`UpdateManager` 不依赖 UI；
-- 升级包内插件禁止 `postInstall`；`removePlugins` 走 `PluginStore.removeForUpdate`（保留数据和 Keychain 以便回滚）；
+- `Apps/ToolboxMain/Sources/UpdateController.swift`：设置页版本管理；v4.0.1 起安装确认合并重启选择「安装并重启 / 仅安装 / 取消」、回滚「回滚并重启 / 仅回滚 / 取消」，不再弹第二次重启框；`isUpdating` 期间抑制原生插件重复提示；界面不写死版本规则，只按当前状态/`plan.isMajor` 动态显示；`UpdateManager` 不依赖 UI；
+- 升级包内插件禁止 `postInstall`；`removePlugins` 走 `PluginStore.removeForUpdate`（保留 Keychain；常规开关状态由升级快照恢复）；
+- 升级联动插件：`installPreparedPackage(preserveTrust:true)` 只在旧版本已信任且权限未增加时保留信任；升级/移除插件会快照 `plugin.<id>.*` 状态键，回滚恢复 enabled/pinned/trusted/lastUsed；原生插件升级后重启；
+- 版本/发版：`VERSION` 是单一版本源，`build-app.sh` 写入主 App 与 helper 的 Info.plist；`CHANGELOG.md` 记录；`make_update_package.py` 生成升级包；**交付升级时只在桌面放 zip，由用户导入版本管理，不自动应用**；
 - 规范：[UPGRADE-PACKAGE.md](UPGRADE-PACKAGE.md)；生成工具：`tools/make_update_package.py`；
 - 测试：SelfTest 的 `update system` / `update plugins/trust` / `update signed bundle` 覆盖哈希、版本、回滚、迁移、失败恢复与真实 codesign 更新。
 
@@ -202,9 +220,20 @@ PanelView 点击插件卡片
 | 面板不出现 | 菜单栏 ▦ → 显示；或 `open -a ToolboxAgent --args --show` |
 | 自动粘贴没反应 | 系统设置 → 隐私与安全性 → 辅助功能勾选 Agent；看底栏是否「已复制」 |
 | 设置/面板数据不同步 | 检查对应 `DistributedNotificationCenter` 通知名与监听 |
-| 插件导入失败 | 看设置页提示；用 `python3 -m json.tool` 验证 JSON；检查权限声明 |
+| 插件导入失败 | 看设置页提示；检查 zip 根目录的 `plugin.json`、权限声明、是否为新版 zip；旧 `.toolboxplugin` 单文件已不支持 |
+| 升级失败/回滚异常 | 看版本管理状态与 `~/Library/Application Support/Toolbox/updates/state.json`；确认已安装版本与 `VERSION`/升级包版本；不要手删 `updates/rollback` |
+| 更新后版本未变 | 需要重启设置 App + Agent（确认已选「安装并重启」，或手动退出后重开） |
 | 签名失败 | 清 `xattr -cr`；确认 `build` 软链目标存在 |
 | 数据异常 | Application Support 下 `.corrupt-*` 备份；不要直接删用户数据 |
+
+## 8.5 发版与升级包流程
+
+1. 修改 `VERSION`（如 4.0.2）与 `CHANGELOG.md`；
+2. `./build-app.sh`，确认主 App/helper 版本与签名；
+3. 小更新：用 `tools/make_update_package.py` 把新的 `Contents/MacOS/Toolbox`、helper、资源等打进 `.toolboxupdate.zip`；
+4. 把 **一个 zip 放桌面**，不要替用户应用；由用户在设置→版本管理→导入升级包，自己选择「安装并重启 / 仅安装」；
+5. 同 major 更新保留最近一个回滚点，v5 大更新不可回滚；发大版本前提醒用户；
+6. 切到新版后验证版本号、插件、migrate 数据和回滚；更新插件时不要在升级包里放 `postInstall`。
 
 ## 9. 发布检查单
 
@@ -212,8 +241,10 @@ PanelView 点击插件卡片
 - [ ] 两个 `--self-test` 通过；
 - [ ] 真机：展开/收起、正方形拖拽、滚轮、粘贴、闹钟、计时器、AI 发送、插件导入；
 - [ ] `install-apps.sh` 后从 `/Applications` 启动；
-- [ ] README / DEVLOG / PLUGIN-SPEC 与实现一致；
-- [ ] 版本号与 Info.plist 一致；
+- [ ] README / DEVLOG / PLUGIN-SPEC / 插件开发手册 / 内部开发手册 与实现一致；
+- [ ] 修改 `VERSION` + `CHANGELOG.md`，`build-app.sh` 写出的主 App/helper Info.plist 版本一致；
+- [ ] 小更新：`make_update_package.py` 生成 zip → 只放桌面，由用户自己导入；不要自动安装；
+- [ ] 升级包 self-test（update system / plugins/trust / signed bundle）通过；
 - [ ] git 工作区干净。
 
 ## 10. 代码约定
