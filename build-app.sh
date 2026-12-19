@@ -24,7 +24,9 @@ ditto "$ROOT/build/ToolboxAgent.app" "$HELPER_DIR/ToolboxAgent.app"
 
 VERSION="$(tr -d '\n' < "$ROOT/VERSION")"
 "$PB" -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
-"$PB" -c "Set :CFBundleShortVersionString $VERSION" "$HELPER_DIR/ToolboxAgent.app/Contents/Info.plist"
+# 不要因为主 App 发版就改 helper 的 Info.plist：
+# ad-hoc 签名下 helper 的 cdhash 会被 Info 重新封签而改变，系统辅助功能 TCC 授权随即静默失效。
+# 只有 Agent 代码真正变更时才更新 helper Info，并把它和 helper 二进制一起放进升级包 payload。
 
 
 # 只保留单一输出；两个中间 App 产物清理掉

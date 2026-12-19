@@ -51,6 +51,7 @@ Toolbox-4.0.1.toolboxupdate.zip
 ```
 
 - `files`：覆盖/新增 `Toolbox.app/Contents/` 内文件；`target` 不允许 `..`、绝对路径，禁止 `_CodeSignature`；
+- **只改主 App 的更新不要带 `Contents/Library/Helper/ToolboxAgent.app` 的二进制/Info/资源**：ad-hoc 签名下 helper 的 cdhash 是辅助功能 TCC 授权的绑定对象，改它会让系统设置仍显示开启但 `AXIsProcessTrusted()` 变 false。只有 Agent 代码变更时才同时携带 helper 二进制与 `Contents/Library/Helper/ToolboxAgent.app/Contents/Info.plist`，并让用户重新授权；`UpdateManager` 只自动写主 App 的版本；
 - `plugins`：升级时安装/更新插件包；升级包内的插件**不能带 `postInstall`**；原生插件可以随包升级，信任只在权限未增加时保留；
 - `removePlugins`：升级时移除插件程序文件；为支持回滚，不删除插件数据和 Keychain，仅在回滚点被覆盖后才成为普通遗留数据；
 - `minVersion`：低于该版本时拒绝安装；

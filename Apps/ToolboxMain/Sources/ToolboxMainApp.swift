@@ -350,6 +350,7 @@ struct SettingsView: View {
     @StateObject private var pluginStore = PluginStore.shared
     @StateObject private var update = UpdateController()
     @State private var pluginStatus = ""
+    @State private var accessibilityRepairStatus = ""
     @State private var restartPromptShown = false
     @StateObject private var panelState = PanelStateTracker()
     @StateObject private var transfer = DataTransferStatus()
@@ -562,6 +563,7 @@ struct SettingsView: View {
                 versionSection
                 panelSection
                 aiSection
+                permissionSection
                 dataSection
             }
             .padding(.horizontal, 22)
@@ -1638,6 +1640,65 @@ struct SettingsView: View {
             name: Notification.Name(SharedKeys.aiConfigChangedNotification),
             object: nil
         )
+    }
+
+    // MARK: 辅助功能授权
+
+    private var permissionSection: some View {
+        SettingsSectionCard(
+            symbol: "accessibility",
+            title: "辅助功能",
+            subtitle: "自动粘贴 · 控制电脑",
+            tint: accent
+        ) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("系统显示已开启但仍提示未授权？")
+                            .font(.system(size: 12, weight: .medium))
+                        Text("更新后旧授权可能已失效，需要重置并重新添加 ToolboxAgent。")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    SettingsGhostButton(title: "打开系统设置", symbol: "gearshape") {
+                        Permissions.openAccessibilitySettings()
+                    }
+                    SettingsGhostButton(title: "修复授权…", symbol: "wrench.and.screwdriver") {
+                        repairAccessibility()
+                    }
+                }
+                if !accessibilityRepairStatus.isEmpty {
+                    Text(accessibilityRepairStatus)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private func repairAccessibility() {
+        let alert = NSAlert()
+        alert.messageText = "修复辅助功能授权？"
+        alert.informativeText = """
+        将清除旧的辅助功能授权并打开系统设置。
+        1. 用 − 删除列表里旧的 ToolboxAgent
+        2. 用 + 添加当前 ToolboxAgent.app
+        3. 打开开关并允许
+        """
+        alert.addButton(withTitle: "重置并打开设置")
+        alert.addButton(withTitle: "取消")
+        alert.alertStyle = .warning
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        switch Permissions.resetAccessibilityAuthorization() {
+        case .success:
+            accessibilityRepairStatus = "旧授权已清除，请在系统设置中重新添加 ToolboxAgent。"
+            Permissions.openAccessibilitySettings()
+        case .failure(let error):
+            accessibilityRepairStatus = "重置失败：\(error.localizedDescription)"
+        }
     }
 
     // MARK: 数据与启动

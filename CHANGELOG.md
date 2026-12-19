@@ -1,5 +1,17 @@
 # Changelog
 
+## 4.0.2 — 2026-12-19
+
+### Fixed
+
+- **更新/回滚后辅助功能授权失效**：
+  - 主 App 发版不再修改 `ToolboxAgent.app` 的 Info.plist；helper 只在 Agent 代码变更时才随升级包更新（同时带二进制和 Info）；
+  - `UpdateManager` 只写主 App 版本，不再把 helper 版本强行改成主版本；
+  - 4.0.2 升级包特意携带 4.0.0 的 helper 二进制与 Info，恢复旧辅助功能授权绑定的 cdhash；
+  - 设置页新增「辅助功能」区：打开系统设置 / 修复授权（`tccutil reset Accessibility local.toolbox.agent` 后引导重新添加 ToolboxAgent）；
+  - macOS 27 系统设置使用新 URL `com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility`，旧 URL 回退。
+- 插件 `open_settings` 的 `Privacy_Accessibility` pane 也改用新链接。
+
 ## 4.0.1 — 2026-12-18
 
 ### Changed

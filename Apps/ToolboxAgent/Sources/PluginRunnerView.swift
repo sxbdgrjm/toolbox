@@ -747,6 +747,11 @@ struct PluginRunnerView: View {
 
     private func openSettings(_ action: PluginAction) -> Bool {
         let pane = rendered(action.pane ?? "")
+        if pane.localizedCaseInsensitiveContains("Privacy_Accessibility") {
+            Permissions.openAccessibilitySettings()
+            onNotify("已打开系统设置")
+            return true
+        }
         let string = pane.isEmpty ? "x-apple.systempreferences:" : "x-apple.systempreferences:\(pane)"
         guard let url = URL(string: string) else {
             errorText = "系统设置地址无效"

@@ -75,9 +75,6 @@ final class UpdateManager {
     var rollbackDirectory: URL { updatesDirectory.appendingPathComponent("rollback", isDirectory: true) }
 
     var appInfoURL: URL { appBundle.appendingPathComponent("Contents/Info.plist") }
-    var helperInfoURL: URL {
-        appBundle.appendingPathComponent("Contents/Library/Helper/ToolboxAgent.app/Contents/Info.plist")
-    }
 
     // MARK: - Version / state
 
@@ -317,17 +314,18 @@ final class UpdateManager {
 
     private func patchInfoVersion(_ version: String, build: Int?, semver: SemVer) throws {
         let buildString = String(build ?? (semver.major * 10000 + semver.minor * 100 + semver.patch))
-        for url in [appInfoURL, helperInfoURL] {
-            guard fileManager.fileExists(atPath: url.path) else { continue }
-            let data = try Data(contentsOf: url)
-            guard var plist = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
-                throw UpdateError.applyFailed("Info.plist 无法解析：\(url.path)")
-            }
-            plist["CFBundleShortVersionString"] = version
-            plist["CFBundleVersion"] = buildString
-            let output = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
-            try output.write(to: url, options: .atomic)
+        // 只改主 App。helper 的 Info.plist 只随 Agent 更新包 payload 一起变化：
+        // ad-hoc 签名下改 helper Info 会改它的 cdhash，导致辅助功能 TCC 授权静默失效。
+        let url = appInfoURL
+        guard fileManager.fileExists(atPath: url.path) else { return }
+        let data = try Data(contentsOf: url)
+        guard var plist = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
+            throw UpdateError.applyFailed("Info.plist 无法解析：\(url.path)")
         }
+        plist["CFBundleShortVersionString"] = version
+        plist["CFBundleVersion"] = buildString
+        let output = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try output.write(to: url, options: .atomic)
     }
 
     // MARK: - Migrations

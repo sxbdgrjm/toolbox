@@ -21,6 +21,7 @@ toolbox/
 │   │   ├── ModuleCatalog.swift      # 内置六模块目录
 │   │   ├── UpdatePackage.swift      # 升级包格式、SemVer、安全解压与校验
 │   │   ├── UpdateManager.swift      # 升级应用、快照、回滚、声明式迁移
+│   │   ├── Permissions.swift        # AX 权限/系统设置链接/TCC 重置
 │   │   ├── PluginManifest.swift     # 插件协议 v1 + 校验
 │   │   ├── PluginStore.swift        # 插件安装/启停/信任/导出/加载
 │   │   ├── PluginPackage.swift      # zip 安全解压与导出
@@ -203,6 +204,18 @@ PanelView 点击插件卡片
 - 版本/发版：`VERSION` 是单一版本源，`build-app.sh` 写入主 App 与 helper 的 Info.plist；`CHANGELOG.md` 记录；`make_update_package.py` 生成升级包；**交付升级时只在桌面放 zip，由用户导入版本管理，不自动应用**；
 - 规范：[UPGRADE-PACKAGE.md](UPGRADE-PACKAGE.md)；生成工具：`tools/make_update_package.py`；
 - 测试：SelfTest 的 `update system` / `update plugins/trust` / `update signed bundle` 覆盖哈希、版本、回滚、迁移、失败恢复与真实 codesign 更新。
+
+## 6.6 ad-hoc 签名与辅助功能 TCC（重要）
+
+- **根因**：ad-hoc 签名的 designated requirement 是裸 `cdhash`；`cdhash` 会把 `Info.plist`、helper 二进制和资源一起封签。改动 helper 的 Info/重新编译 helper 都会让原 Accessibility 授权条目静默失效（系统设置看起来仍开启，但 `AXIsProcessTrusted()` 为 false）。
+- **规则**：
+  - 只改主 App 的更新 **不要带** `Contents/Library/Helper/ToolboxAgent.app` 的二进制、Info 或资源；`UpdateManager.patchInfoVersion` 只写主 App 的 Info；
+  - 只有 Agent 代码真正变更时才同时带 helper 二进制 + helper Info（及资源），并预期用户需要重新授权；
+  - `build-app.sh` 不再随主版本覆盖 helper 的 `CFBundleShortVersionString`；helper Info 独立维护；
+  - 升级包要修复老授权时，可以特意携带旧版 helper 二进制 + Info（如 4.0.2 携带 4.0.0 helper）。
+- **授权失效处理**：设置页「辅助功能」区提供「打开系统设置」「修复授权…」；后者执行 `tccutil reset Accessibility local.toolbox.agent` 并引导用 `−` 删除旧条目、`+` 添加 `/Applications/Toolbox.app/Contents/Library/Helper/ToolboxAgent.app`、重新开启开关。
+- **系统设置 URL**：macOS 27 使用 `x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility`，旧 URL 回退；`Permissions.openAccessibilitySettings()` 封装。
+- **长期根治**：使用 Developer ID Application 或 Apple Development 证书签名主 App/helper，使 designated requirement 基于 identifier + 团队证书而非 cdhash（本机当前 `security find-identity` 为 0）。
 
 ## 7. UI 规范
 

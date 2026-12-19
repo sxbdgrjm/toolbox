@@ -13,11 +13,43 @@ enum Permissions {
         _ = AXIsProcessTrustedWithOptions(options)
     }
 
-    /// 打开「系统设置 → 隐私与安全性 → 辅助功能」。
+    /// 清除当前 bundle id 的旧辅助功能授权（macOS 27 旧条目不匹配新二进制时用）。
+    static func resetAccessibilityAuthorization() -> Result<Void, Error> {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        process.arguments = ["reset", "Accessibility", "local.toolbox.agent"]
+        process.standardInput = FileHandle.nullDevice
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        do {
+            try process.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            guard process.terminationStatus == 0 else {
+                let output = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+                return .failure(NSError(domain: "Toolbox.Permissions", code: 1,
+                                        userInfo: [NSLocalizedDescriptionKey: output.isEmpty ? "tccutil 重置失败" : output]))
+            }
+            return .success(())
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    /// 打开「系统设置 → 隐私与安全性 → 辅助功能 / 设备控制和数据访问」。
+    /// macOS 27 起旧 Privacy_Accessibility URL 已不能稳定直达，优先新 URL，再回退旧 URL。
     static func openAccessibilitySettings() {
-        let string = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-        if let url = URL(string: string) {
-            NSWorkspace.shared.open(url)
+        let newString = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility"
+        let oldString = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+        let macOS27 = ProcessInfo.processInfo.isOperatingSystemAtLeast(
+            OperatingSystemVersion(majorVersion: 27, minorVersion: 0, patchVersion: 0)
+        )
+        let candidates = macOS27 ? [newString, oldString] : [oldString, newString]
+        for string in candidates {
+            if let url = URL(string: string), NSWorkspace.shared.open(url) {
+                return
+            }
         }
     }
 }

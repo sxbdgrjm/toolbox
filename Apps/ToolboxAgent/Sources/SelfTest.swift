@@ -1526,12 +1526,16 @@ enum SelfTest {
                 defaults: defaults,
                 signApp: true
             )
+            let helperInfo = app.appendingPathComponent("Contents/Library/Helper/ToolboxAgent.app/Contents/Info.plist")
+            let helperVersionBefore = (try? PropertyListSerialization.propertyList(from: Data(contentsOf: helperInfo), format: nil) as? [String: Any])?["CFBundleShortVersionString"] as? String
             let updateURL = try makeUpdatePackage(root: root, appBundle: app, version: next, marker: "signed-\(next)").0
             let prepared = try UpdatePackage.prepare(from: updateURL)
             defer { UpdatePackage.cleanup(prepared) }
             let state = try manager.apply(prepared, installPlugin: { _ in }, removePlugin: { _ in })
+            let helperVersionAfter = (try? PropertyListSerialization.propertyList(from: Data(contentsOf: helperInfo), format: nil) as? [String: Any])?["CFBundleShortVersionString"] as? String
             let appliedOK = state.currentVersion == next && manager.currentVersion == next
                 && Self.verifyCodesign(app)
+                && helperVersionBefore == helperVersionAfter
             let rolled = try manager.rollback()
             let rollbackOK = rolled.currentVersion == current && manager.currentVersion == current
                 && Self.verifyCodesign(app)
