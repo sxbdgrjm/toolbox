@@ -1683,10 +1683,10 @@ struct SettingsView: View {
         let alert = NSAlert()
         alert.messageText = "修复辅助功能授权？"
         alert.informativeText = """
-        将清除旧的辅助功能授权并打开系统设置。
-        1. 用 − 删除列表里旧的 ToolboxAgent
-        2. 用 + 添加当前 ToolboxAgent.app
-        3. 打开开关并允许
+        将清除 Toolbox 和 ToolboxAgent 的旧辅助功能授权并打开系统设置。
+        1. 如列表仍有旧条目，用 − 删除
+        2. 用 + 添加：/Applications/Toolbox.app/Contents/Library/Helper/ToolboxAgent.app
+        3. 打开 ToolboxAgent 开关并允许
         """
         alert.addButton(withTitle: "重置并打开设置")
         alert.addButton(withTitle: "取消")

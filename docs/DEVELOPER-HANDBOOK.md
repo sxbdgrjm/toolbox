@@ -216,6 +216,8 @@ PanelView 点击插件卡片
 - **授权失效处理**：设置页「辅助功能」区提供「打开系统设置」「修复授权…」；后者执行 `tccutil reset Accessibility local.toolbox.agent` 并引导用 `−` 删除旧条目、`+` 添加 `/Applications/Toolbox.app/Contents/Library/Helper/ToolboxAgent.app`、重新开启开关。
 - **系统设置 URL**：macOS 27 使用 `x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility`，旧 URL 回退；`Permissions.openAccessibilitySettings()` 封装。
 - **长期根治**：使用 Developer ID Application 或 Apple Development 证书签名主 App/helper，使 designated requirement 基于 identifier + 团队证书而非 cdhash（本机当前 `security find-identity` 为 0）。
+- **bootstrap 坑（v4.0.2 → v4.0.3）**：升级由当前运行的旧主 App 执行，旧 `UpdateManager` 仍会改 helper Info。4.0.2 被 4.0.1 应用后 helper 签名失效（`Info.plist=not bound`，CDHash 仍旧但无效）；4.0.3 由已更新的 4.0.2 应用，包内带旧的 4.0.0 helper 二进制+Info，升级后直接验 helper 的 `codesign --verify` 通过。以后发涉及 helper 的修复包，必须考虑“执行升级的旧版本行为”，并在临时副本验证 helper 签名。
+- **TCC 列表中的两个 app**：`/Applications` 只有一个 `Toolbox.app`；`Contents/Library/Helper/ToolboxAgent.app` 是内嵌 helper，TCC 按 bundle 展示为第二个条目。真正需要辅助功能的是 **ToolboxAgent.app**；Toolbox.app 只是设置外壳。修复授权会清理两者的旧条目，重新添加时只需添加 ToolboxAgent。
 
 ## 7. UI 规范
 

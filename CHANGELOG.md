@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.0.3 — 2026-12-19
+
+### Fixed
+
+- 修复 v4.0.2 首次升级的引导问题：4.0.1 旧更新器仍会改 helper Info 导致签名失效；4.0.3 由已更新的 4.0.2 更新器应用，helper 保持有效 4.0.0 签名（CDHash `708312…`）；
+- 4.0.3 升级包包含有效的 4.0.0 helper 二进制 + Info，不再出现 `Info.plist=not bound`；
+- 「修复授权…」同时清理 `Toolbox.app`（`local.toolbox.main`）与 `ToolboxAgent.app`（`local.toolbox.agent`）的旧 TCC 条目，之后只需重新添加 ToolboxAgent；
+- 更新修复引导文案：说明 TCC 列表里 Toolbox.app 只是设置外壳，真正需要辅助功能的是内嵌的 ToolboxAgent.app。
+
 ## 4.0.2 — 2026-12-19
 
 ### Fixed
