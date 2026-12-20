@@ -1303,6 +1303,11 @@ private struct AssistantBubble: View {
                     reasoningSection
                 }
                 answerSection
+                if hovering, hasHoverActions {
+                    hoverActions
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.top, 1)
+                }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
@@ -1315,12 +1320,6 @@ private struct AssistantBubble: View {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(theme.cardBorder, lineWidth: theme.cardBorderWidth)
             )
-            .overlay(alignment: .topTrailing) {
-                if hovering {
-                    hoverActions
-                        .padding(5)
-                }
-            }
             .onHover { hovering = $0 }
             .shadow(color: theme.cardShadow, radius: 4, x: 0, y: 2)
 
@@ -1435,6 +1434,11 @@ private struct AssistantBubble: View {
 
     // MARK: 悬浮操作
 
+    private var hasHoverActions: Bool {
+        onRegenerate != nil || !message.text.isEmpty
+    }
+
+    /// 操作行放在正文下方，不再用 overlay 盖住回答文字。
     @ViewBuilder
     private var hoverActions: some View {
         HStack(spacing: 4) {

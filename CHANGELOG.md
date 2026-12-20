@@ -1,5 +1,15 @@
 # Changelog
 
+## 4.0.4 — 2026-12-20
+
+### Fixed
+
+- **AI 模块**：回答气泡的「重新生成 / 复制」从覆盖在气泡右上角的 overlay 改为正文下方独立操作行，不再遮住短回答文字；
+- **ad-hoc 签名升级为稳定 designated requirement**：
+  - helper 使用 `designated => identifier "local.toolbox.agent"`，主 App 使用 `designated => identifier "local.toolbox.main"`；
+  - `build-app.sh`、`install-apps.sh`、`UpdateManager.signAndVerify` 都按此规则签名，外层不再用 `--deep` 覆盖 helper 的 requirement；
+  - 这是 AI 修复必须改 helper 二进制后仍能长期保留辅助功能授权的方案；首次从旧 cdhash 授权切到 identifier 授权仍需重新授权一次，之后更新不再失效（TCC 条目按 identifier 规则匹配）。
+
 ## 4.0.3 — 2026-12-19
 
 ### Fixed

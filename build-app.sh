@@ -32,16 +32,31 @@ VERSION="$(tr -d '\n' < "$ROOT/VERSION")"
 # 只保留单一输出；两个中间 App 产物清理掉
 rm -rf "$ROOT/build/ToolboxAgent.app" "$ROOT/build/ToolboxMain.app"
 
-echo "==> 清理 xattr 并签名单一 App"
+echo "==> 清理 xattr 并用稳定 designated requirement 签名（ad-hoc 兼容 TCC）"
 xattr -cr "$APP" 2>/dev/null || true
-rm -rf "$APP/Contents/_CodeSignature"
-if ! codesign --force --deep --sign - --timestamp=none "$APP" 2>/dev/null; then
-  echo "!! 首次签名失败，递归清理 xattr 后重试"
+HELPER_APP="$HELPER_DIR/ToolboxAgent.app"
+rm -rf "$APP/Contents/_CodeSignature" "$HELPER_APP/Contents/_CodeSignature"
+for attempt in 1 2 3; do
+  if codesign --force --sign - --timestamp=none \
+      --requirements '=designated => identifier "local.toolbox.agent"' "$HELPER_APP" 2>/dev/null \
+     && codesign --force --sign - --timestamp=none \
+      --requirements '=designated => identifier "local.toolbox.main"' "$APP" 2>/dev/null; then
+    break
+  fi
+  echo "!! 签名失败，清理 xattr 重试 ($attempt/3)"
   find "$APP" -exec xattr -c {} + 2>/dev/null || true
-  xattr -cr "$APP" 2>/dev/null || true
-  codesign --force --deep --sign - --timestamp=none "$APP"
-fi
+  if [ "$attempt" = 3 ]; then
+    codesign --force --sign - --timestamp=none \
+      --requirements '=designated => identifier "local.toolbox.agent"' "$HELPER_APP"
+    codesign --force --sign - --timestamp=none \
+      --requirements '=designated => identifier "local.toolbox.main"' "$APP"
+  fi
+done
 codesign --verify --deep --strict "$APP"
+if ! codesign -d -r- "$HELPER_APP" 2>&1 | grep -q 'identifier "local.toolbox.agent"'; then
+  echo "!! helper designated requirement 不是 identifier 固定规则"
+  exit 1
+fi
 
 echo ""
 echo "构建完成：$APP"

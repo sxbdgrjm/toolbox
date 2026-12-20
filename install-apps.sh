@@ -36,8 +36,13 @@ done
 rm -rf "$TARGET"
 ditto "$SRC" "$TARGET"
 xattr -cr "$TARGET" 2>/dev/null || true
-rm -rf "$TARGET/Contents/_CodeSignature"
-codesign --force --deep --sign - --timestamp=none "$TARGET"
+HELPER_TARGET="$TARGET/Contents/Library/Helper/ToolboxAgent.app"
+rm -rf "$TARGET/Contents/_CodeSignature" "$HELPER_TARGET/Contents/_CodeSignature"
+# 与 build-app 一致：ad-hoc 使用固定 identifier designated requirement，避免更新后 TCC 失配。
+codesign --force --sign - --timestamp=none \
+  --requirements '=designated => identifier "local.toolbox.agent"' "$HELPER_TARGET"
+codesign --force --sign - --timestamp=none \
+  --requirements '=designated => identifier "local.toolbox.main"' "$TARGET"
 codesign --verify --deep --strict "$TARGET"
 
 echo "已安装：${TARGET}（单一 App，内嵌 Agent helper）"

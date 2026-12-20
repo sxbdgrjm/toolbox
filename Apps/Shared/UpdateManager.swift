@@ -643,7 +643,21 @@ final class UpdateManager {
     // MARK: - Signing
 
     private func signAndVerify() throws {
-        try runCodesign(["--force", "--deep", "--sign", "-", "--timestamp=none", appBundle.path])
+        // ad-hoc 下必须显式固定 designated requirement，否则 TCC 仍绑定 cdhash；
+        // 外层 App 不带 --deep 重签，避免覆盖 helper 已嵌入的 identifier 规则。
+        let helper = appBundle.appendingPathComponent("Contents/Library/Helper/ToolboxAgent.app")
+        if fileManager.fileExists(atPath: helper.path) {
+            try runCodesign([
+                "--force", "--sign", "-", "--timestamp=none",
+                "--requirements", "=designated => identifier \"local.toolbox.agent\"",
+                helper.path,
+            ])
+        }
+        try runCodesign([
+            "--force", "--sign", "-", "--timestamp=none",
+            "--requirements", "=designated => identifier \"local.toolbox.main\"",
+            appBundle.path,
+        ])
         try runCodesign(["--verify", "--deep", "--strict", appBundle.path])
     }
 

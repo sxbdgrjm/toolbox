@@ -215,7 +215,8 @@ PanelView 点击插件卡片
   - 升级包要修复老授权时，可以特意携带旧版 helper 二进制 + Info（如 4.0.2 携带 4.0.0 helper）。
 - **授权失效处理**：设置页「辅助功能」区提供「打开系统设置」「修复授权…」；后者执行 `tccutil reset Accessibility local.toolbox.agent` 并引导用 `−` 删除旧条目、`+` 添加 `/Applications/Toolbox.app/Contents/Library/Helper/ToolboxAgent.app`、重新开启开关。
 - **系统设置 URL**：macOS 27 使用 `x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility`，旧 URL 回退；`Permissions.openAccessibilitySettings()` 封装。
-- **长期根治**：使用 Developer ID Application 或 Apple Development 证书签名主 App/helper，使 designated requirement 基于 identifier + 团队证书而非 cdhash（本机当前 `security find-identity` 为 0）。
+- **ad-hoc 稳定方案（v4.0.4 起）**：显式嵌入 `designated => identifier "local.toolbox.agent"`（helper）与 `identifier "local.toolbox.main"`（主 App）。`build-app.sh` / `install-apps.sh` 先签 helper 再签外层（外层不再 `--deep`）；`UpdateManager.signAndVerify` 同步。TCC 条目在授权时保存该 identifier requirement，之后 helper 代码再变也能匹配；代价是只按 bundle id 识别（同 bundle id 的 ad-hoc 包可继承授权）。Developer ID 仍是更安全的根治方案（本机 `security find-identity` 为 0）。
+- **切换代价**：旧 TCC 条目仍是 cdhash requirement，升到 4.0.4 后需要最后一次重新授权；之后 helper 更新不再失效。
 - **bootstrap 坑（v4.0.2 → v4.0.3）**：升级由当前运行的旧主 App 执行，旧 `UpdateManager` 仍会改 helper Info。4.0.2 被 4.0.1 应用后 helper 签名失效（`Info.plist=not bound`，CDHash 仍旧但无效）；4.0.3 由已更新的 4.0.2 应用，包内带旧的 4.0.0 helper 二进制+Info，升级后直接验 helper 的 `codesign --verify` 通过。以后发涉及 helper 的修复包，必须考虑“执行升级的旧版本行为”，并在临时副本验证 helper 签名。
 - **TCC 列表中的两个 app**：`/Applications` 只有一个 `Toolbox.app`；`Contents/Library/Helper/ToolboxAgent.app` 是内嵌 helper，TCC 按 bundle 展示为第二个条目。真正需要辅助功能的是 **ToolboxAgent.app**；Toolbox.app 只是设置外壳。修复授权会清理两者的旧条目，重新添加时只需添加 ToolboxAgent。
 
