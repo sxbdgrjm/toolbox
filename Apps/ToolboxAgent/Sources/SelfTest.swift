@@ -81,6 +81,7 @@ enum SelfTest {
         if !testUpdateSystem() { passed = false }
         if !testUpdatePlugins() { passed = false }
         if !testUpdateSignedBundle() { passed = false }
+        if !testGitHubUpdateParsing() { passed = false }
         if !testShellExecutor() { passed = false }
 
         renderPreviews()
@@ -1496,6 +1497,42 @@ enum SelfTest {
             print("[selftest] update plugins/trust -> FAIL \(error)")
             return false
         }
+    }
+
+    private static func testGitHubUpdateParsing() -> Bool {
+        let json = """
+        {"tag_name":"v4.0.5","name":"Toolbox v4.0.5","body":"更新说明","draft":false,"prerelease":false,"assets":[
+          {"name":"Toolbox-4.0.5-macOS-arm64.zip","browser_download_url":"https://github.com/sxbdgrjm/toolbox/releases/download/v4.0.5/Toolbox-4.0.5-macOS-arm64.zip","size":5000000},
+          {"name":"Toolbox-4.0.5.toolboxupdate.zip","browser_download_url":"https://github.com/sxbdgrjm/toolbox/releases/download/v4.0.5/Toolbox-4.0.5.toolboxupdate.zip","size":2400000}
+        ]}
+        """
+        var update: GitHubUpdate?
+        var sameVersion: GitHubUpdate?
+        do {
+            update = try GitHubUpdateService.parseLatestRelease(Data(json.utf8), currentVersion: "4.0.4")
+            sameVersion = try GitHubUpdateService.parseLatestRelease(Data(json.utf8), currentVersion: "4.0.5")
+        } catch {
+            print("[selftest] github update parse: unexpected error \(error) -> FAIL")
+            return false
+        }
+        let badURL: Bool
+        do {
+            _ = try GitHubUpdateService.parseLatestRelease(
+                Data(json.replacingOccurrences(of: "https://github.com/", with: "https://evil.example/").utf8),
+                currentVersion: "4.0.4"
+            )
+            badURL = false
+        } catch {
+            badURL = true
+        }
+        let ok = update?.version.description == "4.0.5"
+            && update?.assetName == "Toolbox-4.0.5.toolboxupdate.zip"
+            && update?.downloadURL.host == "github.com"
+            && update?.notes == "更新说明"
+            && sameVersion == nil
+            && badURL
+        print("[selftest] github update parse: \(ok ? "OK" : "FAIL")")
+        return ok
     }
 
     private static func testUpdateSignedBundle() -> Bool {

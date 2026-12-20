@@ -8,6 +8,8 @@ final class UpdateController: ObservableObject {
     @Published private(set) var state: UpdateState
     @Published var status = ""
     @Published private(set) var isUpdating = false
+    /// 正在请求 GitHub Release / 下载升级包。
+    @Published private(set) var isCheckingGitHub = false
 
     private let manager: UpdateManager
     private let pluginStore: PluginStore
@@ -23,6 +25,38 @@ final class UpdateController: ObservableObject {
 
     func refresh() {
         state = manager.loadState()
+    }
+
+    /// 从 GitHub 最新 Release 检查并下载 `.toolboxupdate.zip`，随后进入与其他升级包相同的确认/应用流程。
+    func checkGitHubUpdate() {
+        guard !isUpdating, !isCheckingGitHub else { return }
+        isCheckingGitHub = true
+        status = "正在检查 GitHub 更新…"
+        let current = currentVersion
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            var downloadDirectory: URL?
+            do {
+                guard let update = try await GitHubUpdateService.latest(currentVersion: current) else {
+                    self.isCheckingGitHub = false
+                    self.status = "已是最新版本 v\(current)"
+                    return
+                }
+                self.status = "发现 v\(update.version)，正在下载升级包…"
+                let directory = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("toolbox-github-update-\(UUID().uuidString)", isDirectory: true)
+                downloadDirectory = directory
+                let fileURL = try await GitHubUpdateService.download(update, to: directory)
+                self.isCheckingGitHub = false
+                self.importPackage(from: fileURL)
+            } catch {
+                self.isCheckingGitHub = false
+                self.status = "检查 GitHub 更新失败：\(error.localizedDescription)"
+            }
+            if let downloadDirectory {
+                try? FileManager.default.removeItem(at: downloadDirectory)
+            }
+        }
     }
 
     func importPackage(from url: URL) {

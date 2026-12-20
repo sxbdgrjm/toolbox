@@ -1,5 +1,19 @@
 # Changelog
 
+## 4.0.5 — 2026-12-20
+
+### Added
+
+- 设置 → 版本管理 →「检查 GitHub 更新」：读取本仓库 GitHub 最新 Release，自动下载对应的 `Toolbox-<版本>.toolboxupdate.zip`，经包结构/SHA-256 校验后弹出安装确认（支持安装并重启）；
+- 新增 `GitHubUpdateService`：只接受 `github.com/sxbdgrjm/toolbox/releases/download/...` 的 HTTPS 升级包地址；无更新时提示已是最新，API 限流/网络失败可回退手动导入；
+- 新增 `docs/RELEASE.md` 发版工作流：GitHub 同时发布完整 App 包与升级包，上传后清理本机构建/打包产物；
+- 自检新增 GitHub Release JSON 解析、版本比较、资产选择与非官方 URL 拒绝用例。
+
+### Changed
+
+- 版本号 4.0.5；helper 与主 App 同步更新；继续使用固定 identifier designated requirement；
+- 4.0.4 及更早版本需手动导入一次 4.0.5 升级包后才能使用应用内更新；从 4.0.5 起可直接检查更新。
+
 ## 4.0.4 — 2026-12-20
 
 ### Fixed

@@ -1015,7 +1015,7 @@ struct SettingsView: View {
         SettingsSectionCard(
             symbol: "arrow.triangle.2.circlepath",
             title: "版本管理",
-            subtitle: "升级包 · 回滚",
+            subtitle: "GitHub 更新 · 升级包 · 回滚",
             tint: accent
         ) {
             VStack(alignment: .leading, spacing: 12) {
@@ -1038,6 +1038,24 @@ struct SettingsView: View {
                         importPackageOrUpdate()
                     }
                 }
+
+                HStack(spacing: 8) {
+                    if update.isCheckingGitHub {
+                        ProgressView().controlSize(.mini)
+                        Text("正在检查 GitHub 更新…")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        SettingsGhostButton(title: "检查 GitHub 更新", symbol: "arrow.down.circle") {
+                            update.checkGitHubUpdate()
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                Text("读取 GitHub 最新 Release 的 .toolboxupdate.zip；下载后仍会校验包并询问是否安装。")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
 
                 if let rollbackVersion = update.rollbackVersion {
                     Rectangle()
