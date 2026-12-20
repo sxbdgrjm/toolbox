@@ -28,7 +28,7 @@ codesign -d -r- build/Toolbox.app/Contents/Library/Helper/ToolboxAgent.app
 | `Toolbox-<version>-macOS-arm64.zip` | 是 | 完整 `Toolbox.app`（首次安装用；GitHub Release 不能直接放目录，所以 `.app` 放进 zip） |
 | `SHA256SUMS.txt` | 建议 | 两个 zip 的 SHA-256 |
 
-生成升级包（只放主/helper 二进制与 helper Info，不放整个 App 或用户数据）：
+生成升级包（只放本次变更的核心文件；不要放整个 App 或用户数据。**改了语言资源时也要把 `Contents/Resources/en.lproj/Localizable.strings` 放进 payload**，v4.0.7 起已这样做）：
 
 ```bash
 # 见 tools/make_update_package.py 的 --payload 结构；输出到临时目录，不要提交 git
