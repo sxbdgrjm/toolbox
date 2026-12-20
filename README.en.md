@@ -21,7 +21,7 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 
 > Toolbox keeps templates, launcher entries, timers, alarms and chat history on your Mac. AI conversations and web search are sent only to the provider you configure, and only when you press Send.
 
-- **Current version**: **v4.0.8** (2026-12-20)
+- **Current version**: **v4.0.7** (2026-12-20)
 - **UI languages**: Simplified Chinese / English (Settings → Language; restart to apply)
 - **Tech stack**: Swift / SwiftUI / AppKit · macOS 14+ · Apple Silicon (arm64) · two processes (settings host + `LSUIElement` Agent)
 - **License**: [MIT](LICENSE) · **Changelog (Chinese)**: [CHANGELOG.md](CHANGELOG.md)
@@ -32,12 +32,12 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 
 ## Download
 
-**[Download the latest v4.0.8 release on GitHub](https://github.com/sxbdgrjm/toolbox/releases/latest)**
+**[Download the latest v4.0.7 release on GitHub](https://github.com/sxbdgrjm/toolbox/releases/latest)**
 
 | File | Purpose |
 |---|---|
-| `Toolbox-4.0.8-macOS-arm64.zip` | First install: unzip and move `Toolbox.app` to Applications |
-| `Toolbox-4.0.8.toolboxupdate.zip` | Update package: Settings → Version Management → Import update package |
+| `Toolbox-4.0.7-macOS-arm64.zip` | First install: unzip and move `Toolbox.app` to Applications |
+| `Toolbox-4.0.7.toolboxupdate.zip` | Update package: Settings → Version Management → Import update package |
 | `SHA256SUMS.txt` | SHA-256 checksums |
 
 **Requirements**: macOS 14 or later, Apple Silicon (arm64). The build is ad-hoc signed and not notarized. If Gatekeeper blocks the first launch, right-click `Toolbox.app` → **Open**, or use System Settings → Privacy & Security → **Open Anyway**.
@@ -50,7 +50,7 @@ Since **v4.0.5**, Settings → Version Management → **Check GitHub Updates** r
 
 - If you are already on the latest version, Toolbox shows **“You’re up to date”** with the current version (since v4.0.6).
 - Requires access to `api.github.com` / `github.com`. Without GitHub login you are subject to the anonymous API rate limit; if it fails, import the update package manually.
-- Versions **4.0.4 and earlier** do not have the update button yet: manually import `Toolbox-4.0.8.toolboxupdate.zip` once. From 4.0.5 onward, updates can be checked inside the app.
+- Versions **4.0.4 and earlier** do not have the update button yet: manually import `Toolbox-4.0.7.toolboxupdate.zip` once. From 4.0.5 onward, updates can be checked inside the app.
 - The release process is documented in [docs/RELEASE.md](docs/RELEASE.md); local build artifacts are removed after upload.
 
 ## Features

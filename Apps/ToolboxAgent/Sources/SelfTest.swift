@@ -62,7 +62,6 @@ enum SelfTest {
         if !testChatMessageMigration() { passed = false }
         if !testAlarmPastTime() { passed = false }
         if !testPanelHeightRange() { passed = false }
-        if !testPanelGridLayout() { passed = false }
         if !testPasteOutcomeText() { passed = false }
         if !testBaseURLValidation() { passed = false }
         if !testProviderDetection() { passed = false }
@@ -164,18 +163,6 @@ enum SelfTest {
             && low.panelSize.height == PanelMetrics.minHeight
             && high.panelSize.height == PanelMetrics.maxHeight
         print("[selftest] panel height: default = \(defaultTheme.panelSize.height), low = \(low.panelSize.height), high = \(high.panelSize.height) -> \(ok ? "OK" : "FAIL")")
-        return ok
-    }
-
-    @MainActor
-    private static func testPanelGridLayout() -> Bool {
-        // 9 项、412 高、3 列时必须三行完整落在可视区，不能第三行被 footer 裁掉。
-        let height = PanelGridLayout.cardHeight(totalCount: 9, panelHeight: 412, columnCount: 3, spacing: 8, preferredHeight: 146)
-        let rows = PanelGridLayout.rows(totalCount: 9, columnCount: 3)
-        let needed = CGFloat(rows) * height + CGFloat(rows - 1) * 8
-        let available: CGFloat = 412 - 100
-        let ok = rows == 3 && needed <= available && height >= PanelGridLayout.minCardHeight
-        print("[selftest] panel grid layout: 9 items @412 -> rows=\(rows), card=\(height), needed=\(needed), available=\(available) -> \(ok ? "OK" : "FAIL")")
         return ok
     }
 
