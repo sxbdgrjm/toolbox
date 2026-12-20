@@ -1,0 +1,187 @@
+<div align="center">
+
+[English](README.en.md) · [简体中文](README.md)
+
+# Toolbox
+
+**A modular, always-available floating toolbox for macOS.**
+
+Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calculator, timer, alarms and an AI assistant.
+
+[![Release](https://img.shields.io/github/v/release/sxbdgrjm/toolbox?display_name=tag&label=release)](https://github.com/sxbdgrjm/toolbox/releases)
+[![License](https://img.shields.io/badge/license-MIT-2ea44f.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-macOS%2014%2B%20arm64-000000.svg)](#download)
+[![Downloads](https://img.shields.io/github/downloads/sxbdgrjm/toolbox/total)](https://github.com/sxbdgrjm/toolbox/releases)
+
+<img src="docs/assets/preview-flat.png" width="480" alt="Toolbox floating panel preview">
+
+[Download](#download) · [Features](#features) · [In-app updates](#in-app-updates) · [Plugins](#plugins) · [Build from source](#build-from-source)
+
+</div>
+
+> Toolbox keeps templates, launcher entries, timers, alarms and chat history on your Mac. AI conversations and web search are sent only to the provider you configure, and only when you press Send.
+
+- **Current version**: **v4.0.7** (2026-12-20)
+- **UI languages**: Simplified Chinese / English (Settings → Language; restart to apply)
+- **Tech stack**: Swift / SwiftUI / AppKit · macOS 14+ · Apple Silicon (arm64) · two processes (settings host + `LSUIElement` Agent)
+- **License**: [MIT](LICENSE) · **Changelog (Chinese)**: [CHANGELOG.md](CHANGELOG.md)
+
+> **AI disclosure**: The source code, documentation, scripts and preview images are mainly generated or assisted by an AI coding assistant (DeepSeek), then reviewed, tested and released by the author. See [AI-DISCLOSURE.md](AI-DISCLOSURE.md). Third-party tools and assets are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+---
+
+## Download
+
+**[Download the latest v4.0.7 release on GitHub](https://github.com/sxbdgrjm/toolbox/releases/latest)**
+
+| File | Purpose |
+|---|---|
+| `Toolbox-4.0.7-macOS-arm64.zip` | First install: unzip and move `Toolbox.app` to Applications |
+| `Toolbox-4.0.7.toolboxupdate.zip` | Update package: Settings → Version Management → Import update package |
+| `SHA256SUMS.txt` | SHA-256 checksums |
+
+**Requirements**: macOS 14 or later, Apple Silicon (arm64). The build is ad-hoc signed and not notarized. If Gatekeeper blocks the first launch, right-click `Toolbox.app` → **Open**, or use System Settings → Privacy & Security → **Open Anyway**.
+
+> Before the first auto-paste, enable **ToolboxAgent.app** (not `Toolbox.app`) in System Settings → Privacy & Security → Accessibility. Since v4.0.4 the helper uses a fixed `identifier "local.toolbox.agent"` designated requirement; if permission was broken, use Settings → Accessibility → **Repair permission…**.
+
+## In-app updates
+
+Since **v4.0.5**, Settings → Version Management → **Check GitHub Updates** reads the latest release of this repository, downloads the matching `Toolbox-<version>.toolboxupdate.zip`, validates the archive/manifest/SHA-256, and asks for confirmation before installing. It never installs silently.
+
+- If you are already on the latest version, Toolbox shows **“You’re up to date”** with the current version (since v4.0.6).
+- Requires access to `api.github.com` / `github.com`. Without GitHub login you are subject to the anonymous API rate limit; if it fails, import the update package manually.
+- Versions **4.0.4 and earlier** do not have the update button yet: manually import `Toolbox-4.0.7.toolboxupdate.zip` once. From 4.0.5 onward, updates can be checked inside the app.
+- The release process is documented in [docs/RELEASE.md](docs/RELEASE.md); local build artifacts are removed after upload.
+
+## Features
+
+| Feature | Status | Where | Notes |
+|---|---|---|---|
+| Text snippets | **Available** | Panel → Text Snippets | Create/edit/delete, groups, paste or copy |
+| Quick launcher | **Available** | Panel → Quick Launcher | URLs, files, folders; groups and inline edits |
+| Calculator | **Partial** | Panel → Calculator | `+ - × ÷`, %, parentheses, decimals; no scientific functions/unit conversion |
+| Timer | **Available** | Panel → Timer | Stopwatch + countdown, continues while hidden, restores across restarts |
+| Alarms | **Available** | Panel → Alarms | Countdown/scheduled, weekly repeat, custom popup, notification fallback, snooze 5/10/15 min |
+| AI assistant | **Available** | Panel → AI | Streaming, Markdown, reasoning level, web search, stop/retry, up to 100 conversations |
+| Global search | **Partial** | Panel `⌘F` | Modules/templates/launchers/themes/settings; not alarms/timers |
+| Themes | **Available** | Settings → Theme | Flat / Frosted / Custom, accent, square size, opacity, radius |
+| Plugins | **Available** | Settings → Plugins | Zip plugins, declarative layouts/actions/scripts, native Swift dylibs, 9 permission categories |
+| Version management | **Available** | Settings → Version Management | `.toolboxupdate.zip`, migrations, one-step rollback within same major, GitHub updates since v4.0.5 |
+| Language | **Available** | Settings → Language | Simplified Chinese / English; follow system; restart to apply |
+
+### Panel shortcuts
+
+| Action | Result |
+|---|---|
+| `⌘⇧Space` / menu-bar icon | Show / hide the panel |
+| Drag title area / floating ball | Move and remember position |
+| Drag right/bottom/corner edge | Resize square panel; remembered |
+| Click close / outside panel | Collapse to a 56×56 floating ball |
+| `⌘F` | Search; ↑↓ select, Enter open, Esc back |
+| Click **Paste** | Insert into the previously focused field, then collapse |
+
+## Why another toolbox?
+
+- **Non-activating panel**: showing it does not steal focus from your current app, so paste works without switching windows.
+- **Six modules in one panel**: snippets, launcher, calculator, timer, alarms and AI without installing six apps.
+- **Local-first**: templates/launchers/timers/alarms stay on this Mac; AI requests happen only when you press Send.
+- **Two processes**: closing the settings window keeps the floating panel and alarms running.
+- **Three themes + adjustable appearance**: flat, frosted and custom; square panel 360–640 pt.
+
+**Trade-offs vs. Raycast / Alfred**: Toolbox is not a plugin-ecosystem replacement. Its differences are the non-activating panel, six modules together and a themeable panel. Plugins are imported as zip files; native plugins run only after explicit full trust; the app is not notarized.
+
+## Plugins
+
+A plugin is a zip package:
+
+```
+MyPlugin.zip
+├── plugin.json              # required at root
+├── scripts/main.swift       # conventional entry
+└── resources/...            # any resources
+```
+
+1. Write `plugin.json`, `scripts/main.swift` and resources following the [plugin authoring guide (Chinese)](docs/PLUGIN-AUTHORING-GUIDE.md) / [plugin spec](docs/PLUGIN-SPEC.md);
+2. Zip the folder (`.toolboxplugin.zip` / `.zip`);
+3. Settings → **Plugins** → **Import plugin package…**;
+4. Enable/disable, export or remove it; shared zips can be imported by others.
+
+Plugins support 22 action kinds, declarative layouts, scripts/flows, custom home modules, native Swift dylibs and 9 permission categories. New plugins are disabled by default. **Full trust** unlocks arbitrary paths, local network and shell confirmation; trust is cleared when a plugin is re-imported. See [docs/plugins](docs/plugins) for ready-to-import examples.
+
+## Permissions and privacy
+
+- **Accessibility**: used only to synthesize `⌘V` for auto-paste; without it Toolbox falls back to copy-only.
+- **Clipboard**: snapshots and restores the previous clipboard after a successful paste (about 1.5 s); copy-only keeps the text.
+- **AI keys**: stored only in Keychain; not written to JSON/logs or sent over IPC.
+- **AI requests**: sent only when you press Send; enabling web search calls DeepSeek Search (paid per request, about ¥5 / 1000 calls since 2026-11-01).
+- **No telemetry, no account**: no usage data is collected.
+
+## Known limitations
+
+- **Not notarized**: ad-hoc signed, arm64-only; first launch may need right-click → Open; Gatekeeper may ask for approval.
+- **Accessibility permission**: first install requires enabling `ToolboxAgent.app` in System Settings → Accessibility; helper and app use fixed identifier designated requirements since v4.0.4.
+- **Six built-in modules**; plugins add declarative or native modules but cannot replace the panel frame/settings UI itself.
+- **Calculator** has no scientific functions or unit conversion.
+- **Global search** does not cover alarm/timer actions.
+- **Unsigned update channel**: GitHub Release packages are verified by structure + SHA-256, not by a public-key publisher signature; only import packages from the official repository.
+- Native plugins run in-process after full trust and are not crash-isolated.
+
+## Build from source
+
+```bash
+cd /path/to/toolbox
+
+# Build the single Toolbox.app (settings host + embedded Agent helper)
+./build-app.sh
+
+# Self-tests
+build/Toolbox.app/Contents/MacOS/Toolbox --self-test
+build/Toolbox.app/Contents/Library/Helper/ToolboxAgent.app/Contents/MacOS/ToolboxAgent --self-test
+
+# Install to /Applications (overwrites; backs up old app)
+./build-app.sh && ./install-apps.sh
+```
+
+Build outputs live in `build/` (a symlink to `~/Library/Caches/ToolboxBuild` to avoid Finder metadata corrupting signatures). The installed product is one `Toolbox.app` containing `Contents/Library/Helper/ToolboxAgent.app`; both are signed ad-hoc with fixed identifier designated requirements so TCC survives helper updates.
+
+Developer documentation (Chinese): [Developer Handbook](docs/DEVELOPER-HANDBOOK.md) · [Upgrade package spec](docs/UPGRADE-PACKAGE.md) · [Release workflow](docs/RELEASE.md) · [Changelog](CHANGELOG.md).
+
+## Project layout
+
+```
+toolbox/
+├── README.md / README.en.md
+├── CHANGELOG.md              # Chinese only
+├── LICENSE                   # MIT
+├── AI-DISCLOSURE.md / THIRD_PARTY_NOTICES.md
+├── Apps/
+│   ├── ToolboxAgent/         # always-on Agent: panel, six modules, alarms, plugins
+│   ├── ToolboxMain/          # settings window + updates + plugin import
+│   └── Shared/               # theme, L10n, update manager, permissions, stores
+├── docs/                     # plugin/update/developer docs, screenshots, examples
+├── tools/                    # release/helper/promo scripts
+├── build-app.sh / install-apps.sh
+└── VERSION
+```
+
+## License, attribution and feedback
+
+- [MIT License](LICENSE): free to use, modify, distribute and use commercially; keep the copyright and license notice.
+- AI-generated content: [AI-DISCLOSURE.md](AI-DISCLOSURE.md).
+- Third-party tools, system frameworks and assets: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). No third-party source libraries are vendored; runtime uses only macOS system frameworks.
+- Found a problem or want to contribute? Open an [Issue](https://github.com/sxbdgrjm/toolbox/issues) with your macOS version, Toolbox version and reproduction steps; fork and send a PR for code changes.
+- Documentation is in Chinese except this English overview; changelog and code comments remain Chinese by design.
+
+## Screenshots
+
+| Flat | Frosted | Custom |
+|---|---|---|
+| ![flat](docs/assets/preview-flat.png) | ![frosted](docs/assets/preview-frosted.png) | ![custom](docs/assets/preview-custom.png) |
+
+| AI assistant | Alarms | Timer |
+|---|---|---|
+| ![AI](docs/assets/preview-module-ai.png) | ![alarm](docs/assets/preview-alarm.png) | ![timer](docs/assets/preview-timer-frosted.png) |
+
+| Settings | Plugins | Search |
+|---|---|---|
+| ![settings](docs/assets/preview-settings.png) | ![plugin](docs/assets/preview-plugin-home.png) | ![search](docs/assets/preview-search.png) |

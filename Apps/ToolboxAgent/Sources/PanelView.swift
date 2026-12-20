@@ -97,6 +97,7 @@ struct PanelView: View {
             }
         }
         .animation(.easeOut(duration: 0.10), value: model.isTransitioning)
+        .environment(\.locale, L10n.locale)
     }
 
     @ViewBuilder
@@ -453,9 +454,9 @@ struct ExpandedView: View {
         let plugins = pluginStore.enabledPlugins.count
         let count = builtin + plugins
         if model.theme.panelSize.width < 390 {
-            return "\(count) 个已就绪 · 点击进入"
+            return L10n.format("%lld 个已就绪 · 点击进入", count)
         }
-        return "\(count) 个模块 / 插件已就绪 · 点击卡片进入"
+        return L10n.format("%lld 个模块 / 插件已就绪 · 点击卡片进入", count)
     }
 
     // MARK: 内容
@@ -711,16 +712,16 @@ struct ExpandedView: View {
     private func badge(for module: ModuleKind) -> String {
         switch module {
         case .paste:
-            return "\(store.templates.count) 条模板"
+            return L10n.format("%lld 条模板", store.templates.count)
         case .launcher:
-            return "\(launcherStore.entries.count) 个启动项"
+            return L10n.format("%lld 个启动项", launcherStore.entries.count)
         case .calculator:
             return "本地运算"
         case .timer:
             return "秒表 · 倒计时"
         case .alarm:
             let enabled = alarmStore.alarms.filter { $0.isEnabled }.count
-            return enabled == 0 ? "暂无闹钟" : "\(enabled) 个已开启"
+            return enabled == 0 ? "暂无闹钟" : L10n.format("%lld 个已开启", enabled)
         case .ai:
             return model.hasAPIKey ? "Key 已配置" : "待配置 Key"
         }

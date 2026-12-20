@@ -197,7 +197,7 @@ struct TimerView: View {
                     .foregroundStyle(theme.secondaryText)
                 Spacer(minLength: 4)
                 if !timer.laps.isEmpty {
-                    Text("共 \(timer.laps.count) 次")
+                    Text(L10n.format("共 %lld 次", timer.laps.count))
                         .font(.system(size: 9, design: theme.fontDesign))
                         .foregroundStyle(theme.tertiaryText)
                 }

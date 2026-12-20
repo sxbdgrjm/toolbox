@@ -457,9 +457,9 @@ struct AIChatView: View {
                     AIConfig.reasoning = option.value
                 } label: {
                     if reasoningLevel == option.value {
-                        Label("推理 \(option.label)（当前）", systemImage: "checkmark")
+                        Label(L10n.format("推理 %@（当前）", L10n.translate(option.label)), systemImage: "checkmark")
                     } else {
-                        Text("推理 \(option.label)")
+                        Text(L10n.format("推理 %@", L10n.translate(option.label)))
                     }
                 }
             }
@@ -467,7 +467,7 @@ struct AIChatView: View {
             HStack(spacing: 3) {
                 Image(systemName: "brain.head.profile")
                     .font(.system(size: 8.5, weight: .semibold))
-                Text("推理 \(AIConfig.reasoningLabel(reasoningLevel))")
+                Text(L10n.format("推理 %@", L10n.translate(AIConfig.reasoningLabel(reasoningLevel))))
                     .font(.system(size: 9.5, weight: .medium, design: theme.fontDesign))
                 Image(systemName: "chevron.down")
                     .font(.system(size: 6.5, weight: .semibold))

@@ -6,8 +6,12 @@ import UniformTypeIdentifiers
 struct ToolboxMainApp: App {
     @NSApplicationDelegateAdaptor(MainAppDelegate.self) private var appDelegate
 
+    init() {
+        L10n.applyAtLaunch()
+    }
+
     var body: some Scene {
-        Window("工具箱设置", id: "settings") {
+        Window(LocalizedStringKey(L10n.t("工具箱设置")), id: "settings") {
             SettingsView()
         }
         .windowResizability(.contentSize)
@@ -355,6 +359,7 @@ struct SettingsView: View {
     @StateObject private var panelState = PanelStateTracker()
     @StateObject private var transfer = DataTransferStatus()
 
+    @State private var languageMode: AppLanguage = .system
     @State private var themeKind: ThemeKind = .frosted
     @State private var customConfig = CustomThemeConfig.default
     @State private var accentHex: String = "0071E3"
@@ -415,6 +420,7 @@ struct SettingsView: View {
             restartPromptShown = true
             presentRestartPrompt()
         }
+        .environment(\.locale, L10n.locale)
     }
 
     private func presentRestartPrompt() {
@@ -564,6 +570,7 @@ struct SettingsView: View {
                 panelSection
                 aiSection
                 permissionSection
+                languageSection
                 dataSection
             }
             .padding(.horizontal, 22)
@@ -1030,7 +1037,7 @@ struct SettingsView: View {
                         glowOpacity: 0.28
                     )
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("工具箱 v\(update.currentVersion)")
+                        Text(L10n.format("工具箱 v%@", update.currentVersion))
                             .font(.system(size: 12, weight: .medium))
                     }
                     Spacer(minLength: 8)
@@ -1062,7 +1069,7 @@ struct SettingsView: View {
                         .fill(palette.divider)
                         .frame(height: 0.5)
                     HStack(alignment: .center, spacing: 10) {
-                        Text("可回滚到 v\(rollbackVersion)")
+                        Text(L10n.format("可回滚到 v%@", rollbackVersion))
                             .font(.system(size: 12, weight: .medium))
                         Spacer(minLength: 8)
                         SettingsGhostButton(title: "回滚上一版", symbol: "arrow.uturn.backward") {
@@ -1073,7 +1080,7 @@ struct SettingsView: View {
 
                 if let last = update.state.history.last {
                     let action = last.action == "rollback" ? "回滚" : "安装"
-                    Text("最近记录：\(action) v\(last.version)")
+                    Text(L10n.format("最近记录：%@ v%@", L10n.translate(action), last.version))
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 }
@@ -1099,7 +1106,7 @@ struct SettingsView: View {
                 HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .leading, spacing: 1) {
                         let moduleCount = pluginStore.plugins.reduce(0) { $0 + ($1.manifest.modules?.count ?? 0) + ($1.manifest.native?.modules.count ?? 0) }
-                        Text("已安装 \(pluginStore.plugins.count) 个插件 · \(moduleCount) 个模块")
+                        Text(L10n.format("已安装 %lld 个插件 · %lld 个模块", pluginStore.plugins.count, moduleCount))
                             .font(.system(size: 12, weight: .medium))
                         Text("插件可以给工具箱增加新的模块和按钮。")
                             .font(.system(size: 10))
@@ -1201,7 +1208,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(pluginStore.loadFailures, id: \.self) { name in
                             HStack(spacing: 6) {
-                                Text("插件加载失败：\(name)")
+                                Text(L10n.format("插件加载失败：%@", name))
                                     .font(.system(size: 10))
                                     .foregroundStyle(Color(hex: 0xFF9F0A))
                                     .lineLimit(1)
@@ -1719,6 +1726,49 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: 语言
+
+    private var languageSection: some View {
+        SettingsSectionCard(
+            symbol: "globe",
+            title: "语言",
+            subtitle: "界面语言 · 重启后生效",
+            tint: accent
+        ) {
+            VStack(alignment: .leading, spacing: 10) {
+                Picker("界面语言", selection: $languageMode) {
+                    ForEach(AppLanguage.allCases) { language in
+                        Text(language.displayName).tag(language)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .onChange(of: languageMode) { _, newValue in
+                    guard newValue != L10n.selectedLanguage else { return }
+                    L10n.setSelected(newValue)
+                    presentLanguageRestartPrompt(newValue)
+                }
+
+                Text("切换语言后需要重启工具箱；代码注释与更新记录不随语言切换。")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func presentLanguageRestartPrompt(_ language: AppLanguage) {
+        let alert = NSAlert()
+        alert.messageText = L10n.t("需要重启工具箱")
+        alert.informativeText = L10n.format("界面语言已切换为「%@」，重启后生效。", language.displayName)
+        alert.addButton(withTitle: L10n.t("现在重启"))
+        alert.addButton(withTitle: L10n.t("稍后"))
+        alert.alertStyle = .informational
+        if alert.runModal() == .alertFirstButtonReturn {
+            AppRestart.restartHost()
+        }
+    }
+
     // MARK: 数据与启动
 
     private var dataSection: some View {
@@ -1913,6 +1963,7 @@ struct SettingsView: View {
     // MARK: 状态
 
     private func loadState() {
+        languageMode = L10n.selectedLanguage
         themeKind = ThemeKind.load(from: defaults)
         customConfig = CustomThemeConfig.load(from: defaults)
         if let hex = defaults?.string(forKey: SharedKeys.accentHex) {

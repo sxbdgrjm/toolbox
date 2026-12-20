@@ -1,5 +1,19 @@
 # Changelog
 
+## 4.0.7 — 2026-12-20
+
+### Added
+
+- **界面语言设置**：设置 → 语言，可选「跟随系统 / 简体中文 / English」，重启工具箱后生效；
+- 新增英文界面资源 `Resources/en.lproj/Localizable.strings`，主设置页、悬浮窗、提示与弹窗支持中英切换；
+- 新增英文 GitHub 介绍页 [README.en.md](README.en.md)，中英文 README 顶部互相切换；
+- 语言切换弹窗提示重启；语言设置保存在共享偏好，主 App 与 Agent 同时生效。
+
+### Changed
+
+- 版本号 4.0.7；主 App/helper 同步更新；
+- 更新记录保持中文；代码注释不翻译（按约定）。
+
 ## 4.0.6 — 2026-12-20
 
 ### Changed

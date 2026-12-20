@@ -39,11 +39,11 @@ final class UpdateController: ObservableObject {
             do {
                 guard let update = try await GitHubUpdateService.latest(currentVersion: current) else {
                     self.isCheckingGitHub = false
-                    self.status = "当前已经是最新版 v\(current)"
+                    self.status = L10n.format("当前已经是最新版 v%@", current)
                     self.showAlreadyLatestAlert(currentVersion: current)
                     return
                 }
-                self.status = "发现 v\(update.version)，正在下载升级包…"
+                self.status = L10n.format("发现 v%@，正在下载升级包…", update.version.description)
                 let directory = FileManager.default.temporaryDirectory
                     .appendingPathComponent("toolbox-github-update-\(UUID().uuidString)", isDirectory: true)
                 downloadDirectory = directory
@@ -52,7 +52,7 @@ final class UpdateController: ObservableObject {
                 self.importPackage(from: fileURL)
             } catch {
                 self.isCheckingGitHub = false
-                self.status = "检查 GitHub 更新失败：\(error.localizedDescription)"
+                self.status = L10n.format("检查 GitHub 更新失败：%@", error.localizedDescription)
             }
             if let downloadDirectory {
                 try? FileManager.default.removeItem(at: downloadDirectory)
@@ -72,7 +72,7 @@ final class UpdateController: ObservableObject {
             let plan = try manager.plan(for: prepared.manifest)
             let choice = confirmInstall(plan)
             guard choice != .cancel else {
-                status = "已取消更新"
+                status = L10n.t("已取消更新")
                 return
             }
             let newState = try manager.apply(
@@ -92,7 +92,7 @@ final class UpdateController: ObservableObject {
             if choice == .andRestart {
                 AppRestart.restartHost()
             } else {
-                status = "已安装 v\(plan.newVersion)，重启后生效"
+                status = L10n.format("已安装 v%@，重启后生效", plan.newVersion)
             }
         } catch {
             status = error.localizedDescription
@@ -106,12 +106,12 @@ final class UpdateController: ObservableObject {
             pluginStore.clearNativePluginChange()
         }
         guard let target = rollbackVersion else {
-            status = "当前没有可回滚的更新"
+            status = L10n.t("当前没有可回滚的更新")
             return
         }
         var restart = false
         let alert = NSAlert()
-        alert.messageText = "回滚到 v\(target)？"
+        alert.messageText = L10n.format("回滚到 v%@？", target)
         alert.informativeText = "将恢复该版本的 App、插件和数据。"
         alert.addButton(withTitle: "回滚并重启")
         alert.addButton(withTitle: "仅回滚")
@@ -131,7 +131,7 @@ final class UpdateController: ObservableObject {
             if restart {
                 AppRestart.restartHost()
             } else {
-                status = "已回滚到 v\(target)，重启后生效"
+                status = L10n.format("已回滚到 v%@，重启后生效", target)
             }
         } catch {
             status = error.localizedDescription
@@ -142,7 +142,7 @@ final class UpdateController: ObservableObject {
     private func showAlreadyLatestAlert(currentVersion: String) {
         let alert = NSAlert()
         alert.messageText = "当前已经是最新版"
-        alert.informativeText = "工具箱 v\(currentVersion) 当前已经是最新版。"
+        alert.informativeText = L10n.format("工具箱 v%@ 当前已经是最新版。", currentVersion)
         alert.addButton(withTitle: "好")
         alert.alertStyle = .informational
         alert.runModal()
@@ -156,7 +156,7 @@ final class UpdateController: ObservableObject {
 
     private func confirmInstall(_ plan: UpdatePlan) -> InstallChoice {
         let alert = NSAlert()
-        alert.messageText = "安装 v\(plan.newVersion)？"
+        alert.messageText = L10n.format("安装 v%@？", plan.newVersion)
         var lines = ["v\(plan.currentVersion) → v\(plan.newVersion)"]
         if !plan.notes.isEmpty { lines.append(plan.notes) }
         var counts: [String] = []

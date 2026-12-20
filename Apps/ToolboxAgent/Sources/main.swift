@@ -1,6 +1,7 @@
 import AppKit
 
 // M0 原型入口：LSUIElement 常驻代理，无 Dock 图标，菜单栏+全局热键唤出悬浮面板。
+L10n.applyAtLaunch()
 let app = NSApplication.shared
 
 if CommandLine.arguments.contains("--self-test") {

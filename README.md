@@ -1,5 +1,7 @@
 <div align="center">
 
+[简体中文](README.md) · [English](README.en.md)
+
 # 工具箱（Toolbox）
 
 **macOS 常驻桌面 · 模块化悬浮工具箱**
@@ -22,21 +24,22 @@
 
 > **AI 生成声明**：本项目代码、文档、脚本与预览图主要由 AI 编程助手（DeepSeek）生成/辅助编写，经作者审阅、测试与修改。详见 [AI-DISCLOSURE.md](AI-DISCLOSURE.md)；第三方组件与素材见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-- **当前版本**：**v4.0.6**（2026-12-20）
+- **当前版本**：**v4.0.7**（2026-12-20）
 - **技术栈**：Swift / SwiftUI / AppKit · 部署目标 macOS 14+ · 双进程（设置主 App + LSUIElement Agent）
 - **主题**：扁平化 / 毛玻璃 / 自定义；展开态为**正方形**，边长 360–640（默认 428），不透明度、圆角可调
+- **界面语言**：简体中文 / English（设置 → 语言，重启后生效）
 - **开源协议**：[MIT](LICENSE) · **变更记录**：[CHANGELOG.md](CHANGELOG.md)
 
 ---
 
 ## 下载
 
-**[→ 下载最新版 v4.0.6（GitHub Releases）](https://github.com/sxbdgrjm/toolbox/releases/latest)**
+**[→ 下载最新版 v4.0.7（GitHub Releases）](https://github.com/sxbdgrjm/toolbox/releases/latest)**
 
 | 文件 | 用途 |
 |---|---|
-| `Toolbox-4.0.6-macOS-arm64.zip` | 首次安装：解压后把 `Toolbox.app` 拖进「应用程序」 |
-| `Toolbox-4.0.6.toolboxupdate.zip` | 旧版升级：设置 → 版本管理 → 导入升级包 |
+| `Toolbox-4.0.7-macOS-arm64.zip` | 首次安装：解压后把 `Toolbox.app` 拖进「应用程序」 |
+| `Toolbox-4.0.7.toolboxupdate.zip` | 旧版升级：设置 → 版本管理 → 导入升级包 |
 
 **系统要求**：macOS 14 或更高 · Apple Silicon（arm64）。当前为 ad-hoc 签名、未公证；从互联网下载后首次打开如被 Gatekeeper 拦截，请右键 `Toolbox.app` →「打开」，或到「系统设置 → 隐私与安全性」点「仍要打开」。
 
@@ -93,6 +96,7 @@ cd /path/to/toolbox
 | 剪贴板历史 | **未实现** | 无 | 规划中 |
 | 插件 | **已实现** | 主 App → 插件 / 首页卡片 | 导入 `.toolboxplugin.zip` / `.zip` 插件包；22 种动作、自由布局、脚本/流程、自定义首页模块、原生 Swift 插件（dylib）、9 类权限、完全信任 |
 | 版本管理与升级 | **已实现** | 主 App → 版本管理 / 导入升级包 | `.toolboxupdate.zip`；核心/插件/资源升级、声明式迁移、同 major 单步回滚、v5 大更新不可回滚；v4.0.5 起支持从 GitHub Release 检查/下载最新升级包 |
+| 界面语言 | **已实现** | 主 App → 语言 | 跟随系统 / 简体中文 / English；重启后生效；更新记录与代码注释不翻译 |
 
 ### 悬浮窗操作速查
 
@@ -194,7 +198,8 @@ MyPlugin.zip
 | v4.0.3 | 修复 4.0.2 首次升级 helper 签名引导问题；清理旧 TCC 条目 | 已发布 |
 | v4.0.4 | AI 气泡操作行不遮挡正文；ad-hoc 固定 identifier 签名规则，后续更新不再失效 | 已发布 |
 | v4.0.5 | 应用内检查 GitHub 更新并下载 `.toolboxupdate.zip`；更新发版/清理工作流 | 已发布 |
-| v4.0.6 | 「当前已经是最新版」提示文案；latest Release 缓存绕过 | **当前版本** |
+| v4.0.6 | 「当前已经是最新版」提示文案；latest Release 缓存绕过 | 已发布 |
+| v4.0.7 | 界面中英双语（设置 → 语言）；英文 GitHub 介绍页 README.en.md | **当前版本** |
 | v4.x | 后续小更新（同 major，可回滚） | 规划中 |
 | v5.0.0 | 下一个大版本（安装后不可回滚） | 规划中 |
 
@@ -323,6 +328,7 @@ toolbox/
 | [docs/PLUGIN-SPEC.md](docs/PLUGIN-SPEC.md) | **插件协议 v1**：完整字段、动作、权限、版本策略 | 协议参考 |
 | [docs/UPGRADE-PACKAGE.md](docs/UPGRADE-PACKAGE.md) | **升级包规范**：包结构、SHA-256、迁移、回滚规则 | 发布更新前看 |
 | [docs/RELEASE.md](docs/RELEASE.md) | **发版工作流**：GitHub Release 资产、应用内更新、打包清理 | 发版必读 |
+| [README.en.md](README.en.md) | English overview (GitHub landing page) | English intro |
 | [CHANGELOG.md](CHANGELOG.md) | 版本变更记录 | 版本发布 |
 | [docs/plugin-sdk/](docs/plugin-sdk/) | 原生插件 SDK 与编译说明 | 做原生插件 |
 | [docs/plugins/](docs/plugins/) | 可导入的 zip 插件包示例 | 快速试导入 |

@@ -183,7 +183,7 @@ struct SearchView: View {
             hint("↑↓", "选择")
             hint("↵", "打开")
             Spacer(minLength: 0)
-            Text("\(results.count) 项")
+            Text(L10n.format("%lld 项", results.count))
                 .font(.system(size: 9, weight: .medium, design: .monospaced))
                 .foregroundStyle(theme.tertiaryText)
         }

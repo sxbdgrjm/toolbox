@@ -326,7 +326,7 @@ struct AlarmEditorView: View {
                 stepperInputRow("时", value: countdownHours, range: 0...23, unit: "小时")
                 stepperInputRow("分", value: countdownMinutes, range: 0...59, unit: "分")
                 stepperInputRow("秒", value: countdownSeconds, range: 0...59, unit: "秒")
-                Text("共 \(max(alarm.countdownSeconds, 0)) 秒 · 可直接输入数字")
+                Text(L10n.format("共 %lld 秒 · 可直接输入数字", max(alarm.countdownSeconds, 0)))
                     .font(.system(size: 9, design: theme.fontDesign))
                     .foregroundStyle(theme.tertiaryText)
             } else {
@@ -455,7 +455,7 @@ struct AlarmEditorView: View {
                     .font(.system(size: 8, weight: .bold))
                     .foregroundStyle(theme.tertiaryText)
                     .rotationEffect(.degrees(presetsExpanded ? 90 : 0))
-                Text("预设提示音 · \(Alarm.soundPresets.count) 个")
+                Text(L10n.format("预设提示音 · %lld 个", Alarm.soundPresets.count))
                     .font(.system(size: 10, weight: .medium, design: theme.fontDesign))
                     .foregroundStyle(theme.primaryText)
                 Spacer(minLength: 4)

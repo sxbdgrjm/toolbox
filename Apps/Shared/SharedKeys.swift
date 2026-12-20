@@ -3,6 +3,8 @@ import Foundation
 /// 主 App 与常驻 Agent 共享的状态键 / 通知名。
 enum SharedKeys {
     static let suiteName = "local.toolbox.state"
+    /// 界面语言：system / zh-Hans / en。重启后生效。
+    static let appLanguageKey = "appLanguage"
 
     /// 新：三主题（flat / frosted / custom）。旧键 `themeID`（apple / anime）仅用于迁移。
     static let themeKind = "themeKind"

@@ -211,9 +211,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
-            button.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: "工具箱")
+            button.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: L10n.t("工具箱"))
             button.image?.isTemplate = true
-            button.toolTip = "工具箱 · ⌘⇧Space"
+            button.toolTip = L10n.t("工具箱 · ⌘⇧Space")
         }
 
         let menu = NSMenu()
@@ -230,7 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func item(_ title: String, _ action: Selector, _ key: String) -> NSMenuItem {
-        let menuItem = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        let menuItem = NSMenuItem(title: L10n.t(title), action: action, keyEquivalent: key)
         menuItem.target = self
         return menuItem
     }

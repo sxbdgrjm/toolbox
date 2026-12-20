@@ -41,6 +41,7 @@ CLANG_MODULE_CACHE_PATH="$BUILD/modulecache" \
 
 cp "$ROOT/Apps/ToolboxAgent/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+cp -R "$ROOT/Resources/en.lproj" "$APP/Contents/Resources/"
 
 echo "==> 清理 xattr 并做 ad-hoc 签名"
 sign_app() {

@@ -93,6 +93,7 @@ struct AlarmPopupView: View {
                     lineWidth: 0.8
                 )
         )
+        .environment(\.locale, L10n.locale)
     }
 
     private var backdrop: some View {
@@ -187,7 +188,7 @@ struct AlarmPopupView: View {
                 Button {
                     onSnooze?(minutes)
                 } label: {
-                    Text("\(minutes) 分钟")
+                    Text(L10n.format("%lld 分钟", minutes))
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(primaryText)
                         .padding(.horizontal, 7)

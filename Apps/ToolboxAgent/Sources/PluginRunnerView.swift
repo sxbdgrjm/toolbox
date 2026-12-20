@@ -57,7 +57,7 @@ struct PluginRunnerView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 if !manifest.permissions.isEmpty {
-                    Text("权限：\(manifest.permissionSummary)")
+                    Text(L10n.format("权限：%@", L10n.translate(manifest.permissionSummary)))
                         .font(.system(size: 9.5, design: theme.fontDesign))
                         .foregroundStyle(theme.tertiaryText)
                 }
