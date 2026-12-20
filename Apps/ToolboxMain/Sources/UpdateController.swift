@@ -39,7 +39,8 @@ final class UpdateController: ObservableObject {
             do {
                 guard let update = try await GitHubUpdateService.latest(currentVersion: current) else {
                     self.isCheckingGitHub = false
-                    self.status = "已是最新版本 v\(current)"
+                    self.status = "当前已经是最新版 v\(current)"
+                    self.showAlreadyLatestAlert(currentVersion: current)
                     return
                 }
                 self.status = "发现 v\(update.version)，正在下载升级包…"
@@ -135,6 +136,16 @@ final class UpdateController: ObservableObject {
         } catch {
             status = error.localizedDescription
         }
+    }
+
+    /// 检查完成后给出明确的“当前已经是最新版”提示，而不只是底部一行小字。
+    private func showAlreadyLatestAlert(currentVersion: String) {
+        let alert = NSAlert()
+        alert.messageText = "当前已经是最新版"
+        alert.informativeText = "工具箱 v\(currentVersion) 当前已经是最新版。"
+        alert.addButton(withTitle: "好")
+        alert.alertStyle = .informational
+        alert.runModal()
     }
 
     private enum InstallChoice {

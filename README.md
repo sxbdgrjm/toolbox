@@ -22,7 +22,7 @@
 
 > **AI 生成声明**：本项目代码、文档、脚本与预览图主要由 AI 编程助手（DeepSeek）生成/辅助编写，经作者审阅、测试与修改。详见 [AI-DISCLOSURE.md](AI-DISCLOSURE.md)；第三方组件与素材见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-- **当前版本**：**v4.0.5**（2026-12-20）
+- **当前版本**：**v4.0.6**（2026-12-20）
 - **技术栈**：Swift / SwiftUI / AppKit · 部署目标 macOS 14+ · 双进程（设置主 App + LSUIElement Agent）
 - **主题**：扁平化 / 毛玻璃 / 自定义；展开态为**正方形**，边长 360–640（默认 428），不透明度、圆角可调
 - **开源协议**：[MIT](LICENSE) · **变更记录**：[CHANGELOG.md](CHANGELOG.md)
@@ -31,12 +31,12 @@
 
 ## 下载
 
-**[→ 下载最新版 v4.0.5（GitHub Releases）](https://github.com/sxbdgrjm/toolbox/releases/latest)**
+**[→ 下载最新版 v4.0.6（GitHub Releases）](https://github.com/sxbdgrjm/toolbox/releases/latest)**
 
 | 文件 | 用途 |
 |---|---|
-| `Toolbox-4.0.5-macOS-arm64.zip` | 首次安装：解压后把 `Toolbox.app` 拖进「应用程序」 |
-| `Toolbox-4.0.5.toolboxupdate.zip` | 旧版升级：设置 → 版本管理 → 导入升级包 |
+| `Toolbox-4.0.6-macOS-arm64.zip` | 首次安装：解压后把 `Toolbox.app` 拖进「应用程序」 |
+| `Toolbox-4.0.6.toolboxupdate.zip` | 旧版升级：设置 → 版本管理 → 导入升级包 |
 
 **系统要求**：macOS 14 或更高 · Apple Silicon（arm64）。当前为 ad-hoc 签名、未公证；从互联网下载后首次打开如被 Gatekeeper 拦截，请右键 `Toolbox.app` →「打开」，或到「系统设置 → 隐私与安全性」点「仍要打开」。
 
@@ -44,7 +44,7 @@
 
 ### 应用内更新（v4.0.5+）
 
-设置 → 版本管理 →「检查 GitHub 更新」会读取 GitHub 最新 Release，自动下载对应版本的 `Toolbox-<版本>.toolboxupdate.zip`，通过 zip/清单校验后弹出安装确认（安装并重启 / 仅安装 / 取消）。
+设置 → 版本管理 →「检查 GitHub 更新」会读取 GitHub 最新 Release，自动下载对应版本的 `Toolbox-<版本>.toolboxupdate.zip`，通过 zip/清单校验后弹出安装确认（安装并重启 / 仅安装 / 取消）。如果当前已经是最新版，会弹出「当前已经是最新版」提示。
 
 - 只接受本仓库 GitHub Release 的 `.toolboxupdate.zip`;下载后仍做 SHA-256 与包结构校验，不会静默安装；
 - 需要能访问 `api.github.com` / `github.com`；未登录 GitHub 时受匿名 API 配额限制，失败可手动导入升级包；
@@ -193,7 +193,8 @@ MyPlugin.zip
 | v4.0.2 | 解决 ad-hoc 更新后辅助功能授权失效；授权修复入口；macOS 27 设置链接 | 已发布 |
 | v4.0.3 | 修复 4.0.2 首次升级 helper 签名引导问题；清理旧 TCC 条目 | 已发布 |
 | v4.0.4 | AI 气泡操作行不遮挡正文；ad-hoc 固定 identifier 签名规则，后续更新不再失效 | 已发布 |
-| v4.0.5 | 应用内检查 GitHub 更新并下载 `.toolboxupdate.zip`；更新发版/清理工作流 | **当前版本** |
+| v4.0.5 | 应用内检查 GitHub 更新并下载 `.toolboxupdate.zip`；更新发版/清理工作流 | 已发布 |
+| v4.0.6 | 「当前已经是最新版」提示文案；latest Release 缓存绕过 | **当前版本** |
 | v4.x | 后续小更新（同 major，可回滚） | 规划中 |
 | v5.0.0 | 下一个大版本（安装后不可回滚） | 规划中 |
 

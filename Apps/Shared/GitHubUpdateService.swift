@@ -79,11 +79,16 @@ enum GitHubUpdateService {
 
     /// 请求当前仓库最新 Release；没有新版本时返回 nil。
     static func latest(currentVersion: String, session: URLSession = .shared) async throws -> GitHubUpdate? {
-        var request = URLRequest(url: latestReleaseURL)
+        // GitHub 的 releases/latest 可能被 CDN 短暂缓存；带一个时间戳绕过缓存，
+        // 保证刚发布的版本能立即被检查到。
+        var components = URLComponents(url: latestReleaseURL, resolvingAgainstBaseURL: false)
+        components?.queryItems = [URLQueryItem(name: "t", value: String(Int(Date().timeIntervalSince1970)))]
+        var request = URLRequest(url: components?.url ?? latestReleaseURL)
         request.httpMethod = "GET"
         request.timeoutInterval = 20
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
         request.setValue("Toolbox/\(currentVersion)", forHTTPHeaderField: "User-Agent")
 
         let data: Data
