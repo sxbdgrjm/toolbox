@@ -24,7 +24,7 @@
 
 > **AI 生成声明**：本项目代码、文档、脚本与预览图主要由 AI 编程助手（DeepSeek）生成/辅助编写，经作者审阅、测试与修改。详见 [AI-DISCLOSURE.md](AI-DISCLOSURE.md)；第三方组件与素材见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-- **当前版本**：**v4.0.8**（2026-12-20）
+- **当前版本**：**v4.0.9**（2026-12-20）
 - **技术栈**：Swift / SwiftUI / AppKit · 部署目标 macOS 14+ · 双进程（设置主 App + LSUIElement Agent）
 - **主题**：扁平化 / 毛玻璃 / 自定义；展开态为**正方形**，边长 360–640（默认 428），不透明度、圆角可调
 - **界面语言**：简体中文 / English（设置 → 语言，重启后生效）
@@ -34,12 +34,12 @@
 
 ## 下载
 
-**[→ 下载最新版 v4.0.8（GitHub Releases）](https://github.com/sxbdgrjm/toolbox/releases/latest)**
+**[→ 下载最新版 v4.0.9（GitHub Releases）](https://github.com/sxbdgrjm/toolbox/releases/latest)**
 
 | 文件 | 用途 |
 |---|---|
-| `Toolbox-4.0.8-macOS-arm64.zip` | 首次安装：解压后把 `Toolbox.app` 拖进「应用程序」 |
-| `Toolbox-4.0.8.toolboxupdate.zip` | 旧版升级：设置 → 版本管理 → 导入升级包 |
+| `Toolbox-4.0.9-macOS-arm64.zip` | 首次安装：解压后把 `Toolbox.app` 拖进「应用程序」 |
+| `Toolbox-4.0.9.toolboxupdate.zip` | 旧版升级：设置 → 版本管理 → 导入升级包 |
 
 **系统要求**：macOS 14 或更高 · Apple Silicon（arm64）。当前为 ad-hoc 签名、未公证；从互联网下载后首次打开如被 Gatekeeper 拦截，请右键 `Toolbox.app` →「打开」，或到「系统设置 → 隐私与安全性」点「仍要打开」。
 
@@ -200,7 +200,8 @@ MyPlugin.zip
 | v4.0.5 | 应用内检查 GitHub 更新并下载 `.toolboxupdate.zip`；更新发版/清理工作流 | 已发布 |
 | v4.0.6 | 「当前已经是最新版」提示文案；latest Release 缓存绕过 | 已发布 |
 | v4.0.7 | 界面中英双语（设置 → 语言）；英文 GitHub 介绍页 README.en.md | 已发布 |
-| v4.0.8 | 修复应用内升级后主设置页英文、悬浮面板仍中文；升级包补齐 helper 的 en.lproj | **当前版本** |
+| v4.0.8 | 修复应用内升级后主设置页英文、悬浮面板仍中文；升级包补齐 helper 的 en.lproj | 已发布 |
+| v4.0.9 | 加快悬浮球展开/收起动画（展开 0.42s → 0.24s） | **当前版本** |
 | v4.x | 后续小更新（同 major，可回滚） | 规划中 |
 | v5.0.0 | 下一个大版本（安装后不可回滚） | 规划中 |
 

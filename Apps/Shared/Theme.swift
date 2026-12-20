@@ -374,8 +374,8 @@ struct ThemeTokens {
             cardGlow: false,
             ballSymbol: "square.grid.2x2.fill",
             fontDesign: .default,
-            expandSpring: Spring(duration: 0.34, bounce: 0.12),
-            collapseSpring: Spring(duration: 0.28, bounce: 0.06)
+            expandSpring: Spring(duration: 0.22, bounce: 0.08),
+            collapseSpring: Spring(duration: 0.22, bounce: 0.06)
         )
     }
 
@@ -449,8 +449,8 @@ struct ThemeTokens {
             cardGlow: false,
             ballSymbol: "square.grid.2x2.fill",
             fontDesign: .default,
-            expandSpring: Spring(duration: 0.42, bounce: 0.10),
-            collapseSpring: Spring(duration: 0.34, bounce: 0.06)
+            expandSpring: Spring(duration: 0.24, bounce: 0.06),
+            collapseSpring: Spring(duration: 0.24, bounce: 0.06)
         )
     }
 
@@ -538,8 +538,8 @@ struct ThemeTokens {
             cardGlow: true,
             ballSymbol: "square.grid.2x2.fill",
             fontDesign: config.font.design,
-            expandSpring: Spring(duration: 0.40, bounce: 0.22),
-            collapseSpring: Spring(duration: 0.32, bounce: 0.14)
+            expandSpring: Spring(duration: 0.24, bounce: 0.12),
+            collapseSpring: Spring(duration: 0.24, bounce: 0.10)
         )
     }
 
