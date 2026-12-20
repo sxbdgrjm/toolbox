@@ -20,10 +20,12 @@
 > 常驻桌面的模块化工具箱：文本模板 / 快速启动 / 计算器 / 计时器 / 闹钟 / AI 助手都在一个面板里。
 > 模板、启动项、计时器、闹钟和对话记录保存在本机；AI 对话与联网搜索只在你点「发送」时发送到你配置的服务商。
 
+> **AI 生成声明**：本项目代码、文档、脚本与预览图主要由 AI 编程助手（DeepSeek）生成/辅助编写，经作者审阅、测试与修改。详见 [AI-DISCLOSURE.md](AI-DISCLOSURE.md)；第三方组件与素材见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
 - **当前版本**：**v4.0.4**（2026-12-20）
 - **技术栈**：Swift / SwiftUI / AppKit · 部署目标 macOS 14+ · 双进程（设置主 App + LSUIElement Agent）
 - **主题**：扁平化 / 毛玻璃 / 自定义；展开态为**正方形**，边长 360–640（默认 428），不透明度、圆角可调
-- **开源协议**：[MIT](LICENSE) · **变更记录**：[CHANGELOG.md](CHANGELOG.md) / [DEVLOG.md](DEVLOG.md)
+- **开源协议**：[MIT](LICENSE) · **变更记录**：[CHANGELOG.md](CHANGELOG.md)
 
 ---
 
@@ -170,7 +172,6 @@ MyPlugin.zip
 - **内置模块固定为六项**；插件可以添加声明式模块或原生 Swift 插件（完全信任后加载 dylib），但不能替换悬浮窗窗框/设置页本身；
 - **计算器无科学函数/单位换算**；
 - **全局搜索不含闹钟/计时器**；
-- `docs/01–05` 是 2026-10-31 的**历史规划稿**，与当前实现不一致，实现以本 README、DEVLOG 与代码为准（已加历史稿标记）。
 
 ---
 
@@ -250,7 +251,8 @@ codesign --verify --deep --strict /Applications/Toolbox.app
 ```
 toolbox/
 ├── README.md
-├── DEVLOG.md                 # 开发日志（长期维护入口）
+├── CHANGELOG.md              # 版本变更记录
+├── LICENSE                   # MIT
 ├── project.yml               # Xcode 工程生成配置（开发用；统一 App 由 build-app.sh 组装）
 ├── Toolbox.xcodeproj
 ├── Apps/
@@ -263,10 +265,10 @@ toolbox/
 ├── build-agent.sh / build-main.sh   # 分别编 helper / 设置（build-app 内部使用）
 ├── tools/                    # 宣传片等辅助脚本
 └── docs/
-    ├── history/              # 历史审查与归档（2026-11-21 代码审查）
-    ├── research/             # 调研笔记
-    ├── assets/               # 预览图
-    └── 01–06*.md             # 早期规划稿（历史稿，勿作为实现依据）
+    ├── assets/               # README 预览图
+    ├── plugins/              # 插件示例 zip
+    ├── plugin-sdk/           # 原生插件 SDK
+    └── *.md                  # 插件协议 / 开发手册 / 升级包规范
 ```
 
 ### 双 App 通信
@@ -281,25 +283,25 @@ toolbox/
 ## 反馈与贡献
 
 - 发现问题：到 [Issues](https://github.com/sxbdgrjm/toolbox/issues) 提交，尽量附上 macOS 版本、Toolbox 版本和复现步骤；
-- 想改代码：先看 [开发手册](docs/DEVELOPER-HANDBOOK.md) 和 [DEVLOG](DEVLOG.md)，fork 后提 Pull Request；
+- 想改代码：先看 [开发手册](docs/DEVELOPER-HANDBOOK.md)，fork 后提 Pull Request；
 - 插件作者：直接读 [插件开发手册](docs/PLUGIN-AUTHORING-GUIDE.md)，示例在 [docs/plugins](docs/plugins)。
 
-## 开源协议
+## 开源协议与声明
 
 本项目使用 [MIT License](LICENSE)。可以自由使用、修改、分发和商用，请保留版权声明与许可声明。
+
+- [AI-DISCLOSURE.md](AI-DISCLOSURE.md)：AI 生成声明
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)：第三方代码、工具依赖与素材说明
 
 ---
 
 ## 文档索引
 
-### 给工具箱源代码开发者（我们）
+### 给工具箱源代码开发者
 
 | 文档 | 内容 | 时效 |
 |---|---|---|
-| [DEVLOG.md](DEVLOG.md) | 时间线、决策、待办、发布检查单 | 持续更新 |
 | [docs/DEVELOPER-HANDBOOK.md](docs/DEVELOPER-HANDBOOK.md) | **开发手册**：架构、数据、构建、内置模块、调试、发布 | 改代码必读 |
-| [docs/06-visual-refresh.md](docs/06-visual-refresh.md) | 2026-11-07 视觉重设计说明 | 参考 |
-| [docs/research/](docs/research/) | 面板焦点 / 粘贴 / Keychain / 模型差异调研 | 参考 |
 
 ### 给做插件的人
 
@@ -312,15 +314,3 @@ toolbox/
 | [CHANGELOG.md](CHANGELOG.md) | 版本变更记录 | 版本发布 |
 | [docs/plugin-sdk/](docs/plugin-sdk/) | 原生插件 SDK 与编译说明 | 做原生插件 |
 | [docs/plugins/](docs/plugins/) | 可导入的 zip 插件包示例 | 快速试导入 |
-
-### 历史与归档
-
-| 文档 | 内容 | 时效 |
-|---|---|---|
-| [docs/history/README.md](docs/history/README.md) | 2026-11-21 v0.3.0 代码审查归档与暂缓事项 | 历史快照 |
-| [docs/history/2026-11-21-代码审查与产品优化建议.md](docs/history/2026-11-21-代码审查与产品优化建议.md) | 完整审查报告（P0/P1/P2、视觉与功能建议） | 历史快照 |
-| [docs/01-architecture.md](docs/01-architecture.md) | 早期架构规划（双进程/窗口/粘贴/存储） | **历史稿** |
-| [docs/02-plugin-protocol.md](docs/02-plugin-protocol.md) | 早期模块协议规划（未实现） | **历史稿** |
-| [docs/03-mvp-plan.md](docs/03-mvp-plan.md) | 早期里程碑与验收 | **历史稿** |
-| [docs/04-theme-and-motion.md](docs/04-theme-and-motion.md) | 早期主题与动效规划 | **历史稿** |
-| [docs/05-ai-module-design.md](docs/05-ai-module-design.md) | 早期 AI 设计（零请求时代） | **历史稿** |

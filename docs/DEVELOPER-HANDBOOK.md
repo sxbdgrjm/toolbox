@@ -1,11 +1,11 @@
 # 工具箱开发手册
 
-> **这份文档给“工具箱源代码开发者”（我们/贡献者）看**：改 Swift 代码、加内置模块、调数据与构建、发版本。
+> **这份文档给“工具箱源代码开发者”（贡献者）看**：改 Swift 代码、加内置模块、调数据与构建、发版本。
 >
 > 只想做插件、不改源代码？请看 [插件开发手册](PLUGIN-AUTHORING-GUIDE.md)。
 >
 > 目标：30 分钟内跑起来，并按统一规范扩展。
-> 相关文档：[插件协议](PLUGIN-SPEC.md) · [插件开发手册](PLUGIN-AUTHORING-GUIDE.md) · [开发日志](../DEVLOG.md) · [README](../README.md)
+> 相关文档：[插件协议](PLUGIN-SPEC.md) · [插件开发手册](PLUGIN-AUTHORING-GUIDE.md) · [变更记录](../CHANGELOG.md) · [README](../README.md)
 
 ---
 
@@ -55,14 +55,14 @@ toolbox/
 │   ├── UPGRADE-PACKAGE.md           # 升级包规范
 │   ├── plugin-sdk/                  # 原生插件 SDK 与编译说明
 │   ├── DEVELOPER-HANDBOOK.md        # 本文
-│   ├── history/ / research/ / assets/
+│   ├── assets/                      # README 预览图
 ├── tools/
 │   ├── make_update_package.py       # 生成 .toolboxupdate.zip
 │   ├── build_plugin_guide_docx.py   # Markdown → Word
 │   └── promo/
 ├── VERSION                          # 单一版本源（build-app 写入 Info.plist）
 ├── CHANGELOG.md
-├── README.md / DEVLOG.md
+├── README.md / CHANGELOG.md
 ├── build-app.sh / run-app.sh
 ├── build-agent.sh / build-main.sh / install-apps.sh
 ├── project.yml                      # IDE 参考；发布以 build-app.sh 为准
@@ -123,7 +123,7 @@ build/Toolbox.app/Contents/Library/Helper/ToolboxAgent.app/Contents/MacOS/Toolbo
 4. 数据持久化：用 `StoreFile` 信封 + 独立目录，参考 `PasteStore`；
 5. 设置页：模块列表从 `ModuleKind.allCases` 自动生成，无需手写；
 6. 加到 `SelfTest` 预览（`ModuleKind.allCases` 循环会自动渲染）；
-7. 跑 build + self-test，更新 README 能力表与 DEVLOG。
+7. 跑 build + self-test，更新 README 能力表与 CHANGELOG。
 
 ## 6. 插件系统（改协议 / 执行器必读）
 
@@ -189,7 +189,7 @@ PanelView 点击插件卡片
 3. 网络/文件/Shell 动作必须复用 `PluginNetworkPolicy` / 文件边界 / `PluginShellRunner`，不要新开裸通道；
 4. 新增模板变量需同步 `PluginTemplate`，并检查与保留字段 id 的冲突；
 5. `SelfTest`：加 decode、validate、权限缺失、边界/溢出用例；
-6. 文档：更新 `PLUGIN-SPEC.md`、`PLUGIN-AUTHORING-GUIDE.md`，重新生成 Word，更新 `DEVLOG.md`。
+6. 文档：更新 `PLUGIN-SPEC.md`、`PLUGIN-AUTHORING-GUIDE.md`，重新生成 Word，更新 `CHANGELOG.md`。
 
 插件开发者教程见 [插件开发手册](PLUGIN-AUTHORING-GUIDE.md)，不要在这份手册里写面向普通用户的步骤。
 
@@ -257,7 +257,7 @@ PanelView 点击插件卡片
 - [ ] 两个 `--self-test` 通过；
 - [ ] 真机：展开/收起、正方形拖拽、滚轮、粘贴、闹钟、计时器、AI 发送、插件导入；
 - [ ] `install-apps.sh` 后从 `/Applications` 启动；
-- [ ] README / DEVLOG / PLUGIN-SPEC / 插件开发手册 / 内部开发手册 与实现一致；
+- [ ] README / CHANGELOG / PLUGIN-SPEC / 插件开发手册 / 开发手册 与实现一致；
 - [ ] 修改 `VERSION` + `CHANGELOG.md`，`build-app.sh` 写出的主 App/helper Info.plist 版本一致；
 - [ ] 小更新：`make_update_package.py` 生成 zip → 只放桌面，由用户自己导入；不要自动安装；
 - [ ] 升级包 self-test（update system / plugins/trust / signed bundle）通过；
