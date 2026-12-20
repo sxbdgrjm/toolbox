@@ -1,12 +1,44 @@
-# 工具箱（Toolbox）· macOS 模块化悬浮工具箱
+<div align="center">
 
-> 常驻桌面的模块化工具箱：`⌘⇧Space` 唤出悬浮面板，文本模板 / 快速启动 / 计算器 / 计时器 / 闹钟 / AI 助手都在一个面板里。
+# 工具箱（Toolbox）
+
+**macOS 常驻桌面 · 模块化悬浮工具箱**
+
+`⌘⇧Space` 唤出悬浮面板：文本模板 / 快速启动 / 计算器 / 计时器 / 闹钟 / AI 助手，一个 App 搞定。
+
+[![Release](https://img.shields.io/github/v/release/sxbdgrjm/toolbox?display_name=tag&label=release)](https://github.com/sxbdgrjm/toolbox/releases)
+[![License](https://img.shields.io/badge/license-MIT-2ea44f.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-macOS%2014%2B%20arm64-000000.svg)](#下载)
+[![Downloads](https://img.shields.io/github/downloads/sxbdgrjm/toolbox/total)](https://github.com/sxbdgrjm/toolbox/releases)
+
+<img src="docs/assets/preview-flat.png" width="480" alt="Toolbox 悬浮面板预览">
+
+[下载最新版](#下载) · [当前能力](#当前能力状态可核对) · [写插件](#写一个插件) · [从源码构建](#30-秒上手)
+
+</div>
+
+> 常驻桌面的模块化工具箱：文本模板 / 快速启动 / 计算器 / 计时器 / 闹钟 / AI 助手都在一个面板里。
 > 模板、启动项、计时器、闹钟和对话记录保存在本机；AI 对话与联网搜索只在你点「发送」时发送到你配置的服务商。
 
-- **当前版本**：**v4.0.4**（2026-12-20） · 升级包/回滚/原生插件
-- **项目目录**：`toolbox/` · 变更记录：[DEVLOG.md](DEVLOG.md)
+- **当前版本**：**v4.0.4**（2026-12-20）
 - **技术栈**：Swift / SwiftUI / AppKit · 部署目标 macOS 14+ · 双进程（设置主 App + LSUIElement Agent）
 - **主题**：扁平化 / 毛玻璃 / 自定义；展开态为**正方形**，边长 360–640（默认 428），不透明度、圆角可调
+- **开源协议**：[MIT](LICENSE) · **变更记录**：[CHANGELOG.md](CHANGELOG.md) / [DEVLOG.md](DEVLOG.md)
+
+---
+
+## 下载
+
+**[→ 下载最新版 v4.0.4（GitHub Releases）](https://github.com/sxbdgrjm/toolbox/releases/latest)**
+
+| 文件 | 用途 |
+|---|---|
+| `Toolbox-4.0.4-macOS-arm64.zip` | 首次安装：解压后把 `Toolbox.app` 拖进「应用程序」 |
+| `Toolbox-4.0.4.toolboxupdate.zip` | 旧版升级：设置 → 版本管理 → 导入升级包 |
+
+**系统要求**：macOS 14 或更高 · Apple Silicon（arm64）。当前为 ad-hoc 签名、未公证；从互联网下载后首次打开如被 Gatekeeper 拦截，请右键 `Toolbox.app` →「打开」，或到「系统设置 → 隐私与安全性」点「仍要打开」。
+
+> 首次使用自动粘贴前，请在「系统设置 → 隐私与安全性 → 辅助功能」中开启 **ToolboxAgent.app**（不是 Toolbox.app）。v4.0.4 起 helper 使用固定 `identifier "local.toolbox.agent"` 签名规则；如授权曾经失效，请用 设置 → 辅助功能 →「修复授权…」。
 
 ---
 
@@ -92,7 +124,7 @@ cd /path/to/toolbox
 
 ### 与 Raycast / Alfred 的取舍
 
-本项目不是 Raycast / Alfred 的插件生态替代品。差异在于“非激活悬浮窗 + 六模块同屏 + 主题化外观”；代价是插件为 JSON 声明式、不支持第三方原生代码，且未公证。
+本项目不是 Raycast / Alfred 的插件生态替代品。差异在于“非激活悬浮窗 + 六模块同屏 + 主题化外观”；代价是插件需要以 zip 导入、原生插件需完全信任后加载，且应用未公证。
 
 ## 写一个插件
 
@@ -133,7 +165,8 @@ MyPlugin.zip
 
 ## 已知限制
 
-- **未公证**：ad-hoc 签名，首次打开如被 Gatekeeper 拦截，右键 →「打开」；重新构建/移动路径后需重新授权辅助功能；
+- **未公证**：ad-hoc 签名、未走 Apple 公证，首次打开可能被 Gatekeeper 拦截（右键 →「打开」）；发布包目前只提供 arm64；
+- **辅助功能授权**：首次安装需在「系统设置 → 辅助功能」中开启 `ToolboxAgent.app`，不是 `Toolbox.app`；v4.0.4 起使用固定 identifier designated requirement，之后更新 helper 不再因 cdhash 变化失效；如曾授权失效，请使用 设置 → 辅助功能 →「修复授权…」；
 - **内置模块固定为六项**；插件可以添加声明式模块或原生 Swift 插件（完全信任后加载 dylib），但不能替换悬浮窗窗框/设置页本身；
 - **计算器无科学函数/单位换算**；
 - **全局搜索不含闹钟/计时器**；
@@ -242,6 +275,18 @@ toolbox/
 - 事件：`DistributedNotificationCenter`（显示/隐藏面板、主题变更、模块开关、Key 状态变更等）
 - **密钥不经 IPC**：Key 只由 Agent 写入 Keychain，跨进程只通知「已变更」不携带密钥
 - 数据文件：`~/Library/Application Support/Toolbox/modules/<module>/`，统一 `{"schemaVersion":1,"data":[...]}` 信封
+
+---
+
+## 反馈与贡献
+
+- 发现问题：到 [Issues](https://github.com/sxbdgrjm/toolbox/issues) 提交，尽量附上 macOS 版本、Toolbox 版本和复现步骤；
+- 想改代码：先看 [开发手册](docs/DEVELOPER-HANDBOOK.md) 和 [DEVLOG](DEVLOG.md)，fork 后提 Pull Request；
+- 插件作者：直接读 [插件开发手册](docs/PLUGIN-AUTHORING-GUIDE.md)，示例在 [docs/plugins](docs/plugins)。
+
+## 开源协议
+
+本项目使用 [MIT License](LICENSE)。可以自由使用、修改、分发和商用，请保留版权声明与许可声明。
 
 ---
 
