@@ -28,7 +28,7 @@ codesign -d -r- build/Toolbox.app/Contents/Library/Helper/ToolboxAgent.app
 | `Toolbox-<version>-macOS-arm64.zip` | 是 | 完整 `Toolbox.app`（首次安装用；GitHub Release 不能直接放目录，所以 `.app` 放进 zip） |
 | `SHA256SUMS.txt` | 建议 | 两个 zip 的 SHA-256 |
 
-生成升级包（只放本次变更的核心文件；不要放整个 App 或用户数据。**改了语言资源时也要把 `Contents/Resources/en.lproj/Localizable.strings` 放进 payload**，v4.0.7 起已这样做）：
+生成升级包（只放本次变更的核心文件；不要放整个 App 或用户数据。**改了语言资源时必须同时放两份**：`Contents/Resources/en.lproj/Localizable.strings` 和 `Contents/Library/Helper/ToolboxAgent.app/Contents/Resources/en.lproj/Localizable.strings`；只放外层会导致升级后主设置页英文、悬浮面板仍中文 — v4.0.7 的教训）：
 
 ```bash
 # 见 tools/make_update_package.py 的 --payload 结构；输出到临时目录，不要提交 git
@@ -59,6 +59,11 @@ codesign --verify --deep --strict Toolbox.app
 ```
 
 应用内更新只读取 **latest Release**；如果只想发布测试版，请先不要把它设为 Latest，避免 4.0.5+ 用户自动拿到。
+
+> 升级包资源检查：解压 `Toolbox-<version>.toolboxupdate.zip` 后确认同时存在
+> `payload/Contents/Resources/en.lproj/Localizable.strings` 与
+> `payload/Contents/Library/Helper/ToolboxAgent.app/Contents/Resources/en.lproj/Localizable.strings`；
+> 并用旧安装副本模拟升级后检查 helper 内资源是否存在。
 
 ## 4. 上传后清理本机打包文件
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.0.8 — 2026-12-20
+
+### Fixed
+
+- 修复 v4.0.7 应用内升级后「主设置页英文、悬浮面板中文」：v4.0.7 升级包只带主 App 的 `Contents/Resources/en.lproj/Localizable.strings`，没有带内嵌 helper 的 `Contents/Library/Helper/ToolboxAgent.app/Contents/Resources/en.lproj/Localizable.strings`，导致 helper 缺少英文资源；
+- v4.0.8 升级包同时包含主 App 与 helper 的 `en.lproj/Localizable.strings`；发版规范补充两个资源路径的检查；
+- 新增回归检查：升级后同时验证外层 App 与 helper 的 `en.lproj` 存在。
+
 ## 4.0.7 — 2026-12-20
 
 ### Added
