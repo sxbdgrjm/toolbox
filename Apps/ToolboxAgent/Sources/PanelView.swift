@@ -586,10 +586,13 @@ struct ExpandedView: View {
 
         // 7–9 个时压缩卡片高度，尽量一屏放下；更多时回落到滚动
         let totalCount = visibleModules.count + pluginEntries.count
-        let rows = max(1, Int(ceil(Double(totalCount) / Double(columnCount))))
-        let availableHeight = max(theme.panelSize.height - 100, 220)
-        let dynamicHeight = (availableHeight - columnSpacing * CGFloat(rows - 1)) / CGFloat(rows)
-        let gridCardHeight = min(cardHeight, max(104, dynamicHeight))
+        let gridCardHeight = PanelGridLayout.cardHeight(
+            totalCount: totalCount,
+            panelHeight: theme.panelSize.height,
+            columnCount: columnCount,
+            spacing: columnSpacing,
+            preferredHeight: cardHeight
+        )
         let compactCard = gridCardHeight < 112
 
         if visibleModules.isEmpty && visiblePlugins.isEmpty {
@@ -944,5 +947,28 @@ private struct PluginCardView: View {
         .cardSurface(theme, glow: theme.cardGlow ? Color(hexValue: tintHex) : nil)
         .opacity(isManaging && !isEnabled ? 0.55 : 1)
         .help(isManaging ? "点击开启 / 关闭该插件" : title)
+    }
+}
+
+
+/// 首页卡片网格的高度计算（与原 7–9 项压缩逻辑一致，但 3 行时不再被最小值顶出可视区）。
+enum PanelGridLayout {
+    static let minCardHeight: CGFloat = 88
+
+    static func rows(totalCount: Int, columnCount: Int) -> Int {
+        max(1, Int(ceil(Double(totalCount) / Double(max(1, columnCount)))))
+    }
+
+    static func cardHeight(
+        totalCount: Int,
+        panelHeight: CGFloat,
+        columnCount: Int,
+        spacing: CGFloat,
+        preferredHeight: CGFloat
+    ) -> CGFloat {
+        let rowCount = rows(totalCount: totalCount, columnCount: columnCount)
+        let availableHeight = max(panelHeight - 100, 220)
+        let dynamicHeight = (availableHeight - spacing * CGFloat(rowCount - 1)) / CGFloat(rowCount)
+        return min(preferredHeight, max(minCardHeight, dynamicHeight))
     }
 }
