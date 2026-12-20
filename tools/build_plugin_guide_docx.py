@@ -13,7 +13,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Inches, Mm, Pt, RGBColor
 
-ROOT = "/path/to/toolbox"
+ROOT = str(Path(__file__).resolve().parent.parent)
 SOURCE = Path(ROOT) / "docs/PLUGIN-AUTHORING-GUIDE.md"
 OUT = Path(ROOT) / "docs/PLUGIN-AUTHORING-GUIDE.docx"
 DESK = Path.home() / "Desktop" / "工具箱插件开发手册.docx"

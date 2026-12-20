@@ -111,7 +111,7 @@ python3 tools/make_update_package.py \
   --payload path/to/payload \
   --plugin path/to/plugin.toolboxplugin.zip \
   --migration '{"target":"defaults","op":"set","key":"update.demoNote","value":"v4.0.1"}' \
-  --out ~/Desktop/Toolbox-4.0.1.toolboxupdate.zip
+  --out /path/to/Toolbox-4.0.1.toolboxupdate.zip
 ```
 
-桌面示例见 `~/Desktop/Toolbox升级包示例/`：`v4.0.1`（可回滚）、`v4.1.0`（只保留最近回滚点）、`v5.0.0`（不可回滚大更新，注意）。
+示例：`v4.0.1`（可回滚）、`v4.1.0`（只保留最近回滚点）、`v5.0.0`（不可回滚大更新，注意）。

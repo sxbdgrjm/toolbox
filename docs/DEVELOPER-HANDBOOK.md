@@ -98,7 +98,7 @@ toolbox/
 ## 4. 构建 / 运行 / 验证
 
 ```bash
-cd ~/Desktop/toolbox
+cd /path/to/toolbox
 
 ./build-app.sh && ./run-app.sh        # 单一 Toolbox.app（设置 + 内嵌 Agent）
 ./build-app.sh && ./install-apps.sh   # 安装到 /Applications

@@ -4,7 +4,7 @@
 > 模板、启动项、计时器、闹钟和对话记录保存在本机；AI 对话与联网搜索只在你点「发送」时发送到你配置的服务商。
 
 - **当前版本**：**v4.0.4**（2026-12-20） · 升级包/回滚/原生插件
-- **项目位置**：`~/Desktop/toolbox` · 变更记录：[DEVLOG.md](DEVLOG.md)
+- **项目目录**：`toolbox/` · 变更记录：[DEVLOG.md](DEVLOG.md)
 - **技术栈**：Swift / SwiftUI / AppKit · 部署目标 macOS 14+ · 双进程（设置主 App + LSUIElement Agent）
 - **主题**：扁平化 / 毛玻璃 / 自定义；展开态为**正方形**，边长 360–640（默认 428），不透明度、圆角可调
 
@@ -13,7 +13,7 @@
 ## 30 秒上手
 
 ```bash
-cd ~/Desktop/toolbox
+cd /path/to/toolbox
 
 # 开发运行（单一 App，内嵌 Agent helper）
 ./build-app.sh && ./run-app.sh
@@ -180,7 +180,7 @@ codesign --verify --deep --strict /Applications/Toolbox.app
 - v4.x 小更新可回滚到上一版（只保留最近一次回滚点）；v5.0.0 大更新不可回滚；
 - 升级/回滚后需重启，自动结束设置 App 与 Agent 再重开；
 - 规范与生成工具：[docs/UPGRADE-PACKAGE.md](docs/UPGRADE-PACKAGE.md) · `tools/make_update_package.py`；
-- 桌面示例：`~/Desktop/Toolbox升级包示例/`。
+- 示例与生成方式见 [UPGRADE-PACKAGE.md](docs/UPGRADE-PACKAGE.md)。
 
 ---
 
