@@ -1,5 +1,23 @@
 # Changelog
 
+## 4.2.0-beta.02 — 2026-12-26
+
+> 第二个 Beta：新增「诊断日志」功能，方便排查启动、更新、回滚与 Agent 启动问题。v4.2.0-beta.01 已支持 Beta 通道，可直接在应用内检查更新并下载本版本。
+
+### Added
+
+- **诊断日志**：新增共享 `AppLog`（`Apps/Shared/AppLog.swift`），写入 `~/Library/Application Support/Toolbox/logs/toolbox.log`；目录权限 `0700`、文件权限 `0600`；单文件 512 KB 自动轮转为 `toolbox.log.1`（约保留 1 MB）；多行/制表符转义为单行、单条超长截断，写日志失败不影响主流程；
+- **已埋点事件**：主程序 / Agent 启动与退出（含版本号）、GitHub 更新检查（当前版本、Beta 开关、结果、错误）、发现与下载新版本（tag、资产名、字节数）、升级包校验 / 安装 / 回滚、启动时未完成事务恢复、自动重启失败、PanelLauncher 启动失败 / 超时 / 版本不匹配等；日志不记录 AI Key、剪贴板、对话正文或插件数据值；
+- **设置页入口**：设置 → 诊断日志，支持查看日志（独立窗口、可滚动、可选中文字、可刷新）、复制最近日志、打开日志目录；日志窗口支持复制全部、在 Finder 中显示、确认后清空；
+- **本地化**：新增诊断日志相关中英文文案；升级包同时包含主 App 与 helper 两份 `en.lproj/Localizable.strings`；
+- **自检**：新增 `app log store` 测试（格式、换行转义、消息截断、轮转、体积上限、文件/目录权限、清空），SelfTest 共 37 项。
+
+### Changed
+
+- 版本号 `4.2.0-beta.02`；主 App、内嵌 helper、两份源 `Info.plist` 与英文语言资源同步；
+- 错误与诊断日志内容保持中文（与代码注释、更新记录一致）；设置界面文案支持中英切换；
+- GitHub Release 继续以 Pre-release 发布，不占用 Latest；资产为 `Toolbox-4.2.0-beta.02.toolboxupdate.zip`、`Toolbox-4.2.0-beta.02-macOS-arm64.zip` 与 `SHA256SUMS.txt`。
+
 ## 4.2.0-beta.01 — 2026-12-26
 
 > 首个 Beta 测试版：加入 Beta 更新通道与版本命名规则 `vx.y.z-beta.xx`，用于验证测试版发布/更新链路。GitHub Release 标记为 Pre-release，不占用 Latest（v4.1.0 保持正式最新版）。

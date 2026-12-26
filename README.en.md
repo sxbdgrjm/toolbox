@@ -21,8 +21,8 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 
 > Toolbox keeps templates, launcher entries, timers, alarms and chat history on your Mac. AI conversations and web search are sent only to the provider you configure, and only when you press Send.
 
-- **Current version**: **v4.1.0** (2026-12-26, stable release) · **Beta channel**: **v4.2.0-beta.01** (2026-12-26, Pre-release)
-- **Version channels**: stable `vx.y.z`; beta `vx.y.z-beta.xx` (`xx` is a two-digit sequence from `01` to `99`, e.g. `v4.2.0-beta.01`)
+- **Current version**: **v4.1.0** (2026-12-26, stable release) · **Beta channel**: **v4.2.0-beta.02** (2026-12-26, Pre-release)
+- **Version channels**: stable `vx.y.z`; beta `vx.y.z-beta.xx` (`xx` is a two-digit sequence from `01` to `99`, e.g. `v4.2.0-beta.02`)
 - **UI languages**: Simplified Chinese / English (Settings → Language; restart to apply)
 - **Tech stack**: Swift / SwiftUI / AppKit · macOS 14+ · Apple Silicon (arm64) · two processes (settings host + `LSUIElement` Agent)
 - **License**: [MIT](LICENSE) · **Changelog (Chinese)**: [CHANGELOG.md](CHANGELOG.md)
@@ -43,24 +43,31 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 
 **Requirements**: macOS 14 or later, Apple Silicon (arm64). The build is ad-hoc signed and not notarized. If Gatekeeper blocks the first launch, right-click `Toolbox.app` → **Open**, or use System Settings → Privacy & Security → **Open Anyway**.
 
-### Beta channel (v4.2.0-beta.01)
+### Beta channel (v4.2.0-beta.02)
 
-**[View Beta v4.2.0-beta.01 on GitHub (Pre-release)](https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.01)**
+**[View Beta v4.2.0-beta.02 on GitHub (Pre-release)](https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.02)**
 
 | File | Purpose |
 |---|---|
-| `Toolbox-4.2.0-beta.01-macOS-arm64.zip` | **Use this to enter the beta for the first time**: unzip and move `Toolbox.app` into Applications to replace the stable app (your data and settings are kept) |
-| `Toolbox-4.2.0-beta.01.toolboxupdate.zip` | Beta update package kept for release-rule consistency; later beta-to-beta updates use the same asset pattern |
+| `Toolbox-4.2.0-beta.02-macOS-arm64.zip` | **Use this to enter the beta for the first time**: unzip and move `Toolbox.app` into Applications to replace the stable app (your data and settings are kept) |
+| `Toolbox-4.2.0-beta.02.toolboxupdate.zip` | Beta update package kept for release-rule consistency; later beta-to-beta updates use the same asset pattern |
 | `SHA256SUMS.txt` | SHA-256 checksums |
 
 - **v4.1.0 and earlier cannot parse `x.y.z-beta.xx` versions and do not check Pre-releases**: install the full app zip manually to enter the beta channel for the first time; after a beta-aware build is installed, later beta updates work in-app.
 - Beta releases are marked **Pre-release** on GitHub and never take over `/releases/latest`; stable users who have not enabled beta updates will not receive them.
 - Switch in Settings → Version Management → **Receive beta updates**: enabled by default on beta builds and disabled by default on stable builds. When enabled, update checks read Pre-releases and pick the highest version by SemVer (a stable release outranks betas of the same core version).
-- Betas are for testing and may contain unfinished features; please report issues on GitHub Issues.
+- Betas are for testing and may contain unfinished features; when reporting an issue, copy the log from Settings → Diagnostic Logs and attach it to GitHub Issues.
 
 > Before the first auto-paste, enable **ToolboxAgent.app** (not `Toolbox.app`) in System Settings → Privacy & Security → Accessibility. Since v4.0.4 the helper uses a fixed `identifier "local.toolbox.agent"` designated requirement; if permission was broken, use Settings → Accessibility → **Repair permission…**.
 
 > **Ad-hoc signing boundary**: without an Apple Developer certificate, the main app / helper and XPC listener can only verify `identifier "local.toolbox.main"` / `"local.toolbox.agent"` (C25-06). Any locally ad-hoc-signed program with the same bundle ID can satisfy this requirement; only install releases from this project's GitHub Releases. For stronger isolation, use a fixed signing certificate or add audit-token / PID checks to local IPC.
+
+### What's new in v4.2.0-beta.02
+
+- Adds **Diagnostic Logs**: Settings → Diagnostic Logs lets you view or copy recent logs, or open the log folder; logs cover startup/quit, GitHub update checks and downloads, package validation/install/rollback, pending-transaction recovery, Agent launch failures, and other troubleshooting events;
+- Logs live in `~/Library/Application Support/Toolbox/logs/toolbox.log` and rotate at 512 KB (about 1 MB kept); AI keys, clipboard contents and chat text are never logged;
+- The log viewer supports refresh, copy all, reveal in Finder, and clear after confirmation; Chinese/English UI strings updated; SelfTest now covers 37 checks;
+- Users already on v4.2.0-beta.01 can update in-app (the beta toggle is enabled by default); see [CHANGELOG.md](CHANGELOG.md) for details.
 
 ### What's new in v4.2.0-beta.01
 
@@ -101,6 +108,7 @@ Since **v4.0.5**, Settings → Version Management → **Check GitHub Updates** r
 | Themes | **Available** | Settings → Theme | Flat / Frosted / Custom, accent, square size, opacity, radius |
 | Plugins | **Available** | Settings → Plugins | Zip plugins, declarative layouts/actions/scripts, native Swift dylibs, 9 permission categories |
 | Version management | **Available** | Settings → Version Management | `.toolboxupdate.zip`, migrations, one-step rollback within same major, GitHub updates since v4.0.5, beta channel and toggle since v4.2.0-beta.01 |
+| Diagnostic logs | **Available** | Settings → Diagnostic Logs | Local file log at `~/Library/Application Support/Toolbox/logs/toolbox.log` (512 KB rotation, about 1 MB kept); startup/update/rollback/Agent-launch events; view, copy, reveal in Finder, clear; never logs AI keys, clipboard or chats |
 | Language | **Available** | Settings → Language | Simplified Chinese / English; follow system; restart to apply |
 
 ### Panel shortcuts
@@ -146,7 +154,7 @@ Plugins support 22 action kinds, declarative layouts, scripts/flows, custom home
 
 - **Accessibility**: used only to synthesize `⌘V` for auto-paste; without it Toolbox falls back to copy-only.
 - **Clipboard**: snapshots and restores the previous clipboard after a successful paste (about 1.5 s); copy-only keeps the text.
-- **AI keys**: stored only in Keychain; not written to JSON/logs or sent over IPC.
+- **AI keys**: stored only in Keychain; not written to JSON/diagnostic logs or sent over IPC.
 - **AI requests**: sent only when you press Send; enabling web search calls DeepSeek Search (paid per request, about ¥5 / 1000 calls since 2026-11-01).
 - **No telemetry, no account**: no usage data is collected.
 

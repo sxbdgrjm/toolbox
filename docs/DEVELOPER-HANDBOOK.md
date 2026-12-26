@@ -32,6 +32,7 @@ toolbox/
 │   │   ├── AIConfig.swift           # AI 配置 + 地址归一化
 │   │   ├── StoreFile.swift          # schemaVersion 信封 + 损坏备份
 │   │   ├── AppRestart.swift         # 结束设置 App + Agent 并重开
+│   │   ├── AppLog.swift             # 诊断日志（轮转文件日志 + 读取/清空）
 │   │   └── Permissions.swift / Keychain.swift / HostPaths.swift
 │   ├── ToolboxAgent/                # LSUIElement 常驻 + 悬浮面板
 │   │   └── Sources/
@@ -48,6 +49,7 @@ toolbox/
 │       └── Sources/
 │           ├── ToolboxMainApp.swift   # 设置界面、插件导入
 │           ├── UpdateController.swift # 升级包导入/回滚/合并弹窗
+│           ├── LogViewerSheet.swift   # 诊断日志查看窗口
 │           ├── MainPreview.swift / SettingsDesign.swift / PanelLauncher.swift
 ├── docs/
 │   ├── PLUGIN-SPEC.md               # 插件协议
@@ -91,6 +93,7 @@ toolbox/
 | 完全信任 | defaults `plugin.<id>.trusted` | 布尔；用户本地授权，重新导入/卸载清除 |
 | API Key | Keychain（`local.toolbox.ai` / `apiKey`） | 字符串 |
 | 备份 | `~/Library/Application Support/Toolbox/backups/` | 安装前旧 App |
+| 诊断日志 | `~/Library/Application Support/Toolbox/logs/toolbox.log`（旧文件 `toolbox.log.1`） | 纯文本行日志；目录 0700 / 文件 0600；512 KB 轮转，约保留 1 MB；不记录 AI Key、剪贴板、对话正文或插件数据值 |
 
 - `StoreFile` 统一信封：旧裸 JSON 自动升级；解码失败先备份 `.corrupt-<时间戳>.json`。
 - 新增字段必须 `decodeIfPresent` 并提供默认值，保持向后兼容。
@@ -110,7 +113,7 @@ build/Toolbox.app/Contents/Library/Helper/ToolboxAgent.app/Contents/MacOS/Toolbo
 
 - 构建产物经 `build` 软链到 `~/Library/Caches/ToolboxBuild`，避开 Desktop 的 Finder 元数据破坏签名。
 - Xcode 工程：`project.yml` 仍保留双 target 供 IDE 开发；**发布/安装以 `build-app.sh` 组装的单一 Toolbox.app 为准**。
-- `--self-test` 覆盖：面板尺寸/正方形、主题、AI 会话隔离、旧数据迁移、闹钟过去时间、粘贴结果、baseURL、插件协议、布局/脚本、网络策略、流程/升级、示例插件、原生插件加载、升级包/回滚/trust/签名、Shell 执行器、计算器百分比、导出不含 Key 等。
+- `--self-test` 覆盖：面板尺寸/正方形、主题、AI 会话隔离、旧数据迁移、闹钟过去时间、粘贴结果、baseURL、插件协议、布局/脚本、网络策略、流程/升级、示例插件、原生插件加载、升级包/回滚/trust/签名、Shell 执行器、计算器百分比、导出不含 Key、诊断日志格式/轮转/权限等。
 - 自检进程会设 `TOOLBOX_DISABLE_KEYCHAIN=1`，避免 ad-hoc 重签后 Keychain ACL 弹窗卡住无 GUI 进程；正常 App 仍走 Keychain。
 
 ## 5. 新增一个内置模块
@@ -237,7 +240,8 @@ PanelView 点击插件卡片
 | 自动粘贴没反应 | 系统设置 → 隐私与安全性 → 辅助功能勾选 Agent；看底栏是否「已复制」 |
 | 设置/面板数据不同步 | 检查对应 `DistributedNotificationCenter` 通知名与监听 |
 | 插件导入失败 | 看设置页提示；检查 zip 根目录的 `plugin.json`、权限声明、是否为新版 zip；旧 `.toolboxplugin` 单文件已不支持 |
-| 升级失败/回滚异常 | 看版本管理状态与 `~/Library/Application Support/Toolbox/updates/state.json`；确认已安装版本与 `VERSION`/升级包版本；不要手删 `updates/rollback` |
+| 升级失败/回滚异常 | 先看 设置 → 诊断日志（或 `~/Library/Application Support/Toolbox/logs/toolbox.log`）；再核对版本管理状态与 `~/Library/Application Support/Toolbox/updates/state.json`；确认已安装版本与 `VERSION`/升级包版本；不要手删 `updates/rollback` |
+| 启动 / Agent / 重启异常 | 设置 → 诊断日志 → 查看日志；`App` / `Agent` / `Launcher` / `Restart` 分类记录启动退出、版本不匹配、启动超时与重启失败 |
 | 更新后版本未变 | 需要重启设置 App + Agent（确认已选「安装并重启」，或手动退出后重开） |
 | 签名失败 | 清 `xattr -cr`；确认 `build` 软链目标存在 |
 | 数据异常 | Application Support 下 `.corrupt-*` 备份；不要直接删用户数据 |

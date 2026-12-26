@@ -27,6 +27,7 @@ enum PanelLauncher {
                 // 路径不同但版本一致：软链 / 相对路径 / 同版本副本，仍视为同一 Agent。
                 if let expectedVersion, version == expectedVersion { return true }
                 NSLog("PanelLauncher: 忽略版本不匹配的 ToolboxAgent（运行中 \(version)，期望 \(expectedVersion ?? "未知")）")
+                AppLog.warning("Launcher", "忽略版本不匹配的 ToolboxAgent（运行中 v\(version)，期望 v\(expectedVersion ?? "未知")）")
                 continue
             }
             return true
@@ -68,6 +69,7 @@ enum PanelLauncher {
         launchAgent { success in
             guard success else {
                 NSLog("PanelLauncher: ToolboxAgent 启动失败")
+                AppLog.error("Launcher", "ToolboxAgent 启动失败（切换悬浮窗）")
                 return
             }
             DispatchQueue.main.async {
@@ -83,6 +85,7 @@ enum PanelLauncher {
         }
         guard attempt < 20 else {
             NSLog("PanelLauncher: ToolboxAgent 启动超时")
+            AppLog.error("Launcher", "等待 ToolboxAgent 启动超时")
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
@@ -101,7 +104,10 @@ enum PanelLauncher {
     static func ensureAgentRunning() {
         guard !isAgentRunning else { return }
         launchAgent { success in
-            if !success { NSLog("PanelLauncher: ToolboxAgent 启动失败") }
+            if !success {
+                NSLog("PanelLauncher: ToolboxAgent 启动失败")
+                AppLog.error("Launcher", "ToolboxAgent 启动失败（打开设置时）")
+            }
         }
     }
 
@@ -149,6 +155,7 @@ enum PanelLauncher {
     static func launchAgent(completion: @escaping (Bool) -> Void) {
         guard let url = agentAppURL else {
             NSLog("PanelLauncher: 未找到通过校验的 ToolboxAgent.app")
+            AppLog.error("Launcher", "未找到通过校验的 ToolboxAgent.app，请重新安装 Toolbox")
             completion(false)
             return
         }
@@ -158,6 +165,7 @@ enum PanelLauncher {
         NSWorkspace.shared.openApplication(at: url, configuration: configuration) { app, error in
             if let error {
                 NSLog("PanelLauncher launch failed: \(error)")
+                AppLog.error("Launcher", "ToolboxAgent 启动失败：\(error.localizedDescription)")
                 completion(false)
                 return
             }

@@ -166,6 +166,7 @@ enum SelfTest {
         check("github update parsing", testGitHubUpdateParsing())
         check("github update hardening", testGitHubUpdateHardening())
         check("beta update channel", testBetaUpdateChannel())
+        check("app log store", testAppLogStore())
         check("shell executor", testShellExecutor())
 
         let previewFailures = renderPreviews()
@@ -3137,6 +3138,62 @@ enum SelfTest {
         rep.size = size
         image.addRepresentation(rep)
         return image
+    }
+
+    private static func testAppLogStore() -> Bool {
+        let fm = FileManager.default
+        let directory = fm.temporaryDirectory
+            .appendingPathComponent("toolbox-selftest-log-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: directory) }
+        let store = AppLogStore(directoryURL: directory, maxFileBytes: 320, maxMessageLength: 64)
+
+        store.info("Test", "line1\nline2\tend")
+        store.warning("Test", String(repeating: "X", count: 120))
+        store.error("Test", "boom")
+
+        var ok = true
+        let all = store.recentText(maxBytes: 4096)
+        ok = ok && all.contains("[INFO] [Test] line1 ⏎ line2 end")
+        ok = ok && all.contains("[WARN] [Test] " + String(repeating: "X", count: 64) + "…")
+        ok = ok && all.contains("[ERROR] [Test] boom")
+        ok = ok && !all.contains("line1\nline2")
+        ok = ok && !all.contains(String(repeating: "X", count: 65) + "…")
+
+        if let mode = (try? fm.attributesOfItem(atPath: store.fileURL.path)[.posixPermissions] as? NSNumber)?.intValue {
+            ok = ok && mode == 0o600
+        } else {
+            ok = false
+        }
+        if let dirMode = (try? fm.attributesOfItem(atPath: directory.path)[.posixPermissions] as? NSNumber)?.intValue {
+            ok = ok && dirMode == 0o700
+        } else {
+            ok = false
+        }
+
+        for index in 0..<20 {
+            store.info("Rotate", "rotation message \(index)")
+        }
+        store.info("Rotate", "latest-marker")
+        let total = store.totalBytes()
+        ok = ok && fm.fileExists(atPath: store.backupURL.path)
+        ok = ok && total > 0 && total <= 640
+        let currentSize = (try? fm.attributesOfItem(atPath: store.fileURL.path)[.size] as? NSNumber)?.intValue ?? 0
+        ok = ok && currentSize <= 320
+        let tail = store.recentText(maxBytes: 1024)
+        ok = ok && tail.contains("latest-marker")
+        if let backupMode = (try? fm.attributesOfItem(atPath: store.backupURL.path)[.posixPermissions] as? NSNumber)?.intValue {
+            ok = ok && backupMode == 0o600
+        } else {
+            ok = false
+        }
+
+        store.clear()
+        ok = ok && store.totalBytes() == 0
+        ok = ok && store.recentText().isEmpty
+        if !ok {
+            print("[selftest] app log store check failed: \(all.replacingOccurrences(of: "\n", with: " | "))")
+        }
+        return ok
     }
 
     @MainActor

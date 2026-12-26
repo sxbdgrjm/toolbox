@@ -28,6 +28,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ],
             reason: "Toolbox 常驻悬浮窗 / 闹钟调度"
         )
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        AppLog.info("Agent", "Agent 启动 v\(version)")
         panelController = PanelController()
         setupStatusItem()
         registerHotKey()
@@ -111,6 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        AppLog.info("Agent", "Agent 退出")
         panelController?.prepareForTermination()
         hotKey.unregister()
         if let launchAtLoginObserver {

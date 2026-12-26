@@ -40,6 +40,7 @@ final class UpdateController: ObservableObject {
         includeBeta = enabled
         defaults?.set(enabled, forKey: SharedKeys.includeBetaUpdates)
         status = enabled ? L10n.t("已开启 Beta 测试版更新") : L10n.t("已关闭 Beta 测试版更新")
+        AppLog.info("Update", enabled ? "已开启 Beta 更新通道" : "已关闭 Beta 更新通道")
     }
 
     func refresh() {
@@ -54,6 +55,7 @@ final class UpdateController: ObservableObject {
         status = "正在检查 GitHub 更新…"
         let current = currentVersion
         let includeBeta = self.includeBeta
+        AppLog.info("Update", "开始检查 GitHub 更新（当前 v\(current)，Beta 通道：\(includeBeta ? "开启" : "关闭")）")
         Task { @MainActor [weak self] in
             guard let self else { return }
             var downloadDirectory: URL?
@@ -64,14 +66,19 @@ final class UpdateController: ObservableObject {
                 ) else {
                     self.isCheckingGitHub = false
                     self.status = L10n.format("当前已经是最新版 v%@", current)
+                    AppLog.info("Update", "检查完成：当前 v\(current) 已是最新版（Beta 通道：\(includeBeta ? "开启" : "关闭")）")
                     self.showAlreadyLatestAlert(currentVersion: current, includeBeta: includeBeta)
                     return
                 }
                 self.status = L10n.format("发现 v%@，正在下载升级包…", update.version.description)
+                AppLog.info("Update", "发现新版本 v\(update.version.description)（tag v\(update.tag)，资产 \(update.assetName)）")
                 let directory = FileManager.default.temporaryDirectory
                     .appendingPathComponent("toolbox-github-update-\(UUID().uuidString)", isDirectory: true)
                 downloadDirectory = directory
+                AppLog.info("Update", "开始下载升级包 v\(update.version.description)（\(update.assetName)）")
                 let fileURL = try await GitHubUpdateService.download(update, to: directory)
+                let downloadedBytes = (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? NSNumber)?.int64Value ?? 0
+                AppLog.info("Update", "升级包下载完成：\(fileURL.lastPathComponent)（\(downloadedBytes) 字节），准备校验")
                 self.isCheckingGitHub = false
                 // C27-01：临时目录生命周期交给 importPackage 的后台 Task；这里不能再提前删除。
                 self.importPackage(from: fileURL, cleanupDirectory: directory)
@@ -79,6 +86,7 @@ final class UpdateController: ObservableObject {
             } catch {
                 self.isCheckingGitHub = false
                 self.status = L10n.format("检查 GitHub 更新失败：%@", error.localizedDescription)
+                AppLog.error("Update", "检查 GitHub 更新失败（\(type(of: error))）：\(error.localizedDescription)")
             }
             if let downloadDirectory {
                 try? FileManager.default.removeItem(at: downloadDirectory)
@@ -90,10 +98,12 @@ final class UpdateController: ObservableObject {
         guard !isUpdating, !isCheckingGitHub else {
             // C28-03：提前返回时也要清理调用方交来的临时目录（如 GitHub 下载目录），避免泄漏。
             if let cleanupDirectory { try? FileManager.default.removeItem(at: cleanupDirectory) }
+            AppLog.warning("Update", "忽略升级包导入：已有更新任务正在进行")
             return
         }
         isUpdating = true
         status = "正在校验升级包…"
+        AppLog.info("Update", "开始校验升级包：\(url.lastPathComponent)")
         Task { @MainActor [weak self] in
             defer {
                 if let cleanupDirectory { try? FileManager.default.removeItem(at: cleanupDirectory) }
@@ -110,13 +120,16 @@ final class UpdateController: ObservableObject {
                 }.value
                 defer { UpdatePackage.cleanup(prepared) }
                 let plan = try self.manager.plan(for: prepared.manifest)
+                AppLog.info("Update", "升级包校验通过：v\(plan.currentVersion) → v\(plan.newVersion)（核心文件 \(plan.fileCount) 个，插件 \(plan.pluginCount) 个，迁移 \(plan.migrationCount) 项）")
                 let choice = self.confirmInstall(plan)
                 guard choice != .cancel else {
                     self.status = L10n.t("已取消更新")
+                    AppLog.info("Update", "已取消安装 v\(plan.newVersion)")
                     return
                 }
                 // C27-09：真正的写盘 / 跑插件安装 / 多轮重签也放到后台，避免冻结设置窗口。
                 self.status = L10n.format("正在安装 v%@ 并重新签名…", plan.newVersion)
+                AppLog.info("Update", "开始安装 v\(plan.newVersion)（\(choice == .andRestart ? "安装并重启" : "仅安装")）")
                 let manager = self.manager
                 let pluginStore = self.pluginStore
                 let newState = try await Task.detached(priority: .userInitiated) {
@@ -141,17 +154,20 @@ final class UpdateController: ObservableObject {
                 }.value
                 self.state = newState
                 self.refresh()
+                AppLog.info("Update", "已安装 v\(plan.newVersion)")
                 if choice == .andRestart {
                     self.status = L10n.format("已安装 v%@，正在重启…", plan.newVersion)
                     if !AppRestart.restartHost() {
                         // C27-10：重启失败时不能停留在“正在校验/正在重启”，改为可行动的已安装状态。
                         self.status = L10n.format("已安装 v%@，重启失败；请手动退出后重新打开", plan.newVersion)
+                        AppLog.error("Update", "安装 v\(plan.newVersion) 后自动重启失败")
                     }
                 } else {
                     self.status = L10n.format("已安装 v%@，重启后生效", plan.newVersion)
                 }
             } catch {
                 self.status = error.localizedDescription
+                AppLog.error("Update", "升级包处理失败（\(type(of: error))）：\(error.localizedDescription)")
             }
         }
     }
@@ -161,6 +177,7 @@ final class UpdateController: ObservableObject {
         guard !isUpdating, !isCheckingGitHub else { return }
         guard let target = rollbackVersion else {
             status = L10n.t("当前没有可回滚的更新")
+            AppLog.info("Update", "忽略回滚：当前没有可回滚的更新")
             return
         }
         // C29-03：确认弹窗期间也占用 isUpdating，避免模态窗口打开期间有异步更新任务启动后并发进入回滚。
@@ -181,6 +198,7 @@ final class UpdateController: ObservableObject {
             return
         }
         status = L10n.format("正在回滚到 v%@…", target)
+        AppLog.info("Update", "开始回滚：v\(currentVersion) → v\(target)")
         let manager = self.manager
         let pluginStore = self.pluginStore
         Task { @MainActor [weak self] in
@@ -196,17 +214,20 @@ final class UpdateController: ObservableObject {
                 guard let self else { return }
                 self.state = newState
                 self.refresh()
+                AppLog.info("Update", "已回滚到 v\(target)")
                 if restart {
                     self.status = L10n.format("已回滚到 v%@，正在重启…", target)
                     if !AppRestart.restartHost() {
                         // C28-08：与 C27-10 对齐，回滚后重启失败也要给出可行动的状态。
                         self.status = L10n.format("已回滚到 v%@，重启失败；请手动退出后重新打开", target)
+                        AppLog.error("Update", "回滚到 v\(target) 后自动重启失败")
                     }
                 } else {
                     self.status = L10n.format("已回滚到 v%@，重启后生效", target)
                 }
             } catch {
                 self?.status = error.localizedDescription
+                AppLog.error("Update", "回滚失败（\(type(of: error))）：\(error.localizedDescription)")
             }
         }
     }

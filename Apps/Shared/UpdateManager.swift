@@ -181,8 +181,10 @@ final class UpdateManager {
                 if current == journal.record.previousVersion, !journal.committed {
                     removeJournal()
                     NSLog("UpdateManager: 清理一条恢复完成后遗留的失效事务日志（快照已不存在）")
+                    AppLog.info("Update", "已清理恢复完成后遗留的失效更新事务日志")
                 } else {
                     NSLog("UpdateManager: 发现未完成更新事务，但快照缺失：%@；请手动检查或清理 %@", snapshot.path, journalURL.path)
+                    AppLog.error("Update", "发现未完成更新事务但快照缺失，需手动检查：\(snapshot.path)")
                 }
                 return
             }
@@ -207,8 +209,10 @@ final class UpdateManager {
                 Notification.Name(SharedKeys.pluginsChangedNotification), object: nil
             )
             NSLog("UpdateManager: 已从未完成更新事务恢复快照")
+            AppLog.warning("Update", "启动时发现未完成更新事务，已恢复旧版本快照")
         } catch {
             NSLog("UpdateManager: 未完成更新事务恢复失败，保留快照与事务日志：%@", error.localizedDescription)
+            AppLog.error("Update", "未完成更新事务恢复失败：\(error.localizedDescription)")
         }
     }
 
@@ -310,6 +314,7 @@ final class UpdateManager {
     ) throws -> UpdateState {
         let manifest = prepared.manifest
         let plan = try plan(for: manifest)
+        AppLog.info("Update", "开始应用升级：v\(plan.currentVersion) → v\(plan.newVersion)（\(plan.isMajor ? "大版本，不可回滚" : "可回滚")）")
 
         // 先把所有插件包解压校验，避免改到一半才发现坏包。
         var pluginPackages: [PreparedPluginPackage] = []
@@ -426,9 +431,13 @@ final class UpdateManager {
                 }
             } else if let oldRollbackBackup, fileManager.fileExists(atPath: oldRollbackBackup.path) {
                 do { try fileManager.removeItem(at: oldRollbackBackup) }
-                catch { NSLog("UpdateManager: 清理旧回滚备份失败：%@", oldRollbackBackup.path) }
+                catch {
+                    NSLog("UpdateManager: 清理旧回滚备份失败：%@", oldRollbackBackup.path)
+                    AppLog.warning("Update", "清理旧回滚备份失败：\(oldRollbackBackup.lastPathComponent)")
+                }
             }
             removeJournal()
+            AppLog.info("Update", "升级应用成功：当前版本 v\(state.currentVersion)")
             return state
         } catch {
             let original = error
@@ -449,12 +458,15 @@ final class UpdateManager {
                 // 恢复失败：保留快照和明确路径，绝不再无条件删除最后一份备份；更新事务日志指向实际保留位置。
                 try? writeJournal(snapshot: recoveryRoot, record: record, hadPlugins: hadPlugins, oldRollbackBackup: oldRollbackBackup, committed: false, major: plan.isMajor)
                 let recoveryMessage = (recoveryError as? UpdateError)?.localizedDescription ?? recoveryError.localizedDescription
+                AppLog.error("Update", "升级失败且自动恢复未完成：原始错误 \(originalMessage)；恢复错误 \(recoveryMessage)")
                 throw UpdateError.applyFailed(
                     "更新失败，且自动恢复未完成。原始错误：\(originalMessage)；恢复错误：\(recoveryMessage)。备份保留在 \(recoveryRoot.path)"
                 )
             }
 
             // 恢复成功：先清理快照与事务日志，再把原始错误原样抛出（C25-01：不能把这些 throw 放进会被自己 catch 的 do 块）。
+            AppLog.error("Update", "升级应用失败：\(originalMessage)")
+            AppLog.warning("Update", "已自动恢复旧版本 v\(record.previousVersion)，更新事务已回滚")
             refreshPlugins()
             removeJournal()
             try? fileManager.removeItem(at: recoveryRoot)
@@ -745,6 +757,7 @@ final class UpdateManager {
         let snapshotApp = rollbackDirectory.appendingPathComponent("app", isDirectory: true)
         guard fileManager.fileExists(atPath: snapshotApp.path) else { throw UpdateError.noRollback }
         let pluginsSnapshot = rollbackDirectory.appendingPathComponent("plugins", isDirectory: true)
+        AppLog.info("Update", "开始执行回滚：v\(record.appliedVersion) → v\(record.previousVersion)")
 
         do {
             // C26-03：先恢复插件与迁移，最后替换 App bundle。App 版本是 loadState 判定回滚点是否可信的依据；
@@ -775,11 +788,15 @@ final class UpdateManager {
                 try fileManager.removeItem(at: rollbackDirectory)
             } catch {
                 NSLog("UpdateManager: 回滚成功但清理旧备份失败（保留供下次清理）：%@", error.localizedDescription)
+                AppLog.warning("Update", "回滚成功但清理旧备份失败：\(error.localizedDescription)")
             }
+            AppLog.info("Update", "回滚应用成功：当前版本 v\(updated.currentVersion)")
             return updated
         } catch let error as UpdateError {
+            AppLog.error("Update", "回滚应用失败：\(error.localizedDescription)")
             throw UpdateError.rollbackFailed(error.localizedDescription)
         } catch {
+            AppLog.error("Update", "回滚应用失败：\(error.localizedDescription)")
             throw UpdateError.rollbackFailed(error.localizedDescription)
         }
     }

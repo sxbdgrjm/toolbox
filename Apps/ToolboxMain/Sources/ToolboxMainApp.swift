@@ -42,8 +42,15 @@ final class MainAppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        AppLog.info("App", "主程序启动 v\(version)")
+
         // 单一 Toolbox.app：打开设置即确保内嵌 Agent 已在运行
         PanelLauncher.ensureAgentRunning()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        AppLog.info("App", "主程序退出")
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -458,6 +465,8 @@ struct SettingsView: View {
     @State private var aiWebSearch = false
     @State private var aiStatus = ""
     @State private var hoveredModuleID: String?
+    @State private var showLogSheet = false
+    @State private var logStatus = ""
 
     private let accentPresets: [(name: String, hex: String)] = [
         ("蓝", "0071E3"), ("粉", "F0568C"), ("紫", "8B5CF6"),
@@ -496,6 +505,10 @@ struct SettingsView: View {
             guard changed, !restartPromptShown, !update.isUpdating else { return }
             restartPromptShown = true
             presentRestartPrompt()
+        }
+        .sheet(isPresented: $showLogSheet) {
+            LogViewerSheet()
+                .environment(\.locale, L10n.locale)
         }
         .environment(\.locale, L10n.locale)
     }
@@ -644,6 +657,7 @@ struct SettingsView: View {
                 moduleSection
                 pluginSection
                 versionSection
+                logSection
                 panelSection
                 aiSection
                 permissionSection
@@ -1190,6 +1204,75 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    // MARK: 诊断日志
+
+    private var logSection: some View {
+        SettingsSectionCard(
+            symbol: "doc.text.magnifyingglass",
+            title: "诊断日志",
+            subtitle: "排错 · 更新记录 · 反馈",
+            tint: accent
+        ) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 10) {
+                    SettingsIconTile(
+                        symbol: "doc.text.fill",
+                        gradient: [Color(hex: 0x6366F1), Color(hex: 0x8B5CF6)],
+                        size: 30,
+                        symbolSize: 13,
+                        symbolColor: .white,
+                        borderColor: .white.opacity(0.24),
+                        glowOpacity: 0.28
+                    )
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("记录启动、更新与报错等诊断信息，保存在本机。")
+                            .font(.system(size: 12, weight: .medium))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("不记录 AI Key、剪贴板或对话内容；超过 512 KB 自动轮转。")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                }
+                HStack(spacing: 8) {
+                    SettingsGhostButton(title: "查看日志", symbol: "doc.text.magnifyingglass") {
+                        showLogSheet = true
+                    }
+                    SettingsGhostButton(title: "复制日志", symbol: "doc.on.doc") {
+                        copyLogFromSettings()
+                    }
+                    Spacer(minLength: 0)
+                    SettingsGhostButton(title: "日志目录", symbol: "folder") {
+                        openLogDirectory()
+                    }
+                }
+                if !logStatus.isEmpty {
+                    Text(logStatus)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private func copyLogFromSettings() {
+        let snapshot = AppLog.recentText(maxBytes: 256 * 1024)
+        guard !snapshot.isEmpty else {
+            logStatus = L10n.t("暂无日志可复制")
+            return
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(snapshot, forType: .string)
+        logStatus = L10n.t("已复制最近日志")
+    }
+
+    private func openLogDirectory() {
+        AppLog.ensureDirectory()
+        NSWorkspace.shared.open(AppLog.directoryURL)
     }
 
     private var pluginSection: some View {

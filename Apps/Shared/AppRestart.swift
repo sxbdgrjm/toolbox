@@ -131,6 +131,7 @@ enum AppRestart {
     }
 
     private static func presentFailure(_ message: String) {
+        AppLog.error("Restart", "重启失败：\(message)")
         let show = {
             let alert = NSAlert()
             alert.messageText = "重启失败"

@@ -24,8 +24,8 @@
 
 > **AI 生成声明**：本项目代码、文档、脚本与预览图主要由 AI 编程助手（DeepSeek）生成/辅助编写，经作者审阅、测试与修改。详见 [AI-DISCLOSURE.md](AI-DISCLOSURE.md)；第三方组件与素材见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-- **当前版本**：**v4.1.0**（2026-12-26 正式版） · **Beta 测试版**：**v4.2.0-beta.01**（2026-12-26 Pre-release）
-- **版本通道**：正式版 `vx.y.z`；测试版 `vx.y.z-beta.xx`（`xx` 为 `01`–`99` 两位序号，如 `v4.2.0-beta.01`）
+- **当前版本**：**v4.1.0**（2026-12-26 正式版） · **Beta 测试版**：**v4.2.0-beta.02**（2026-12-26 Pre-release）
+- **版本通道**：正式版 `vx.y.z`；测试版 `vx.y.z-beta.xx`（`xx` 为 `01`–`99` 两位序号，如 `v4.2.0-beta.02`）
 - **技术栈**：Swift / SwiftUI / AppKit · 部署目标 macOS 14+ · 双进程（设置主 App + LSUIElement Agent）
 - **主题**：扁平化 / 毛玻璃 / 自定义；展开态为**正方形**，边长 360–640（默认 428），不透明度、圆角可调
 - **界面语言**：简体中文 / English（设置 → 语言，重启后生效）
@@ -45,24 +45,31 @@
 
 **系统要求**：macOS 14 或更高 · Apple Silicon（arm64）。当前为 ad-hoc 签名、未公证；从互联网下载后首次打开如被 Gatekeeper 拦截，请右键 `Toolbox.app` →「打开」，或到「系统设置 → 隐私与安全性」点「仍要打开」。
 
-### Beta 测试版（v4.2.0-beta.01）
+### Beta 测试版（v4.2.0-beta.02）
 
-**[→ 查看 Beta v4.2.0-beta.01（GitHub Pre-release）](https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.01)**
+**[→ 查看 Beta v4.2.0-beta.02（GitHub Pre-release）](https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.02)**
 
 | 文件 | 用途 |
 |---|---|
-| `Toolbox-4.2.0-beta.01-macOS-arm64.zip` | **首次进入 Beta 请用这个**：解压后把 `Toolbox.app` 拖进「应用程序」覆盖安装（用户数据与设置保留） |
-| `Toolbox-4.2.0-beta.01.toolboxupdate.zip` | 规范保留的 Beta 升级包；后续 Beta 版本间应用内更新使用同规则资产 |
+| `Toolbox-4.2.0-beta.02-macOS-arm64.zip` | **首次进入 Beta 请用这个**：解压后把 `Toolbox.app` 拖进「应用程序」覆盖安装（用户数据与设置保留） |
+| `Toolbox-4.2.0-beta.02.toolboxupdate.zip` | 规范保留的 Beta 升级包；后续 Beta 版本间应用内更新使用同规则资产 |
 | `SHA256SUMS.txt` | 两个 zip 的 SHA-256 校验值 |
 
 - **v4.1.0 及更早版本不识别 `x.y.z-beta.xx` 版本号，也不会自动检查 Pre-release**：首次进入 Beta 需用完整 App zip 手动覆盖安装；安装好支持 Beta 的版本后，后续 Beta 更新可在应用内完成；
 - Beta Release 在 GitHub 标为 **Pre-release**，不会占用 `/releases/latest`；未开启测试版的正式版用户不会收到 Beta；
 - 设置 → 版本管理 → **接收 Beta 测试版更新** 开关：Beta 版本首次启动默认开启，正式版默认关闭；开启后会读取 Pre-release 并按版本号选择最高可用版本（同核心版本正式版高于 Beta）；
-- Beta 仅用于测试，可能包含未完成功能；遇到问题请反馈到 GitHub Issues。
+- Beta 仅用于测试，可能包含未完成功能；遇到问题请在 设置 → 诊断日志 中复制日志并附到 GitHub Issues。
 
 > 首次使用自动粘贴前，请在「系统设置 → 隐私与安全性 → 辅助功能」中开启 **ToolboxAgent.app**（不是 Toolbox.app）。v4.0.4 起 helper 使用固定 `identifier "local.toolbox.agent"` 签名规则；如授权曾经失效，请用 设置 → 辅助功能 →「修复授权…」。
 
 > **ad-hoc 签名边界**：当前没有 Apple Developer 证书，主 App / helper 和 XPC 监听端只能校验 `identifier "local.toolbox.main"` / `"local.toolbox.agent"`（C25-06）。本机任何 ad-hoc 签名且 bundle id 相同的程序都可能满足该要求；请只从本项目 GitHub Release 获取 App。需要更强隔离时，应使用固定签名证书，或在本地 IPC 叠加 audit token / PID 校验。
+
+### v4.2.0-beta.02 测试版更新
+
+- 新增**诊断日志**：设置 → 诊断日志可查看、复制最近日志或打开日志目录；记录启动/退出、GitHub 更新检查与下载、升级包校验/安装/回滚、事务恢复、Agent 启动失败等排错事件；
+- 日志保存于 `~/Library/Application Support/Toolbox/logs/toolbox.log`，512 KB 自动轮转保留约 1 MB；不记录 AI Key、剪贴板或对话正文；
+- 日志窗口支持刷新、复制全部、在 Finder 中显示、确认后清空；中英文界面文案同步；SelfTest 扩展至 37 项；
+- 已在 v4.2.0-beta.01 的用户可直接在应用内检查更新下载本版本（Beta 开关默认开启）；逐项记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ### v4.2.0-beta.01 测试版更新
 
@@ -131,6 +138,7 @@ cd /path/to/toolbox
 | 剪贴板历史 | **未实现** | 无 | 规划中 |
 | 插件 | **已实现** | 主 App → 插件 / 首页卡片 | 导入 `.toolboxplugin.zip` / `.zip` 插件包；22 种动作、自由布局、脚本/流程、自定义首页模块、原生 Swift 插件（dylib）、9 类权限、完全信任 |
 | 版本管理与升级 | **已实现** | 主 App → 版本管理 / 导入升级包 | `.toolboxupdate.zip`；核心/插件/资源升级、声明式迁移、同 major 单步回滚、v5 大更新不可回滚；v4.0.5 起从 GitHub 检查/下载升级包；v4.2.0-beta.01 起支持 Beta 通道与开关 |
+| 诊断日志 | **已实现** | 主 App → 诊断日志 | 本机文件日志 `~/Library/Application Support/Toolbox/logs/toolbox.log`（512 KB 轮转，约 1 MB）；记录启动/更新/回滚/Agent 启动等排错事件；支持查看、复制、Finder 显示与清空；不记录 AI Key、剪贴板或对话 |
 | 界面语言 | **已实现** | 主 App → 语言 | 跟随系统 / 简体中文 / English；重启后生效；更新记录与代码注释不翻译 |
 
 ### 悬浮窗操作速查
@@ -207,7 +215,7 @@ MyPlugin.zip
 
 - **辅助功能**：仅用于合成 `⌘V` 实现自动粘贴；没有权限时降级为「仅复制」，不会静默失败；
 - **剪贴板**：粘贴前快照原剪贴板，自动粘贴成功后约 1.5 秒恢复；仅复制/事件失败时保留文本供手动粘贴；
-- **AI Key**：只存 Keychain（Data Protection），不写 JSON、不写日志、不经进程间通知传输；
+- **AI Key**：只存 Keychain（Data Protection），不写 JSON、不写诊断日志、不经进程间通知传输；
 - **AI 请求**：只在用户点击发送时发生；开启「联网搜索」会先调用 DeepSeek Search（按次计费，约 ¥5/1000 次，自 2026-11-01 起收费）；
 - **无遥测、无账号**：不收集使用数据。
 
@@ -238,7 +246,8 @@ MyPlugin.zip
 | v4.0.8 | 修复应用内升级后主设置页英文、悬浮面板仍中文；升级包补齐 helper 的 en.lproj | 已发布 |
 | v4.0.9 | 加快悬浮球展开/收起动画（展开 0.42s → 0.24s） | 已发布 |
 | v4.1.0 | 正式版：审计修复与安全加固（更新事务/回滚、插件隔离、闹钟/AI/导出、构建安装与 35 项自检） | **当前正式版·已发布** |
-| v4.2.0-beta.01 | 首个 Beta：Beta 更新通道、`vx.y.z-beta.xx` 版本规则、设置页 Beta 开关与 36 项自检 | **当前测试版·Pre-release** |
+| v4.2.0-beta.01 | 首个 Beta：Beta 更新通道、`vx.y.z-beta.xx` 版本规则、设置页 Beta 开关与 36 项自检 | 上一测试版·Pre-release |
+| v4.2.0-beta.02 | 诊断日志功能、日志查看窗口与设置页入口；37 项自检 | **当前测试版·Pre-release** |
 | v4.x | 后续小更新（同 major，可回滚） | 规划中 |
 | v5.0.0 | 下一个大版本（安装后不可回滚） | 规划中 |
 
@@ -257,7 +266,7 @@ build/Toolbox.app/Contents/Library/Helper/ToolboxAgent.app/Contents/MacOS/Toolbo
 codesign --verify --deep --strict /Applications/Toolbox.app
 ```
 
-自检当前覆盖：面板尺寸/主题、AI 会话隔离、旧数据迁移、闹钟过去时间、面板高度范围、粘贴结果文案、baseURL 校验、存储 schemaVersion 迁移。
+自检当前覆盖：面板尺寸/主题、AI 会话隔离、旧数据迁移、闹钟过去时间、面板高度范围、粘贴结果文案、baseURL 校验、存储 schemaVersion 迁移、诊断日志格式/轮转/权限等。
 
 ---
 
