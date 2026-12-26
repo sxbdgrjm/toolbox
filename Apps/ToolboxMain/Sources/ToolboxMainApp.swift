@@ -1138,7 +1138,24 @@ struct SettingsView: View {
                     }
                     Spacer(minLength: 0)
                 }
-                Text("读取 GitHub 最新 Release 的 .toolboxupdate.zip；下载后仍会校验包并询问是否安装。")
+                Toggle(isOn: Binding(
+                    get: { update.includeBeta },
+                    set: { update.setIncludeBeta($0) }
+                )) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("接收 Beta 测试版更新")
+                            .font(.system(size: 12, weight: .medium))
+                        Text("开启后会检查 vX.Y.Z-beta.XX 预发布版本；Beta 版本默认开启。")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .disabled(isImportingPlugin || update.isUpdating || update.isCheckingGitHub)
+
+                Text("读取 GitHub Release 的 .toolboxupdate.zip；下载后仍会校验包并询问是否安装。")
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

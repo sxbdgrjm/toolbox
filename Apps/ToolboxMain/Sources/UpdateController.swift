@@ -10,37 +10,61 @@ final class UpdateController: ObservableObject {
     @Published private(set) var isUpdating = false
     /// 正在请求 GitHub Release / 下载升级包。
     @Published private(set) var isCheckingGitHub = false
+    /// 是否在 GitHub 更新检查中包含 `x.y.z-beta.xx` Pre-release 测试版。
+    /// 已在 defaults 保存过时以用户选择为准；否则 Beta 版本默认开启，正式版默认关闭。
+    @Published private(set) var includeBeta: Bool
 
     private let manager: UpdateManager
     private let pluginStore: PluginStore
+    private let defaults: UserDefaults?
 
-    init(manager: UpdateManager = UpdateManager(), pluginStore: PluginStore = .shared) {
+    init(
+        manager: UpdateManager = UpdateManager(),
+        pluginStore: PluginStore = .shared,
+        defaults: UserDefaults? = UserDefaults(suiteName: SharedKeys.suiteName)
+    ) {
         self.manager = manager
         self.pluginStore = pluginStore
+        self.defaults = defaults
         self.state = manager.loadState()
+        let stored = defaults?.boolean(forKey: SharedKeys.includeBetaUpdates)
+        self.includeBeta = stored ?? (SemVer(manager.currentVersion)?.isBeta ?? false)
     }
 
     var currentVersion: String { manager.currentVersion }
     var rollbackVersion: String? { state.rollback?.previousVersion }
+    var isBetaBuild: Bool { SemVer(currentVersion)?.isBeta ?? false }
+
+    func setIncludeBeta(_ enabled: Bool) {
+        guard includeBeta != enabled else { return }
+        includeBeta = enabled
+        defaults?.set(enabled, forKey: SharedKeys.includeBetaUpdates)
+        status = enabled ? L10n.t("已开启 Beta 测试版更新") : L10n.t("已关闭 Beta 测试版更新")
+    }
 
     func refresh() {
         state = manager.loadState()
     }
 
-    /// 从 GitHub 最新 Release 检查并下载 `.toolboxupdate.zip`，随后进入与其他升级包相同的确认/应用流程。
+    /// 从 GitHub 检查并下载 `.toolboxupdate.zip`，随后进入与其他升级包相同的确认/应用流程。
+    /// 开启 `includeBeta` 时同时考虑带 Pre-release 标记的 Beta 版本。
     func checkGitHubUpdate() {
         guard !isUpdating, !isCheckingGitHub else { return }
         isCheckingGitHub = true
         status = "正在检查 GitHub 更新…"
         let current = currentVersion
+        let includeBeta = self.includeBeta
         Task { @MainActor [weak self] in
             guard let self else { return }
             var downloadDirectory: URL?
             do {
-                guard let update = try await GitHubUpdateService.latest(currentVersion: current) else {
+                guard let update = try await GitHubUpdateService.latest(
+                    currentVersion: current,
+                    includeBeta: includeBeta
+                ) else {
                     self.isCheckingGitHub = false
                     self.status = L10n.format("当前已经是最新版 v%@", current)
-                    self.showAlreadyLatestAlert(currentVersion: current)
+                    self.showAlreadyLatestAlert(currentVersion: current, includeBeta: includeBeta)
                     return
                 }
                 self.status = L10n.format("发现 v%@，正在下载升级包…", update.version.description)
@@ -188,10 +212,12 @@ final class UpdateController: ObservableObject {
     }
 
     /// 检查完成后给出明确的“当前已经是最新版”提示，而不只是底部一行小字。
-    private func showAlreadyLatestAlert(currentVersion: String) {
+    private func showAlreadyLatestAlert(currentVersion: String, includeBeta: Bool) {
         let alert = NSAlert()
         alert.messageText = "当前已经是最新版"
-        alert.informativeText = L10n.format("工具箱 v%@ 当前已经是最新版。", currentVersion)
+        alert.informativeText = includeBeta
+            ? L10n.format("工具箱 v%@ 当前已经是最新版（已包含测试版）。", currentVersion)
+            : L10n.format("工具箱 v%@ 当前已经是最新版。", currentVersion)
         alert.addButton(withTitle: "好")
         alert.alertStyle = .informational
         alert.runModal()

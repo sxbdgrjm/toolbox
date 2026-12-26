@@ -7,22 +7,60 @@ struct SemVer: Equatable, Comparable, Hashable, CustomStringConvertible {
     let major: Int
     let minor: Int
     let patch: Int
+    /// Beta 序号；稳定版为 nil。仅接受 `beta.01` 到 `beta.99` 两位数字。
+    let beta: Int?
 
     init?(_ raw: String) {
-        let parts = raw.split(separator: ".", omittingEmptySubsequences: false)
-        guard parts.count == 3,
-              parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy({ $0.isASCII && $0.isNumber }) }),
-              let major = Int(parts[0]), let minor = Int(parts[1]), let patch = Int(parts[2]),
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = trimmed.split(separator: "-", maxSplits: 1, omittingEmptySubsequences: false)
+        guard parts.count == 1 || parts.count == 2 else { return nil }
+        let core = parts[0].split(separator: ".", omittingEmptySubsequences: false)
+        guard core.count == 3,
+              core.allSatisfy({ !$0.isEmpty && $0.allSatisfy({ $0.isASCII && $0.isNumber }) }),
+              let major = Int(core[0]), let minor = Int(core[1]), let patch = Int(core[2]),
               major >= 0, minor >= 0, patch >= 0 else { return nil }
+        var beta: Int?
+        if parts.count == 2 {
+            let suffix = parts[1]
+            let betaParts = suffix.split(separator: ".", omittingEmptySubsequences: false)
+            guard betaParts.count == 2,
+                  betaParts[0] == "beta",
+                  betaParts[1].count == 2,
+                  betaParts[1].allSatisfy({ $0.isASCII && $0.isNumber }),
+                  let number = Int(betaParts[1]),
+                  (1...99).contains(number) else { return nil }
+            beta = number
+        }
         self.major = major
         self.minor = minor
         self.patch = patch
+        self.beta = beta
     }
 
-    var description: String { "\(major).\(minor).\(patch)" }
+    var isBeta: Bool { beta != nil }
+
+    var description: String {
+        if let beta {
+            return "\(major).\(minor).\(patch)-beta.\(String(format: "%02d", beta))"
+        }
+        return "\(major).\(minor).\(patch)"
+    }
 
     static func < (lhs: SemVer, rhs: SemVer) -> Bool {
-        (lhs.major, lhs.minor, lhs.patch) < (rhs.major, rhs.minor, rhs.patch)
+        if (lhs.major, lhs.minor, lhs.patch) != (rhs.major, rhs.minor, rhs.patch) {
+            return (lhs.major, lhs.minor, lhs.patch) < (rhs.major, rhs.minor, rhs.patch)
+        }
+        switch (lhs.beta, rhs.beta) {
+        case (nil, nil):
+            return false
+        case (nil, _):
+            // 同核心版本的正式版高于一切 Beta。
+            return false
+        case (_, nil):
+            return true
+        case let (left?, right?):
+            return left < right
+        }
     }
 }
 
@@ -257,7 +295,7 @@ enum UpdatePackage {
             throw UpdateError.invalidManifest("不支持的 formatVersion")
         }
         guard let semver = manifest.semver else {
-            throw UpdateError.invalidManifest("version 必须是 x.y.z")
+            throw UpdateError.invalidManifest("version 必须是 x.y.z 或 x.y.z-beta.xx")
         }
         guard semver.major >= 1 else {
             throw UpdateError.invalidManifest("version 主版本必须 >= 1")
@@ -266,7 +304,7 @@ enum UpdatePackage {
             throw UpdateError.invalidManifest("name 不能为空")
         }
         if let min = manifest.minVersion, SemVer(min) == nil {
-            throw UpdateError.invalidManifest("minVersion 必须是 x.y.z")
+            throw UpdateError.invalidManifest("minVersion 必须是 x.y.z 或 x.y.z-beta.xx")
         }
         if let build = manifest.build, build <= 0 {
             throw UpdateError.invalidManifest("build 必须为正整数")

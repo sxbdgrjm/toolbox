@@ -21,7 +21,8 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 
 > Toolbox keeps templates, launcher entries, timers, alarms and chat history on your Mac. AI conversations and web search are sent only to the provider you configure, and only when you press Send.
 
-- **Current version**: **v4.1.0** (2026-12-26, stable release)
+- **Current version**: **v4.1.0** (2026-12-26, stable release) · **Beta channel**: **v4.2.0-beta.01** (2026-12-26, Pre-release)
+- **Version channels**: stable `vx.y.z`; beta `vx.y.z-beta.xx` (`xx` is a two-digit sequence from `01` to `99`, e.g. `v4.2.0-beta.01`)
 - **UI languages**: Simplified Chinese / English (Settings → Language; restart to apply)
 - **Tech stack**: Swift / SwiftUI / AppKit · macOS 14+ · Apple Silicon (arm64) · two processes (settings host + `LSUIElement` Agent)
 - **License**: [MIT](LICENSE) · **Changelog (Chinese)**: [CHANGELOG.md](CHANGELOG.md)
@@ -42,9 +43,32 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 
 **Requirements**: macOS 14 or later, Apple Silicon (arm64). The build is ad-hoc signed and not notarized. If Gatekeeper blocks the first launch, right-click `Toolbox.app` → **Open**, or use System Settings → Privacy & Security → **Open Anyway**.
 
+### Beta channel (v4.2.0-beta.01)
+
+**[View Beta v4.2.0-beta.01 on GitHub (Pre-release)](https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.01)**
+
+| File | Purpose |
+|---|---|
+| `Toolbox-4.2.0-beta.01-macOS-arm64.zip` | **Use this to enter the beta for the first time**: unzip and move `Toolbox.app` into Applications to replace the stable app (your data and settings are kept) |
+| `Toolbox-4.2.0-beta.01.toolboxupdate.zip` | Beta update package kept for release-rule consistency; later beta-to-beta updates use the same asset pattern |
+| `SHA256SUMS.txt` | SHA-256 checksums |
+
+- **v4.1.0 and earlier cannot parse `x.y.z-beta.xx` versions and do not check Pre-releases**: install the full app zip manually to enter the beta channel for the first time; after a beta-aware build is installed, later beta updates work in-app.
+- Beta releases are marked **Pre-release** on GitHub and never take over `/releases/latest`; stable users who have not enabled beta updates will not receive them.
+- Switch in Settings → Version Management → **Receive beta updates**: enabled by default on beta builds and disabled by default on stable builds. When enabled, update checks read Pre-releases and pick the highest version by SemVer (a stable release outranks betas of the same core version).
+- Betas are for testing and may contain unfinished features; please report issues on GitHub Issues.
+
 > Before the first auto-paste, enable **ToolboxAgent.app** (not `Toolbox.app`) in System Settings → Privacy & Security → Accessibility. Since v4.0.4 the helper uses a fixed `identifier "local.toolbox.agent"` designated requirement; if permission was broken, use Settings → Accessibility → **Repair permission…**.
 
 > **Ad-hoc signing boundary**: without an Apple Developer certificate, the main app / helper and XPC listener can only verify `identifier "local.toolbox.main"` / `"local.toolbox.agent"` (C25-06). Any locally ad-hoc-signed program with the same bundle ID can satisfy this requirement; only install releases from this project's GitHub Releases. For stronger isolation, use a fixed signing certificate or add audit-token / PID checks to local IPC.
+
+### What's new in v4.2.0-beta.01
+
+- Introduces the beta update channel and `vx.y.z-beta.xx` naming rule (`01`–`99` two-digit sequence), with SemVer ordering, update packages, rollback, and Info.plist support for beta versions;
+- Adds **Receive beta updates** under Settings → Version Management (on by default for beta builds, off by default for stable builds);
+- GitHub update checks can select Pre-releases: with beta enabled, Toolbox reads the releases list and picks the highest SemVer; the stable `/releases/latest` path strictly rejects betas;
+- Build scripts, update package tooling, and helper version checks support beta versions; SelfTest now covers 36 regression checks; release workflow documents beta rules;
+- See [CHANGELOG.md](CHANGELOG.md) for details.
 
 ### What's new in v4.1.0
 
@@ -55,12 +79,13 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 
 ## In-app updates
 
-Since **v4.0.5**, Settings → Version Management → **Check GitHub Updates** reads the latest release of this repository, downloads the matching `Toolbox-<version>.toolboxupdate.zip`, validates the archive/manifest/SHA-256, and asks for confirmation before installing. It never installs silently.
+Since **v4.0.5**, Settings → Version Management → **Check GitHub Updates** reads the latest stable release of this repository by default, downloads the matching `Toolbox-<version>.toolboxupdate.zip`, validates the archive/manifest/SHA-256, and asks for confirmation before installing. It never installs silently.
 
+- With **Receive beta updates** enabled (on by default on beta builds), update checks also consider `vx.y.z-beta.xx` Pre-releases; a stable release still outranks betas of the same core version.
 - If you are already on the latest version, Toolbox shows **“You’re up to date”** with the current version (since v4.0.6).
 - Requires access to `api.github.com` / `github.com`. Without GitHub login you are subject to the anonymous API rate limit; if it fails, import the update package manually.
 - Versions **4.0.4 and earlier** do not have the update button yet: manually import `Toolbox-4.1.0.toolboxupdate.zip` once. From 4.0.5 onward, updates can be checked inside the app.
-- The release process is documented in [docs/RELEASE.md](docs/RELEASE.md); local build artifacts are removed after upload.
+- Stable and beta tag/release rules, plus artifact cleanup, are documented in [docs/RELEASE.md](docs/RELEASE.md).
 
 ## Features
 
@@ -75,7 +100,7 @@ Since **v4.0.5**, Settings → Version Management → **Check GitHub Updates** r
 | Global search | **Partial** | Panel `⌘F` | Modules/templates/launchers/themes/settings; not alarms/timers |
 | Themes | **Available** | Settings → Theme | Flat / Frosted / Custom, accent, square size, opacity, radius |
 | Plugins | **Available** | Settings → Plugins | Zip plugins, declarative layouts/actions/scripts, native Swift dylibs, 9 permission categories |
-| Version management | **Available** | Settings → Version Management | `.toolboxupdate.zip`, migrations, one-step rollback within same major, GitHub updates since v4.0.5 |
+| Version management | **Available** | Settings → Version Management | `.toolboxupdate.zip`, migrations, one-step rollback within same major, GitHub updates since v4.0.5, beta channel and toggle since v4.2.0-beta.01 |
 | Language | **Available** | Settings → Language | Simplified Chinese / English; follow system; restart to apply |
 
 ### Panel shortcuts

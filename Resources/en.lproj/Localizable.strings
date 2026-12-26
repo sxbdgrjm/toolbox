@@ -60,7 +60,7 @@
 "json set 缺少参数" = "json set is missing arguments";
 "json set 需要 path 和 value" = "json set requires path and value";
 "json 迁移需要安全的 .json 文件路径" = "JSON migrations require a safe .json file path";
-"minVersion 必须是 x.y.z" = "minVersion must be x.y.z";
+"minVersion 必须是 x.y.z 或 x.y.z-beta.xx" = "minVersion must be x.y.z or x.y.z-beta.xx";
 "name 不能为空" = "name cannot be empty";
 "plugins.source 必须是 zip 相对路径" = "plugins.source must be a relative ZIP path";
 "run_script 缺少 script" = "run_script is missing script";
@@ -68,7 +68,7 @@
 "tccutil 重置失败" = "tccutil reset failed";
 "update.json 无法解析" = "Unable to parse update.json";
 "version 主版本必须 >= 1" = "version major must be >= 1";
-"version 必须是 x.y.z" = "version must be x.y.z";
+"version 必须是 x.y.z 或 x.y.z-beta.xx" = "version must be x.y.z or x.y.z-beta.xx";
 "write_file 只允许相对路径，写入插件自己的 output 目录" = "write_file only allows relative paths inside the plugin's own output directory";
 "write_file 缺少 path" = "write_file is missing path";
 "write_file 路径越界（含符号链接），只能写入插件 output 目录" = "write_file path is out of bounds (including via symlinks); only the plugin's output directory can be written to";
@@ -232,6 +232,7 @@
 "工具箱" = "Toolbox";
 "工具箱 v%@" = "Toolbox v%@";
 "工具箱 v%@ 当前已经是最新版。" = "Toolbox v%@ is up to date.";
+"工具箱 v%@ 当前已经是最新版（已包含测试版）。" = "Toolbox v%@ is up to date (including beta releases).";
 "工具箱 · ⌘⇧Space" = "Toolbox · ⌘⇧Space";
 "工具箱设置" = "Toolbox Settings";
 "已中断" = "Interrupted";
@@ -241,6 +242,7 @@
 "已保存闹钟" = "Alarm saved";
 "已信任" = "Trusted";
 "已关闭" = "Off";
+"已关闭 Beta 测试版更新" = "Beta updates turned off";
 "已关闭开机自动启动" = "Launch at login turned off";
 "已删除" = "Deleted";
 "已删除模板" = "Template deleted";
@@ -259,6 +261,7 @@
 "已安装 v%@，重启后生效" = "Installed v%@. Restart to apply.";
 "已导入，但安装脚本超过 120 秒被终止" = "Imported, but the install script was terminated after 120 seconds.";
 "已导入，安装脚本执行完成" = "Imported; install script completed.";
+"已开启 Beta 测试版更新" = "Beta updates turned on";
 "已开启开机自动启动" = "Launch at login turned on";
 "已思考（点击展开）" = "Thought (click to expand)";
 "已思考（点击收起）" = "Thought (click to collapse)";
@@ -552,7 +555,9 @@
 "请填写模型名。" = "Enter a model name.";
 "请求失败" = "Request failed";
 "请输入地址或路径" = "Enter an address or path";
-"读取 GitHub 最新 Release 的 .toolboxupdate.zip；下载后仍会校验包并询问是否安装。" = "Fetches the latest GitHub Release's .toolboxupdate.zip. The package is still verified after download, and you'll be asked before installation.";
+"读取 GitHub Release 的 .toolboxupdate.zip；下载后仍会校验包并询问是否安装。" = "Fetches the GitHub Release's .toolboxupdate.zip. The package is still verified after download, and you'll be asked before installation.";
+"接收 Beta 测试版更新" = "Receive beta updates";
+"开启后会检查 vX.Y.Z-beta.XX 预发布版本；Beta 版本默认开启。" = "When enabled, update checks include pre-release versions named vX.Y.Z-beta.XX. Beta builds enable this by default.";
 "跟随系统" = "Follow System";
 "较早的对话已省略以控制上下文长度。" = "Earlier messages were omitted to keep the context within limits.";
 "辅助功能" = "Accessibility";

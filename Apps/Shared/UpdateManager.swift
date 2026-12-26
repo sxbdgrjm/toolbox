@@ -269,7 +269,7 @@ final class UpdateManager {
 
     func plan(for manifest: UpdateManifest) throws -> UpdatePlan {
         guard let newSemver = manifest.semver else {
-            throw UpdateError.invalidManifest("version 必须是 x.y.z")
+            throw UpdateError.invalidManifest("version 必须是 x.y.z 或 x.y.z-beta.xx")
         }
         guard let currentSemver = SemVer(currentVersion) else {
             throw UpdateError.incompatible("当前版本无法识别：\(currentVersion)")

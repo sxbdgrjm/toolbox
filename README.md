@@ -24,7 +24,8 @@
 
 > **AI 生成声明**：本项目代码、文档、脚本与预览图主要由 AI 编程助手（DeepSeek）生成/辅助编写，经作者审阅、测试与修改。详见 [AI-DISCLOSURE.md](AI-DISCLOSURE.md)；第三方组件与素材见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-- **当前版本**：**v4.1.0**（2026-12-26 正式版）
+- **当前版本**：**v4.1.0**（2026-12-26 正式版） · **Beta 测试版**：**v4.2.0-beta.01**（2026-12-26 Pre-release）
+- **版本通道**：正式版 `vx.y.z`；测试版 `vx.y.z-beta.xx`（`xx` 为 `01`–`99` 两位序号，如 `v4.2.0-beta.01`）
 - **技术栈**：Swift / SwiftUI / AppKit · 部署目标 macOS 14+ · 双进程（设置主 App + LSUIElement Agent）
 - **主题**：扁平化 / 毛玻璃 / 自定义；展开态为**正方形**，边长 360–640（默认 428），不透明度、圆角可调
 - **界面语言**：简体中文 / English（设置 → 语言，重启后生效）
@@ -44,9 +45,32 @@
 
 **系统要求**：macOS 14 或更高 · Apple Silicon（arm64）。当前为 ad-hoc 签名、未公证；从互联网下载后首次打开如被 Gatekeeper 拦截，请右键 `Toolbox.app` →「打开」，或到「系统设置 → 隐私与安全性」点「仍要打开」。
 
+### Beta 测试版（v4.2.0-beta.01）
+
+**[→ 查看 Beta v4.2.0-beta.01（GitHub Pre-release）](https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.01)**
+
+| 文件 | 用途 |
+|---|---|
+| `Toolbox-4.2.0-beta.01-macOS-arm64.zip` | **首次进入 Beta 请用这个**：解压后把 `Toolbox.app` 拖进「应用程序」覆盖安装（用户数据与设置保留） |
+| `Toolbox-4.2.0-beta.01.toolboxupdate.zip` | 规范保留的 Beta 升级包；后续 Beta 版本间应用内更新使用同规则资产 |
+| `SHA256SUMS.txt` | 两个 zip 的 SHA-256 校验值 |
+
+- **v4.1.0 及更早版本不识别 `x.y.z-beta.xx` 版本号，也不会自动检查 Pre-release**：首次进入 Beta 需用完整 App zip 手动覆盖安装；安装好支持 Beta 的版本后，后续 Beta 更新可在应用内完成；
+- Beta Release 在 GitHub 标为 **Pre-release**，不会占用 `/releases/latest`；未开启测试版的正式版用户不会收到 Beta；
+- 设置 → 版本管理 → **接收 Beta 测试版更新** 开关：Beta 版本首次启动默认开启，正式版默认关闭；开启后会读取 Pre-release 并按版本号选择最高可用版本（同核心版本正式版高于 Beta）；
+- Beta 仅用于测试，可能包含未完成功能；遇到问题请反馈到 GitHub Issues。
+
 > 首次使用自动粘贴前，请在「系统设置 → 隐私与安全性 → 辅助功能」中开启 **ToolboxAgent.app**（不是 Toolbox.app）。v4.0.4 起 helper 使用固定 `identifier "local.toolbox.agent"` 签名规则；如授权曾经失效，请用 设置 → 辅助功能 →「修复授权…」。
 
 > **ad-hoc 签名边界**：当前没有 Apple Developer 证书，主 App / helper 和 XPC 监听端只能校验 `identifier "local.toolbox.main"` / `"local.toolbox.agent"`（C25-06）。本机任何 ad-hoc 签名且 bundle id 相同的程序都可能满足该要求；请只从本项目 GitHub Release 获取 App。需要更强隔离时，应使用固定签名证书，或在本地 IPC 叠加 audit token / PID 校验。
+
+### v4.2.0-beta.01 测试版更新
+
+- 引入 Beta 更新通道与版本命名规则 `vx.y.z-beta.xx`（`01`–`99` 两位序号）；支持 Beta 版本比较、升级包、回滚与 Info.plist 写入；
+- 设置 → 版本管理新增「接收 Beta 测试版更新」开关（Beta 版本默认开启，正式版默认关闭）；
+- GitHub 更新支持识别 Pre-release：开启 Beta 后读取 Release 列表并按 SemVer 选最高版本；正式通道 `/releases/latest` 仍严格拒绝 Beta；
+- 构建脚本、升级包生成脚本与 helper 版本校验同步支持 Beta；SelfTest 扩展至 36 项回归检查；发版流程补充 Beta 规则；
+- 逐项记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ### v4.1.0 更新亮点
 
@@ -55,14 +79,15 @@
 - 升级包同时包含主 App 与内嵌 helper（含两份 `en.lproj` 语言资源）；SelfTest 扩展至 35 项回归检查；
 - 逐项记录见 [CHANGELOG.md](CHANGELOG.md) 与仓库内 [docs/AUDIT-2026-12-26-FIX.md](docs/AUDIT-2026-12-26-FIX.md)。
 
-### 应用内更新（v4.0.5+）
+### 应用内更新（v4.0.5+ · Beta 通道 v4.2.0-beta.01+）
 
-设置 → 版本管理 →「检查 GitHub 更新」会读取 GitHub 最新 Release，自动下载对应版本的 `Toolbox-<版本>.toolboxupdate.zip`，通过 zip/清单校验后弹出安装确认（安装并重启 / 仅安装 / 取消）。如果当前已经是最新版，会弹出「当前已经是最新版」提示。
+设置 → 版本管理 →「检查 GitHub 更新」默认读取 GitHub 最新正式版 Release，自动下载对应版本的 `Toolbox-<版本>.toolboxupdate.zip`，通过 zip/清单校验后弹出安装确认（安装并重启 / 仅安装 / 取消）。如果当前已经是最新版，会弹出「当前已经是最新版」提示。
 
-- 只接受本仓库 GitHub Release 的 `.toolboxupdate.zip`;下载后仍做 SHA-256 与包结构校验，不会静默安装；
+- 开启「接收 Beta 测试版更新」后（Beta 版本默认开启），会同时考虑带 Pre-release 标记的 `vx.y.z-beta.xx` 测试版；同核心版本的正式版仍高于 Beta；
+- 只接受本仓库 GitHub Release 的 `.toolboxupdate.zip`；下载后仍做 SHA-256 与包结构校验，不会静默安装；
 - 需要能访问 `api.github.com` / `github.com`；未登录 GitHub 时受匿名 API 配额限制，失败可手动导入升级包；
 - **4.0.4 及更早版本还没有此按钮**，需要先手动导入一次 v4.0.5 升级包；从 v4.0.5 起可直接应用内更新；
-- 发版时同时提供完整 App 包（`.app` 的 zip）和升级包；本机打包产物的清理流程见 [docs/RELEASE.md](docs/RELEASE.md)。
+- 发版时同时提供完整 App 包（`.app` 的 zip）和升级包；正式版与 Beta 的 tag/Release 规则及本机打包产物清理流程见 [docs/RELEASE.md](docs/RELEASE.md)。
 
 ---
 
@@ -105,7 +130,7 @@ cd /path/to/toolbox
 | 数据备份 | **已实现** | 主 App → 数据与启动 | 导出/导入 JSON（不含 API Key） |
 | 剪贴板历史 | **未实现** | 无 | 规划中 |
 | 插件 | **已实现** | 主 App → 插件 / 首页卡片 | 导入 `.toolboxplugin.zip` / `.zip` 插件包；22 种动作、自由布局、脚本/流程、自定义首页模块、原生 Swift 插件（dylib）、9 类权限、完全信任 |
-| 版本管理与升级 | **已实现** | 主 App → 版本管理 / 导入升级包 | `.toolboxupdate.zip`；核心/插件/资源升级、声明式迁移、同 major 单步回滚、v5 大更新不可回滚；v4.0.5 起支持从 GitHub Release 检查/下载最新升级包 |
+| 版本管理与升级 | **已实现** | 主 App → 版本管理 / 导入升级包 | `.toolboxupdate.zip`；核心/插件/资源升级、声明式迁移、同 major 单步回滚、v5 大更新不可回滚；v4.0.5 起从 GitHub 检查/下载升级包；v4.2.0-beta.01 起支持 Beta 通道与开关 |
 | 界面语言 | **已实现** | 主 App → 语言 | 跟随系统 / 简体中文 / English；重启后生效；更新记录与代码注释不翻译 |
 
 ### 悬浮窗操作速查
@@ -212,7 +237,8 @@ MyPlugin.zip
 | v4.0.7 | 界面中英双语（设置 → 语言）；英文 GitHub 介绍页 README.en.md | 已发布 |
 | v4.0.8 | 修复应用内升级后主设置页英文、悬浮面板仍中文；升级包补齐 helper 的 en.lproj | 已发布 |
 | v4.0.9 | 加快悬浮球展开/收起动画（展开 0.42s → 0.24s） | 已发布 |
-| v4.1.0 | 正式版：审计修复与安全加固（更新事务/回滚、插件隔离、闹钟/AI/导出、构建安装与 35 项自检） | **当前版本·已发布** |
+| v4.1.0 | 正式版：审计修复与安全加固（更新事务/回滚、插件隔离、闹钟/AI/导出、构建安装与 35 项自检） | **当前正式版·已发布** |
+| v4.2.0-beta.01 | 首个 Beta：Beta 更新通道、`vx.y.z-beta.xx` 版本规则、设置页 Beta 开关与 36 项自检 | **当前测试版·Pre-release** |
 | v4.x | 后续小更新（同 major，可回滚） | 规划中 |
 | v5.0.0 | 下一个大版本（安装后不可回滚） | 规划中 |
 

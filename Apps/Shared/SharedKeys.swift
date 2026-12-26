@@ -23,6 +23,9 @@ enum SharedKeys {
     /// 旧版纯色背景，仅迁移用。
     static let panelBackgroundHex = "panelBackgroundHex"
 
+    /// GitHub 更新检查是否包含 `x.y.z-beta.xx` 预发布测试版。
+    static let includeBetaUpdates = "update.includeBeta"
+
     // 自定义主题
     static let customTopHex = "custom.topHex"
     static let customBottomHex = "custom.bottomHex"

@@ -3,11 +3,13 @@
 
 用法示例：
   python3 tools/make_update_package.py \
-    --version 4.0.1 --name "Toolbox 4.0.1" --notes "修复与更新" \
+    --version 4.2.0-beta.01 --name "Toolbox 4.2.0 Beta 1" --notes "测试版更新" \
     --payload /path/to/payload \
     --plugin /path/to/new.toolboxplugin.zip \
-    --migration '{"target":"defaults","op":"set","key":"update.demo","value":"4.0.1"}' \
-    --out ~/Desktop/Toolbox-4.0.1.toolboxupdate.zip
+    --migration '{"target":"defaults","op":"set","key":"update.demo","value":"4.2.0-beta.01"}' \
+    --out ~/Desktop/Toolbox-4.2.0-beta.01.toolboxupdate.zip
+
+版本号支持正式版 x.y.z 与测试版 x.y.z-beta.xx（xx 为 01–99 两位数字）。
 
 payload 目录内的相对路径必须位于 Contents/ 下，例如：
   payload/Contents/Resources/foo.txt
@@ -26,8 +28,8 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-# 只接受 ASCII 数字的 x.y.z（Python 的 str.isdigit() 会接受全角数字 / 上标，Swift SemVer 解析不了）。
-VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+# 只接受 ASCII 数字的 x.y.z 或 x.y.z-beta.xx（Python 的 str.isdigit() 会接受全角数字 / 上标，Swift SemVer 解析不了）。
+VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(-beta\.(0[1-9]|[1-9][0-9]))?$")
 # 与 UpdatePackage.validate 中 removePlugins 的规则保持一致。
 PLUGIN_ID_RE = re.compile(r"^[a-z0-9]+(\.[a-z0-9_-]+)+$")
 
@@ -42,7 +44,7 @@ def sha256(path: Path) -> str:
 
 def validate_version(raw: str, label: str) -> str:
     if not VERSION_RE.fullmatch(raw):
-        print(f"{label} 必须是 ASCII 的 x.y.z：{raw!r}", file=sys.stderr)
+        print(f"{label} 必须是 ASCII 的 x.y.z 或 x.y.z-beta.xx（Beta 序号 01–99）：{raw!r}", file=sys.stderr)
         raise SystemExit(2)
     return raw
 
@@ -58,7 +60,7 @@ def is_ignored_payload_entry(path: Path) -> bool:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="生成 Toolbox 升级包")
-    parser.add_argument("--version", required=True, help="x.y.z，必须大于当前版本")
+    parser.add_argument("--version", required=True, help="x.y.z 或 x.y.z-beta.xx，必须大于当前版本")
     parser.add_argument("--name", required=True)
     parser.add_argument("--notes", default="")
     parser.add_argument("--payload", action="append", default=[], help="payload 目录（可重复），内容路径需以 Contents/ 开头")

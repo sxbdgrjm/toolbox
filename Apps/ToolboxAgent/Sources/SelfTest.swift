@@ -165,6 +165,7 @@ enum SelfTest {
         check("update signed bundle", testUpdateSignedBundle())
         check("github update parsing", testGitHubUpdateParsing())
         check("github update hardening", testGitHubUpdateHardening())
+        check("beta update channel", testBetaUpdateChannel())
         check("shell executor", testShellExecutor())
 
         let previewFailures = renderPreviews()
@@ -1833,6 +1834,28 @@ enum SelfTest {
             do { _ = try manager.rollback() } catch { secondRollbackRejected = true }
             ok = ok && secondRollbackRejected
 
+            // Beta 升级包：4.0.0 -> 4.0.2-beta.01 -> 回滚 4.0.0（SemVer 与 Info.plist 写入保持 Beta 字符串）
+            let betaURL = try makeUpdatePackage(
+                root: root, appBundle: app, version: "4.0.2-beta.01", marker: "4.0.2-beta.01"
+            ).0
+            let betaPrepared = try UpdatePackage.prepare(from: betaURL)
+            defer { UpdatePackage.cleanup(betaPrepared) }
+            let betaPlan = try manager.plan(for: betaPrepared.manifest)
+            let betaState = try manager.apply(betaPrepared, installPlugin: { _ in }, removePlugin: { _ in })
+            let betaAppliedOK = betaPlan.currentVersion == "4.0.0"
+                && betaPlan.newVersion == "4.0.2-beta.01"
+                && !betaPlan.isMajor
+                && betaState.currentVersion == "4.0.2-beta.01"
+                && betaState.rollback?.previousVersion == "4.0.0"
+                && manager.currentVersion == "4.0.2-beta.01"
+            let betaRollback = try manager.rollback()
+            let betaRollbackOK = betaRollback.currentVersion == "4.0.0"
+                && manager.currentVersion == "4.0.0"
+                && betaRollback.rollback == nil
+                && (try? String(contentsOf: app.appendingPathComponent("Contents/Resources/marker.txt"), encoding: .utf8)) == "4.0.0"
+            ok = ok && betaAppliedOK && betaRollbackOK
+            print("[selftest] beta update package -> \(betaAppliedOK && betaRollbackOK ? "OK" : "FAIL") (apply=\(betaAppliedOK), rollback=\(betaRollbackOK))")
+
             // 迁移中途失败：自动恢复 app、默认值和 JSON 文件
             let failingMigrations: [UpdateMigration] = [
                 UpdateMigration(target: .defaults, op: .set, key: "update.testKey", path: nil, file: nil, from: nil, to: nil, value: .string("broken")),
@@ -2205,6 +2228,132 @@ enum SelfTest {
         return ok
     }
 
+    private static func testBetaUpdateChannel() -> Bool {
+        // Beta 版本规则：x.y.z-beta.xx；同核心版本稳定版高于 Beta，Beta 序号递增。
+        guard let beta1 = SemVer("4.2.0-beta.01"),
+              let beta2 = SemVer("4.2.0-beta.02"),
+              let stable420 = SemVer("4.2.0"),
+              let stable410 = SemVer("4.1.0") else {
+            print("[selftest] beta update channel: SemVer parse failed -> FAIL")
+            return false
+        }
+        let semverOK = beta1.description == "4.2.0-beta.01"
+            && beta1.isBeta && !stable420.isBeta
+            && stable410 < beta1 && beta1 < beta2 && beta2 < stable420
+            && !(stable420 < beta2)
+            && SemVer("4.2.0-beta.99") != nil
+        let invalidVersions = [
+            "4.2.0-beta.1", "4.2.0-beta.001", "4.2.0-beta.00",
+            "4.2.0-beta.100", "4.2.0-rc.01", "4.2.0-beta", "4.2.0.1",
+        ]
+        let invalidRejected = invalidVersions.allSatisfy { SemVer($0) == nil }
+
+        func release(
+            tag: String,
+            version: String,
+            prerelease: Bool,
+            draft: Bool = false,
+            assetTag: String? = nil
+        ) -> String {
+            let asset = "Toolbox-\(version).toolboxupdate.zip"
+            let pathTag = assetTag ?? tag
+            return """
+            {"tag_name":"\(tag)","name":"Toolbox \(tag)","body":"beta notes","draft":\(draft),"prerelease":\(prerelease),"assets":[
+              {"name":"\(asset)","browser_download_url":"https://github.com/sxbdgrjm/toolbox/releases/download/\(pathTag)/\(asset)","size":12345}
+            ]}
+            """
+        }
+
+        let listJSON = "[" + [
+            release(tag: "v4.3.0-beta.01", version: "4.3.0-beta.01", prerelease: true, draft: true),
+            release(tag: "v4.3.0-beta.02", version: "4.3.0-beta.02", prerelease: false),
+            release(tag: "v4.2.0-beta.01", version: "4.2.0-beta.01", prerelease: true),
+            release(tag: "v4.1.0", version: "4.1.0", prerelease: false),
+        ].joined(separator: ",") + "]"
+
+        var selected: GitHubUpdate?
+        var parseError: Error?
+        do {
+            selected = try GitHubUpdateService.parseBetaReleases(Data(listJSON.utf8), currentVersion: "4.1.0")
+        } catch {
+            parseError = error
+        }
+        let betaSelected = parseError == nil
+            && selected?.version.description == "4.2.0-beta.01"
+            && selected?.tag == "v4.2.0-beta.01"
+            && selected?.assetName == "Toolbox-4.2.0-beta.01.toolboxupdate.zip"
+            && selected?.downloadURL.path == "/sxbdgrjm/toolbox/releases/download/v4.2.0-beta.01/Toolbox-4.2.0-beta.01.toolboxupdate.zip"
+
+        let noUpdateAtSameBeta: Bool
+        do {
+            noUpdateAtSameBeta = try GitHubUpdateService.parseBetaReleases(
+                Data(listJSON.utf8), currentVersion: "4.2.0-beta.01"
+            ) == nil
+        } catch {
+            noUpdateAtSameBeta = false
+        }
+
+        // 正式版 4.2.0 高于所有 4.2.0-beta.xx；正式版发布后 Beta 通道应升级到正式版，且正式版用户不应看到更低/同核心 Beta。
+        let stableListJSON = "[" + [
+            release(tag: "v4.2.0-beta.01", version: "4.2.0-beta.01", prerelease: true),
+            release(tag: "v4.2.0-beta.02", version: "4.2.0-beta.02", prerelease: true),
+            release(tag: "v4.2.0", version: "4.2.0", prerelease: false),
+        ].joined(separator: ",") + "]"
+        var stableSelected: GitHubUpdate?
+        var stableSelectError: Error?
+        do {
+            stableSelected = try GitHubUpdateService.parseBetaReleases(Data(stableListJSON.utf8), currentVersion: "4.2.0-beta.01")
+        } catch {
+            stableSelectError = error
+        }
+        let stableBeatsBeta = stableSelectError == nil && stableSelected?.version.description == "4.2.0"
+        let stableUserNoBeta: Bool
+        do {
+            stableUserNoBeta = try GitHubUpdateService.parseBetaReleases(
+                Data(stableListJSON.utf8), currentVersion: "4.2.0"
+            ) == nil
+        } catch {
+            stableUserNoBeta = false
+        }
+
+        // 正式通道（/releases/latest）必须拒绝 Beta：标记 prerelease 的直接忽略；误标为正式版则报错。
+        let prereleaseIgnored: Bool
+        do {
+            prereleaseIgnored = try GitHubUpdateService.parseLatestRelease(
+                Data(release(tag: "v4.2.0-beta.01", version: "4.2.0-beta.01", prerelease: true).utf8),
+                currentVersion: "4.1.0"
+            ) == nil
+        } catch {
+            prereleaseIgnored = true
+        }
+        var betaMarkedStableRejected = false
+        do {
+            _ = try GitHubUpdateService.parseLatestRelease(
+                Data(release(tag: "v4.2.0-beta.01", version: "4.2.0-beta.01", prerelease: false).utf8),
+                currentVersion: "4.1.0"
+            )
+        } catch {
+            betaMarkedStableRejected = true
+        }
+
+        // 资产下载地址的 tag 路径必须与 Release tag 一致。
+        let badPathJSON = "[" + release(
+            tag: "v4.2.0-beta.01", version: "4.2.0-beta.01", prerelease: true, assetTag: "v4.2.0-beta.00"
+        ) + "]"
+        var badPathRejected = false
+        do {
+            _ = try GitHubUpdateService.parseBetaReleases(Data(badPathJSON.utf8), currentVersion: "4.1.0")
+        } catch {
+            badPathRejected = true
+        }
+
+        let ok = semverOK && invalidRejected && betaSelected && noUpdateAtSameBeta
+            && stableBeatsBeta && stableUserNoBeta
+            && prereleaseIgnored && betaMarkedStableRejected && badPathRejected
+        print("[selftest] beta update channel -> \(ok ? "OK" : "FAIL") (semver=\(semverOK), invalid=\(invalidRejected), selected=\(betaSelected), sameBeta=\(noUpdateAtSameBeta), stableBeatsBeta=\(stableBeatsBeta), stableUserNoBeta=\(stableUserNoBeta), stableReject=\(prereleaseIgnored && betaMarkedStableRejected), badPath=\(badPathRejected), parseError=\(String(describing: parseError)))")
+        return ok
+    }
+
     @MainActor
     private static func testUpdateSignedBundle() -> Bool {
         let sourceApp = HostPaths.appBundle
@@ -2216,7 +2365,10 @@ enum SelfTest {
             format: nil
         ) as? [String: Any])?["CFBundleShortVersionString"] as? String ?? "4.0.0"
         guard let semver = SemVer(current) else { return false }
-        let next = "\(semver.major).\(semver.minor).\(semver.patch + 1)"
+        // Beta 宿主用下一个 Beta 验证 Beta 版本写入 + 重签；正式宿主继续验证下一个正式版。
+        let next = semver.isBeta
+            ? "\(semver.major).\(semver.minor).\(semver.patch + 1)-beta.01"
+            : "\(semver.major).\(semver.minor).\(semver.patch + 1)"
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("toolbox-update-sign-test-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }

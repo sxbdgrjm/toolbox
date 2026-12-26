@@ -1,5 +1,26 @@
 # Changelog
 
+## 4.2.0-beta.01 — 2026-12-26
+
+> 首个 Beta 测试版：加入 Beta 更新通道与版本命名规则 `vx.y.z-beta.xx`，用于验证测试版发布/更新链路。GitHub Release 标记为 Pre-release，不占用 Latest（v4.1.0 保持正式最新版）。
+
+### Added
+
+- **Beta 更新通道**：设置 → 版本管理新增「接收 Beta 测试版更新」开关；Beta 版本首次启动默认开启，正式版默认关闭，用户可随时切换；选择保存到共享偏好 `update.includeBeta`（`update.*` 迁移白名单内）；
+- **Beta 版本规则**：`SemVer` 支持 `x.y.z-beta.xx`（`xx` 为 `01`–`99` 两位序号）；同核心版本优先级 `x.y.z-beta.01 < x.y.z-beta.02 < ... < x.y.z`；拒绝 `-beta.1`、`-beta.001`、`-beta.00`、`-beta.100`、`-rc.01` 等非法格式；
+- **GitHub Pre-release 选择**：开启 Beta 后读取 `/releases?per_page=30` 列表，只接受 `prerelease` 标记与 tag 类型一致的 Release（Beta tag 必须 prerelease、正式 tag 必须非 prerelease），按 SemVer 选择高于当前版本的最高版本；同核心正式版优先于 Beta；正式通道 `/releases/latest` 继续拒绝 prerelease，并拒绝误标为正式版的 Beta tag；
+- **资产与地址校验**：升级包资产名严格匹配 `Toolbox-<version>.toolboxupdate.zip`，下载地址路径必须与 Release tag 及资产名一致；
+- **构建/升级包/运行时**：`build-main.sh` / `build-agent.sh` / `build-app.sh`、`tools/make_update_package.py`、`PanelLauncher` 的版本校验支持 Beta；升级包 manifest 的 `version` / `minVersion`、Info.plist 写入与回滚支持 Beta 版本字符串；
+- **界面与本地化**：主设置页版本管理新增 Beta 开关与说明；中英文状态/弹窗文案同步（含“已包含测试版”的最新版提示）；
+- **自检**：新增 `beta update channel` 测试（SemVer、非法格式、Beta 列表选择、正式版优先、错误标记拒绝、路径校验），并在更新系统测试中加入 Beta 升级包 apply/rollback；SelfTest 共 36 项；
+- **文档**：`docs/RELEASE.md` 补充正式版/Beta 双通道规则与发布校验清单；`docs/UPGRADE-PACKAGE.md` 补充 Beta 版本规则；中英文 README 增加 Beta 测试版下载入口、开关与更新说明。
+
+### Changed
+
+- 版本号 `4.2.0-beta.01`；主 App、内嵌 helper、两份源 `Info.plist` 与英文语言资源同步；
+- GitHub Release 以 Pre-release 发布，资产为 `Toolbox-4.2.0-beta.01.toolboxupdate.zip`、`Toolbox-4.2.0-beta.01-macOS-arm64.zip` 与 `SHA256SUMS.txt`；
+- **引导说明**：v4.1.0 及更早版本不认识 Beta 版本号、也不会检查 Pre-release，首次进入 Beta 需下载完整 App zip 覆盖安装；从本版本起后续 Beta 更新可在应用内完成。
+
 ## 4.1.0 — 2026-12-26
 
 > 正式版：全部修复与安全加固统一收进本版本。

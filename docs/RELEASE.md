@@ -2,10 +2,26 @@
 
 目标：**一次发版同时上传完整 App 包和升级 zip；上传完成后清理本机打包产物**。GitHub Release 是唯一发布源，应用内更新直接读取它。
 
+## 0. 版本与发布通道
+
+| 通道 | 版本 / tag 规则 | GitHub Release 设置 | 应用内更新读取 |
+|---|---|---|---|
+| 正式版 | `x.y.z` / `vx.y.z`（如 `v4.2.0`） | 不勾选 Pre-release，可设为 Latest；`/releases/latest` 返回它 | 默认只读 `/releases/latest`，拒绝 prerelease 和 Beta tag |
+| Beta 测试版 | `x.y.z-beta.xx` / `vx.y.z-beta.xx`（`xx` 为 01–99 两位数字，如 `v4.2.0-beta.01`） | **必须勾选 Pre-release**，不要设为 Latest；`/releases/latest` 保持正式版 | 设置 → 版本管理 →「接收 Beta 测试版更新」开启后读取 `/releases?per_page=30` |
+
+版本与优先级规则：
+
+- Beta 只接受小写 `-beta.01` 到 `-beta.99`；`-beta.1`、`-beta.001`、`-beta.00`、`-beta.100`、`-rc.01` 等都无效；
+- 同一核心版本：`x.y.z-beta.01 < x.y.z-beta.02 < ... < x.y.z`（正式版高于所有同核心 Beta）；
+- 发布 `x.y.z` 正式版后不要再补发同核心 Beta；后续测试版使用更高核心版本（例如 `4.3.0-beta.01`）；
+- Beta Release 必须与实际 tag 类型一致：Beta tag 必须 `prerelease: true`，正式 tag 必须 `prerelease: false`；应用内 Beta 通道只接受满足该一致性的 Release，并按 SemVer 选择高于当前版本的最高版本；
+- 正式版默认关闭 Beta 检查，Beta 版本首次启动默认开启；用户可在设置页切换，选择保存到共享偏好 `update.includeBeta`（`update.*` 在升级包迁移白名单内）；
+- Release 资产名跟随完整版本号：`Toolbox-<version>.toolboxupdate.zip`、`Toolbox-<version>-macOS-arm64.zip`、`SHA256SUMS.txt`（例如 `Toolbox-4.2.0-beta.01.toolboxupdate.zip`）。
+
 ## 1. 版本与构建
 
-1. 改 `VERSION`（x.y.z），同步 `CHANGELOG.md`、README 的版本/下载表/路线图；
-2. 版本号 / 构建号只有 `VERSION` 一个来源：`build-main.sh` 与 `build-agent.sh` 会把产物里两份 `Info.plist` 的 `CFBundleShortVersionString` 与 `CFBundleVersion` 都写成 `VERSION` 的点分版本（如 `4.0.9`），`build-app.sh` 再兜底写一次主 App；两份源 `Info.plist` 保持与 `VERSION` 同步即可（Xcode 构建直接使用源 plist）。`CFBundleVersion` 不再使用 `409` 这类手工数字，也不再用 `major*10000+minor*100+patch`（`4.1.100` 会与 `4.2.0` 碰撞）；
+1. 改 `VERSION`（正式版 `x.y.z`，Beta 为 `x.y.z-beta.xx`），同步 `CHANGELOG.md`、README 的版本/下载表/路线图；
+2. 版本号 / 构建号只有 `VERSION` 一个来源：`build-main.sh` 与 `build-agent.sh` 会把产物里两份 `Info.plist` 的 `CFBundleShortVersionString` 与 `CFBundleVersion` 都写成 `VERSION`（如 `4.0.9` 或 `4.2.0-beta.01`），`build-app.sh` 再兜底写一次主 App；两份源 `Info.plist` 保持与 `VERSION` 同步即可（Xcode 构建直接使用源 plist）。`CFBundleVersion` 不再使用 `409` 这类手工数字，也不再用 `major*10000+minor*100+patch`（`4.1.100` 会与 `4.2.0` 碰撞）；
 3. 构建并自检：
 
 ```bash
@@ -44,8 +60,10 @@ python3 tools/make_update_package.py --version 4.0.5 --name "Toolbox 4.0.5" \
 
 ## 3. 发布 GitHub Release
 
+### 正式版（vx.y.z）
+
 1. 提交并推送源码（例如 `feat(update): v4.0.5 GitHub 更新`），打/推 tag `v4.0.5`；
-2. 在 GitHub 创建对应 Release，标题 `Toolbox v4.0.5`，正文写更新内容和安装/权限说明；
+2. 在 GitHub 创建对应 Release，标题 `Toolbox v4.0.5`，正文写更新内容和安装/权限说明；**不要勾选 Pre-release**；
 3. 同时上传：
    - `Toolbox-4.0.5.toolboxupdate.zip`（应用内更新必需）
    - `Toolbox-4.0.5-macOS-arm64.zip`（完整 App）
@@ -59,7 +77,17 @@ shasum -a 256 -c SHA256SUMS.txt
 codesign --verify --deep --strict Toolbox.app
 ```
 
-应用内更新只读取 **latest Release**；如果只想发布测试版，请先不要把它设为 Latest，避免 4.0.5+ 用户自动拿到。
+正式版用户的应用内更新只读取 **latest Release**，拒绝任何 prerelease 或 Beta tag。
+
+### Beta 测试版（vx.y.z-beta.xx）
+
+1. 先在 `main`（或 Beta 分支）提交 Beta 支持与改动，打 tag `vx.y.z-beta.xx`；
+2. GitHub 创建 Release，标题 `Toolbox vx.y.z-beta.xx`，正文注明测试版与已知问题；**勾选 Pre-release，不要设为 Latest**（保持 `/releases/latest` 是当前正式版）；
+3. 上传同规则的三个资产，版本串包含 `-beta.xx`；生成升级包时 `--version` 必须写完整版本（例如 `--version 4.2.0-beta.01`）；
+4. 校验 Beta Release：`GET /repos/sxbdgrjm/toolbox/releases?per_page=30` 中能看到该 tag 且 `prerelease=true`，同时 `/releases/latest` 仍是正式版 tag；
+5. 用上一个支持 Beta 的版本（例如 v4.2.0-beta.01 之后发布 `v4.2.0-beta.02` 时）打开设置 → 版本管理，开启「接收 Beta 测试版更新」后检查更新，应选择该 Beta；再用正式版默认关闭开关，检查更新不应拿到 Beta。
+
+> **首个 Beta 的引导限制**：v4.1.0 及更早版本不认识 `-beta.xx` 版本号，也不检查 Pre-release，因此无法通过应用内更新或导入升级包进入第一个 Beta（`v4.2.0-beta.01`）。首次进入 Beta 必须下载完整 App zip 手动覆盖安装；从 `v4.2.0-beta.01` 起，后续 Beta 更新走应用内 Beta 通道。首个 Beta 的升级包仍按规范上传，供后续测试版间升级与资产校验使用。
 
 > 升级包资源检查：解压 `Toolbox-<version>.toolboxupdate.zip` 后确认同时存在
 > `payload/Contents/Resources/en.lproj/Localizable.strings` 与

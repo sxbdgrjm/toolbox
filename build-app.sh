@@ -7,10 +7,10 @@ BUILD="$ROOT/.build"
 APP="$ROOT/build/Toolbox.app"
 PB=/usr/libexec/PlistBuddy
 
-# 版本 / 构建号的唯一来源：VERSION（x.y.z，去除空白后必须匹配 ASCII 点分三段）。
+# 版本 / 构建号的唯一来源：VERSION（x.y.z 或 x.y.z-beta.xx，去除空白后必须匹配）。
 VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION")"
-if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  echo "!! VERSION 非法：${VERSION:-<empty>}（需要 x.y.z 且不能含空白）" >&2
+if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.(0[1-9]|[1-9][0-9]))?$ ]]; then
+  echo "!! VERSION 非法：${VERSION:-<empty>}（需要 x.y.z 或 x.y.z-beta.xx，Beta 序号 01–99，且不能含空白）" >&2
   exit 1
 fi
 

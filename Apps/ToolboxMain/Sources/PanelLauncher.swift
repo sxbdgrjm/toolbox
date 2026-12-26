@@ -209,10 +209,7 @@ enum PanelLauncher {
             return nil
         }
         let version = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !version.isEmpty,
-              version.contains(where: { $0.isNumber }),
-              version.allSatisfy({ $0.isNumber || $0 == "." })
-        else { return nil }
+        guard SemVer(version) != nil else { return nil }
         return version
     }
 }

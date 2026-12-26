@@ -4,7 +4,9 @@
 
 ## 1. 版本规则
 
-- 使用 `MAJOR.MINOR.PATCH` 三段式版本；
+- 正式版使用 `MAJOR.MINOR.PATCH` 三段式版本，Beta 测试版使用 `MAJOR.MINOR.PATCH-beta.XX`（`XX` 为 `01`–`99` 两位数字，例如 `4.2.0-beta.01`）；
+- 同一核心版本：`x.y.z-beta.01 < x.y.z-beta.02 < ... < x.y.z`（正式版高于同核心 Beta）；只接受合法格式，`-beta.1`、`-beta.00`、`-beta.100`、`-rc.01` 等会被拒绝；
+- 升级包 manifest 的 `version` 与 `minVersion` 都支持上述两种格式，实际版本字符串会写入主 App 的 `CFBundleShortVersionString` / `CFBundleVersion`；
 - 只能安装比当前版本更新的包；相同版本或降级会被拒绝；
 - 同一 major 内的更新（例如 4.0.1、4.1.0）可回滚，只保留最近一次回滚点；
 - 跨 major 更新（例如 4.x → 5.0.0）视为大更新，应用后清除回滚点，永久不可回滚；

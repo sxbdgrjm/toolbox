@@ -106,19 +106,24 @@ final class GitHubRedirectGuard: NSObject, URLSessionTaskDelegate {
 /// 从固定仓库的 GitHub Release 检查/下载升级包。
 ///
 /// 安全边界：
-/// - 只访问 `api.github.com` 上固定仓库的 latest release，且重定向只允许 GitHub 域名；
-/// - 只接受 `github.com/sxbdgrjm/toolbox/releases/download/...` 的 HTTPS 地址，重定向只允许
-///   `github.com` 与 `*.githubusercontent.com`；
+/// - 只访问 `api.github.com` 上固定仓库的 Release，且重定向只允许 GitHub 域名；
+/// - 正式通道只读 `/releases/latest` 且拒绝 prerelease；Beta 通道读取 Release 列表，
+///   仅接受 `prerelease == true` 且 tag 为 `vx.y.z-beta.xx` 的版本（正式版仍可覆盖同核心 Beta）；
+/// - 只接受 `github.com/sxbdgrjm/toolbox/releases/download/<tag>/<asset>` 的 HTTPS 地址，
+///   重定向只允许 `github.com` 与 `*.githubusercontent.com`；
 /// - 资产名必须与版本严格相等（不再用包含匹配，避免 4.0.1 命中 4.0.10）；
 /// - 下载大小必须等于 Release 声明的 `size`；
 /// - 下载后仍由 `UpdatePackage.prepare` 做 zip 结构与 SHA-256 校验，并让用户确认后才安装。
 enum GitHubUpdateService {
     static let repository = "sxbdgrjm/toolbox"
     static let latestReleaseURL = URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
+    static let releasesListURL = URL(string: "https://api.github.com/repos/\(repository)/releases")!
     static let releaseDownloadPrefix = "/\(repository)/releases/download/"
     static let maxDownloadBytes = UpdatePackage.maxArchiveBytes
     /// latest Release JSON 的响应大小上限（防止异常大响应整体进内存）。
     static let maxReleaseBytes = 1024 * 1024
+    /// Release 列表 JSON 的响应大小上限（Beta 通道需要读取多个 Release）。
+    static let maxReleaseListBytes = 4 * 1024 * 1024
     static let maxRedirects = 5
 
     private struct ReleasePayload: Decodable {
@@ -163,13 +168,48 @@ enum GitHubUpdateService {
         }
     }
 
-    /// 请求当前仓库最新 Release；没有新版本时返回 nil。
-    static func latest(currentVersion: String, session: URLSession = .shared) async throws -> GitHubUpdate? {
+    /// 请求当前仓库的最新版本；没有新版本时返回 nil。
+    /// `includeBeta == false` 只读取 `/releases/latest`（正式版）；为 true 时读取 Release 列表，
+    /// 同时考虑带 `pre-release` 标记的 `vx.y.z-beta.xx` 测试版。
+    static func latest(
+        currentVersion: String,
+        includeBeta: Bool = false,
+        session: URLSession = .shared
+    ) async throws -> GitHubUpdate? {
+        if includeBeta {
+            return try await latestIncludingBeta(currentVersion: currentVersion, session: session)
+        }
         // GitHub 的 releases/latest 可能被 CDN 短暂缓存；带一个时间戳绕过缓存，
         // 保证刚发布的版本能立即被检查到。
-        var components = URLComponents(url: latestReleaseURL, resolvingAgainstBaseURL: false)
+        let url = urlWithCacheBuster(latestReleaseURL)
+        let data = try await fetch(url: url, currentVersion: currentVersion, maxBytes: maxReleaseBytes, session: session)
+        return try parseLatestRelease(data, currentVersion: currentVersion)
+    }
+
+    private static func latestIncludingBeta(currentVersion: String, session: URLSession) async throws -> GitHubUpdate? {
+        var components = URLComponents(url: releasesListURL, resolvingAgainstBaseURL: false)
+        components?.queryItems = [
+            URLQueryItem(name: "per_page", value: "30"),
+            URLQueryItem(name: "t", value: String(Int(Date().timeIntervalSince1970))),
+        ]
+        let url = components?.url ?? urlWithCacheBuster(releasesListURL)
+        let data = try await fetch(url: url, currentVersion: currentVersion, maxBytes: maxReleaseListBytes, session: session)
+        return try parseBetaReleases(data, currentVersion: currentVersion)
+    }
+
+    private static func urlWithCacheBuster(_ base: URL) -> URL {
+        var components = URLComponents(url: base, resolvingAgainstBaseURL: false)
         components?.queryItems = [URLQueryItem(name: "t", value: String(Int(Date().timeIntervalSince1970)))]
-        var request = URLRequest(url: components?.url ?? latestReleaseURL)
+        return components?.url ?? base
+    }
+
+    private static func fetch(
+        url: URL,
+        currentVersion: String,
+        maxBytes: Int,
+        session: URLSession
+    ) async throws -> Data {
+        var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.timeoutInterval = 20
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
@@ -197,15 +237,15 @@ enum GitHubUpdateService {
         case 403, 429: throw GitHubUpdateError.rateLimited
         default: throw GitHubUpdateError.httpStatus(http.statusCode)
         }
-        if http.expectedContentLength > Int64(maxReleaseBytes) {
+        if http.expectedContentLength > Int64(maxBytes) {
             throw GitHubUpdateError.releaseTooLarge
         }
-        // 流式读取并在超过 1MB 时立即停止，避免异常大的响应整体进内存。
+        // 流式读取并在超过上限时立即停止，避免异常大的响应整体进内存。
         var data = Data()
-        data.reserveCapacity(Int(min(Int64(maxReleaseBytes), max(http.expectedContentLength, 64 * 1024))))
+        data.reserveCapacity(Int(min(Int64(maxBytes), max(http.expectedContentLength, 64 * 1024))))
         do {
             for try await byte in bytes {
-                guard data.count < maxReleaseBytes else { throw GitHubUpdateError.releaseTooLarge }
+                guard data.count < maxBytes else { throw GitHubUpdateError.releaseTooLarge }
                 data.append(byte)
             }
         } catch let error as GitHubUpdateError {
@@ -213,7 +253,7 @@ enum GitHubUpdateService {
         } catch {
             throw GitHubUpdateError.network(error.localizedDescription)
         }
-        return try parseLatestRelease(data, currentVersion: currentVersion)
+        return data
     }
 
     /// 纯解析函数（自检可离线测试）：从 latest release JSON 选出匹配版本的升级包。
@@ -229,31 +269,68 @@ enum GitHubUpdateService {
             throw GitHubUpdateError.invalidCurrentVersion
         }
         let rawTag = release.tagName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let rawVersion = rawTag.hasPrefix("v") || rawTag.hasPrefix("V")
-            ? String(rawTag.dropFirst())
-            : rawTag
+        let rawVersion = versionString(fromTag: rawTag)
         guard let newVersion = SemVer(rawVersion) else {
-            throw GitHubUpdateError.invalidRelease("tag_name 不是 x.y.z：\(release.tagName)")
+            throw GitHubUpdateError.invalidRelease("tag_name 不是 x.y.z 或 x.y.z-beta.xx：\(release.tagName)")
+        }
+        // 正式通道不接受 Beta tag；防止仓库误把 Beta 标记成正式 Release 后推给正式用户。
+        guard !newVersion.isBeta else {
+            throw GitHubUpdateError.invalidRelease("latest Release 不能是 Beta 版本：\(release.tagName)")
         }
         guard newVersion > current else { return nil }
+        return try makeUpdate(release: release, version: newVersion, tag: rawTag)
+    }
 
+    /// 纯解析函数（自检可离线测试）：从 Release 列表选择 Beta 通道可用的最高版本。
+    /// 只接受与 GitHub `prerelease` 标记一致的 tag：Beta tag 必须勾选 Pre-release，
+    /// 正式 tag 不得勾选 Pre-release；正式版按 SemVer 高于同核心版本 Beta。
+    static func parseBetaReleases(_ data: Data, currentVersion: String) throws -> GitHubUpdate? {
+        let releases: [ReleasePayload]
+        do {
+            releases = try JSONDecoder().decode([ReleasePayload].self, from: data)
+        } catch {
+            throw GitHubUpdateError.invalidRelease("JSON 无法解析")
+        }
+        guard let current = SemVer(currentVersion) else {
+            throw GitHubUpdateError.invalidCurrentVersion
+        }
+        var selected: (release: ReleasePayload, version: SemVer, tag: String)?
+        for release in releases {
+            guard !release.draft else { continue }
+            let rawTag = release.tagName.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawVersion = versionString(fromTag: rawTag)
+            guard let version = SemVer(rawVersion) else { continue }
+            guard release.prerelease == version.isBeta else { continue }
+            guard version > current else { continue }
+            if let existing = selected, !(version > existing.version) { continue }
+            selected = (release, version, rawTag)
+        }
+        guard let selected else { return nil }
+        return try makeUpdate(release: selected.release, version: selected.version, tag: selected.tag)
+    }
+
+    private static func versionString(fromTag rawTag: String) -> String {
+        rawTag.hasPrefix("v") || rawTag.hasPrefix("V") ? String(rawTag.dropFirst()) : rawTag
+    }
+
+    private static func makeUpdate(release: ReleasePayload, version: SemVer, tag: String) throws -> GitHubUpdate {
         // 资产名必须严格等于 Toolbox-<version>.toolboxupdate.zip。
         // 不再用 contains 兜底：4.0.1 曾会命中 4.0.10 这类别的版本。
-        let expectedName = expectedAssetName(for: newVersion)
+        let expectedName = expectedAssetName(for: version)
         guard let asset = release.assets.first(where: { $0.name == expectedName }) else {
             throw GitHubUpdateError.missingUpdateAsset(expectedName)
         }
         guard let url = URL(string: asset.browserDownloadURL),
               url.scheme?.lowercased() == "https",
               url.host?.lowercased() == "github.com",
-              url.path.hasPrefix(releaseDownloadPrefix)
+              url.path == "\(releaseDownloadPrefix)\(tag)/\(expectedName)"
         else {
             throw GitHubUpdateError.invalidAssetURL
         }
         return GitHubUpdate(
-            version: newVersion,
-            tag: rawTag,
-            name: release.name ?? "Toolbox \(rawTag)",
+            version: version,
+            tag: tag,
+            name: release.name ?? "Toolbox \(tag)",
             notes: release.body ?? "",
             assetName: asset.name,
             downloadURL: url,
