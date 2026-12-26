@@ -12,6 +12,10 @@
 - **本地化**：新增诊断日志相关中英文文案；升级包同时包含主 App 与 helper 两份 `en.lproj/Localizable.strings`；
 - **自检**：新增 `app log store` 测试（格式、换行转义、消息截断、轮转、体积上限、文件/目录权限、清空），SelfTest 共 37 项。
 
+### Fixed
+
+- 修正 Beta 版本在从未保存过 Beta 开关偏好时被 `UserDefaults.boolean(forKey:)` 误判为关闭的问题：改用 `object(forKey:) as? Bool` 区分“未设置”和“明确关闭”，Beta 版本首次启动保持默认开启，正式版默认关闭；用户已保存的选择不受影响。
+
 ### Changed
 
 - 版本号 `4.2.0-beta.02`；主 App、内嵌 helper、两份源 `Info.plist` 与英文语言资源同步；

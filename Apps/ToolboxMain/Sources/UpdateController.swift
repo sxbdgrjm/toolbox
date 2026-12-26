@@ -27,7 +27,9 @@ final class UpdateController: ObservableObject {
         self.pluginStore = pluginStore
         self.defaults = defaults
         self.state = manager.loadState()
-        let stored = defaults?.boolean(forKey: SharedKeys.includeBetaUpdates)
+        // 用 object(forKey:) 区分“从未设置”和“明确关闭”：boolean(forKey:) 在键缺失时返回 false，
+        // 会让 Beta 版本首次启动默认关闭。只有保存过布尔值时才覆盖默认值。
+        let stored = defaults?.object(forKey: SharedKeys.includeBetaUpdates) as? Bool
         self.includeBeta = stored ?? (SemVer(manager.currentVersion)?.isBeta ?? false)
     }
 
