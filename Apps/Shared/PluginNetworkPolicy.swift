@@ -110,6 +110,7 @@ enum PluginNetworkPolicy {
         guard bytes.count == 4 else { return true }
         let a = bytes[0]
         let b = bytes[1]
+        let c = bytes[2]
         if a == 0 { return true }
         if a == 10 { return true }
         if a == 127 { return true }
@@ -118,23 +119,62 @@ enum PluginNetworkPolicy {
         if a == 192 && b == 168 { return true }
         if a == 100 && (64...127).contains(b) { return true }
         if a == 198 && (b == 18 || b == 19) { return true }
+        // 特殊用途段：IETF 协议分配 / 文档示例 / 6to4 relay anycast
+        if a == 192 && b == 0 && c == 0 { return true }   // 192.0.0.0/24
+        if a == 192 && b == 0 && c == 2 { return true }   // 192.0.2.0/24 TEST-NET-1
+        if a == 192 && b == 88 && c == 99 { return true } // 192.88.99.0/24
+        if a == 198 && b == 51 && c == 100 { return true } // 198.51.100.0/24 TEST-NET-2
+        if a == 203 && b == 0 && c == 113 { return true }  // 203.0.113.0/24 TEST-NET-3
         if a >= 224 { return true }
         return false
     }
 
     private static func isPrivateIPv6(_ bytes: [UInt8]) -> Bool {
         guard bytes.count == 16 else { return true }
+        let embedded = Array(bytes[12..<16])
 
+        // IPv4-mapped ::ffff:a.b.c.d
         if bytes[0..<10].allSatisfy({ $0 == 0 }),
            bytes[10] == 0xFF, bytes[11] == 0xFF {
-            return isPrivateIPv4(Array(bytes[12..<16]))
+            return isPrivateIPv4(embedded)
+        }
+        // IPv4-translated ::ffff:0:a.b.c.d (RFC 2765)
+        if bytes[0..<8].allSatisfy({ $0 == 0 }),
+           bytes[8] == 0xFF, bytes[9] == 0xFF,
+           bytes[10] == 0, bytes[11] == 0 {
+            return true
+        }
+        // 已弃用的 IPv4-compatible ::a.b.c.d 以及 :: / ::1
+        if bytes[0..<12].allSatisfy({ $0 == 0 }) {
+            return isPrivateIPv4(embedded)
         }
 
-        let allZeroExceptLast = bytes[0..<15].allSatisfy { $0 == 0 }
-        if allZeroExceptLast && (bytes[15] == 0 || bytes[15] == 1) { return true }
+        // 6to4 2002::/16：内嵌 IPv4 位于 bytes[2..<6]，按 IPv4 规则判断。
+        if bytes[0] == 0x20, bytes[1] == 0x02 {
+            return isPrivateIPv4(Array(bytes[2..<6]))
+        }
+        // NAT64 64:ff9b::/96：内嵌 IPv4 位于最后 4 字节；64:ff9b:1::/48 为本地使用，直接拒绝。
+        if bytes[0] == 0x00, bytes[1] == 0x64, bytes[2] == 0xFF, bytes[3] == 0x9B {
+            if bytes[4] == 0x00, bytes[5] == 0x01 { return true } // 64:ff9b:1::/48
+            if bytes[4..<12].allSatisfy({ $0 == 0 }) {
+                return isPrivateIPv4(embedded)
+            }
+            return true
+        }
+        // Teredo 2001:0::/32
+        if bytes[0] == 0x20, bytes[1] == 0x01, bytes[2] == 0x00, bytes[3] == 0x00 { return true }
+        // 文档 / 基准 / discard-only 等特殊段
+        if bytes[0] == 0x20, bytes[1] == 0x01, bytes[2] == 0x0D, bytes[3] == 0xB8 { return true } // 2001:db8::/32
+        if bytes[0] == 0x20, bytes[1] == 0x01, bytes[2] == 0x00, bytes[3] == 0x02 { return true } // 2001:2::/48
+        if bytes[0] == 0x01, bytes[1] == 0x00, bytes[2..<8].allSatisfy({ $0 == 0 }) { return true } // 100::/64
 
+        // 已弃用的 site-local fec0::/10
+        if bytes[0] == 0xFE, (bytes[1] & 0xC0) == 0xC0 { return true }
+        // 链路本地 fe80::/10
         if bytes[0] == 0xFE && (bytes[1] & 0xC0) == 0x80 { return true }
+        // 唯一本地地址 fc00::/7
         if (bytes[0] & 0xFE) == 0xFC { return true }
+        // 组播 ff00::/8
         if bytes[0] == 0xFF { return true }
         return false
     }

@@ -87,13 +87,28 @@ struct Conversation: Identifiable, Codable, Hashable {
 final class AIChatStore: ObservableObject {
     static let maxConversations = 100
 
+    /// 流式回复节流落盘间隔（R3-10）：每 2 秒或每累计 500 字符写一次，
+    /// Agent 被杀 / 更新重启时最多丢最近约 2 秒的内容。
+    static let streamingPersistInterval: TimeInterval = 2
+    static let streamingPersistCharacters = 500
+
     static let shared = AIChatStore()
 
     @Published var conversations: [Conversation] = []
     @Published var activeID: UUID?
     /// 流式任务归属 store，而不是视图；收起面板/切模块不中断。
     @Published var streamingConversationID: UUID?
+    /// 加载失败提示（损坏且备份失败 / 数据版本过高）；非 nil 时不会覆盖原文件。
+    @Published private(set) var loadError: String?
     var streamTask: Task<Void, Never>?
+
+    /// 流式任务代次：取消 / 开始新任务时递增；旧任务收尾不会误清新任务状态（C06-05 / C15-02）。
+    private(set) var streamGeneration = 0
+    /// 数据文件不可写（损坏且备份失败、或版本高于当前）：persist 一律跳过，避免覆盖原文件。
+    private var writeBlocked = false
+    private var lastStreamingPersistAt = Date.distantPast
+    private var lastStreamingPersistedCharacters = 0
+    private var terminationObserver: NSObjectProtocol?
 
     private let fileURLOverride: URL?
 
@@ -116,6 +131,20 @@ final class AIChatStore: ObservableObject {
         if activeID == nil {
             activeID = conversations.first?.id
         }
+        // R3-10：Agent 正常退出 / 更新重启时强制落盘已经收到的流式内容。
+        terminationObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            self?.persistNow()
+        }
+    }
+
+    deinit {
+        if let terminationObserver {
+            NotificationCenter.default.removeObserver(terminationObserver)
+        }
     }
 
     var active: Conversation? {
@@ -123,29 +152,48 @@ final class AIChatStore: ObservableObject {
     }
 
     func load() {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
-        guard var decoded = StoreFile.load([Conversation].self, from: fileURL) else {
-            StoreFile.recoverCorrupt(fileURL, label: "AIChatStore")
-            conversations = []
-            activeID = nil
+        loadError = nil
+        writeBlocked = false
+        switch StoreFile.loadResult([Conversation].self, from: fileURL) {
+        case .missing:
             return
-        }
-        for index in decoded.indices {
-            decoded[index].messages = decoded[index].messages.compactMap { message in
-                var message = message
-                guard message.status == .streaming else { return message }
-                // 只有推理、没来得及出正文的半截回复也要保留
-                if message.text.isEmpty, (message.reasoning ?? "").isEmpty { return nil }
-                message.status = .completed
-                return message
+        case .loaded(var decoded):
+            for index in decoded.indices {
+                decoded[index].messages = decoded[index].messages.compactMap { message in
+                    var message = message
+                    guard message.status == .streaming else { return message }
+                    // 只有推理、没来得及出正文的半截回复也要保留；
+                    // 加载时标记为“已中断”，避免被当成完整回复（R3-10）。
+                    if message.text.isEmpty, (message.reasoning ?? "").isEmpty { return nil }
+                    message.status = .failed
+                    return message
+                }
             }
+            conversations = decoded
+            activeID = decoded.first?.id
+            persist() // 旧格式顺手升级
+        case .corrupt(let reason):
+            do {
+                _ = try StoreFile.recoverCorrupt(fileURL, label: "AIChatStore")
+                conversations = []
+                activeID = nil
+                loadError = "对话数据损坏（\(reason)），原文件已备份；已从空列表开始。"
+            } catch {
+                // 备份失败：保留原文件与当前内存状态，不 persist，避免覆盖唯一副本。
+                writeBlocked = true
+                loadError = "对话数据损坏且无法备份（\(error.localizedDescription)），未覆盖原文件；本次会话暂不保存。"
+                NSLog("AIChatStore load failed: \(error)")
+            }
+        case .unsupportedVersion(let version):
+            // 更高版本写入的数据：只读拒绝，保留原文件，不 persist。
+            writeBlocked = true
+            loadError = "对话数据由更高版本（schema v\(version)）写入，当前版本无法读取；已保留原文件。"
+            NSLog("AIChatStore: unsupported schemaVersion \(version)")
         }
-        conversations = decoded
-        activeID = decoded.first?.id
-        persist() // 旧格式顺手升级
     }
 
     func persist() {
+        guard !writeBlocked else { return }
         do {
             try StoreFile.save(conversations, to: fileURL)
         } catch {
@@ -166,6 +214,10 @@ final class AIChatStore: ObservableObject {
     }
 
     func delete(_ id: UUID) {
+        // C06-05：删除正在流式的会话前先取消任务，避免继续消耗 API 并阻塞新的发送。
+        if streamingConversationID == id {
+            cancelStreaming()
+        }
         conversations.removeAll { $0.id == id }
         if conversations.isEmpty {
             newConversation()
@@ -202,6 +254,8 @@ final class AIChatStore: ObservableObject {
         let message = ChatMessage(role: .assistant, text: "", status: .streaming)
         conversations[index].messages.append(message)
         conversations[index].updatedAt = Date()
+        lastStreamingPersistAt = Date.distantPast
+        lastStreamingPersistedCharacters = 0
         persist()
         return message.id
     }
@@ -218,6 +272,17 @@ final class AIChatStore: ObservableObject {
             conversations[cIndex].messages[mIndex].reasoning = reasoning
         }
         conversations[cIndex].updatedAt = Date()
+
+        // R3-10：流式期间按时间 / 字符节流落盘，避免中途被杀整条丢失。
+        let message = conversations[cIndex].messages[mIndex]
+        let characters = message.text.count + (message.reasoning?.count ?? 0)
+        let now = Date()
+        if now.timeIntervalSince(lastStreamingPersistAt) >= Self.streamingPersistInterval
+            || characters - lastStreamingPersistedCharacters >= Self.streamingPersistCharacters {
+            lastStreamingPersistAt = now
+            lastStreamingPersistedCharacters = characters
+            persist()
+        }
     }
 
     func finishMessage(in conversationID: UUID, id: UUID, status: ChatMessage.Status) {
@@ -235,6 +300,69 @@ final class AIChatStore: ObservableObject {
     }
 
     func persistNow() {
+        lastStreamingPersistAt = Date()
+        lastStreamingPersistedCharacters = 0
+        persist()
+    }
+
+    // MARK: - 流式任务取消 / 代次（C06-05 / C15-02）
+
+    /// 登记一次新的流式任务并返回代次；旧任务的 `endStreaming(generation:)` 不会误清当前任务状态。
+    @discardableResult
+    func beginStreaming(in conversationID: UUID) -> Int {
+        streamTask?.cancel()
+        streamGeneration &+= 1
+        streamingConversationID = conversationID
+        return streamGeneration
+    }
+
+    /// 流式任务收尾：仅当代次仍是当前代次时才清理状态。
+    func endStreaming(generation: Int) {
+        guard generation == streamGeneration else { return }
+        streamTask = nil
+        streamingConversationID = nil
+    }
+
+    /// 给定代次是否仍是当前流式任务（旧任务在删除 / 导入 / 重新发送后应停止写入 store）。
+    func isCurrentStream(_ generation: Int) -> Bool {
+        generation == streamGeneration
+    }
+
+    /// 用户主动点“停止”：只取消底层任务、保留代次，让任务自身的 catch 收尾
+    /// （保留已收文本并标记中断）。
+    func stopStreaming() {
+        streamTask?.cancel()
+    }
+
+    /// 取消当前流式任务并立即释放发送占位；旧任务后续回调 / defer 因代次失效而不再改动 store。
+    func cancelStreaming() {
+        streamGeneration &+= 1
+        streamTask?.cancel()
+        streamTask = nil
+        streamingConversationID = nil
+    }
+
+    /// 取消当前流式任务并等待旧任务真正收尾（导入提交前使用）。
+    @MainActor
+    func cancelStreamingAndWait() async {
+        guard let task = streamTask else {
+            cancelStreaming()
+            return
+        }
+        cancelStreaming()
+        await task.value
+    }
+
+    /// 导入 / 整体替换：先取消流式任务，保留仍存在的原 activeID（否则退回第一条），再落盘（C15-02）。
+    func replaceAll(with imported: [Conversation]) {
+        cancelStreaming()
+        let previousActive = activeID
+        conversations = imported
+        if let previousActive, imported.contains(where: { $0.id == previousActive }) {
+            activeID = previousActive
+        } else {
+            activeID = imported.first?.id
+        }
         persist()
     }
 
@@ -250,6 +378,62 @@ final class AIChatStore: ObservableObject {
             kept[kept.count - 1] = current
         }
         conversations = kept
+    }
+}
+
+// MARK: - 发送历史裁剪（R3-12）
+
+/// 按粗略 token 预算裁剪历史：reasoning 计入预算，纯 reasoning 消息不整条丢弃。
+/// 纯函数，便于自检 / 单测（`estimatedTokens` / `payloads`）。
+enum AIChatHistory {
+    /// 粗略 token 估算：CJK / 全角字符约 1 字 1 token，其它字符约 4 字符 1 token。
+    static func estimatedTokens(_ text: String) -> Int {
+        guard !text.isEmpty else { return 0 }
+        var cjk = 0
+        var other = 0
+        for scalar in text.unicodeScalars {
+            switch scalar.value {
+            case 0x2E80...0x9FFF, 0xAC00...0xD7AF, 0xF900...0xFAFF,
+                 0xFE30...0xFE4F, 0xFF00...0xFFEF, 0x20000...0x2FA1F:
+                cjk += 1
+            default:
+                other += 1
+            }
+        }
+        return cjk + (other + 3) / 4
+    }
+
+    /// 实际发送给模型的正文：纯 reasoning 消息用 reasoning 兜底，避免整条被跳过。
+    static func payloadContent(for message: ChatMessage) -> String {
+        if !message.text.isEmpty { return message.text }
+        return message.reasoning ?? ""
+    }
+
+    /// 从最新消息向前按 token 预算保留；最新一条即使超预算也保留，避免丢掉当前问题。
+    static func payloads(from messages: [ChatMessage], maxTokens: Int) -> [AIMessagePayload] {
+        let budget = max(maxTokens, 1)
+        var kept: [ChatMessage] = []
+        var total = 0
+        for message in messages.reversed() {
+            let content = payloadContent(for: message)
+            guard !content.isEmpty else { continue }
+            let tokens = estimatedTokens(message.text) + estimatedTokens(message.reasoning ?? "")
+            if total + tokens > budget, !kept.isEmpty { break }
+            total += tokens
+            kept.append(message)
+        }
+        var payloads = kept.reversed().map {
+            AIMessagePayload(role: $0.role.rawValue, content: payloadContent(for: $0))
+        }
+        let included = Set(kept.map(\.id))
+        let omitted = messages.contains { !payloadContent(for: $0).isEmpty && !included.contains($0.id) }
+        if omitted {
+            payloads.insert(
+                AIMessagePayload(role: "system", content: "较早的对话已省略以控制上下文长度。"),
+                at: 0
+            )
+        }
+        return payloads
     }
 }
 
@@ -321,6 +505,9 @@ struct AIChatView: View {
                 settingsForm
             } else {
                 statusLine
+                if let loadError = store.loadError {
+                    errorBanner(loadError)
+                }
                 messages
                 if let errorText {
                     errorBanner(errorText)
@@ -342,7 +529,7 @@ struct AIChatView: View {
         baseURL = AIConfig.baseURL
         model = AIConfig.model
         reasoningLevel = AIConfig.reasoning
-        webSearchEnabled = AIConfig.webSearch
+        webSearchEnabled = AIConfig.webSearch && AIConfig.isDeepSeek
         providerID = AIConfig.providerID
     }
 
@@ -455,6 +642,8 @@ struct AIChatView: View {
                 Button {
                     reasoningLevel = option.value
                     AIConfig.reasoning = option.value
+                    // P2-07：写完配置后递增版本并通知主设置页刷新 / 检测冲突。
+                    AIConfig.commitConfigChange()
                 } label: {
                     if reasoningLevel == option.value {
                         Label(L10n.format("推理 %@（当前）", L10n.translate(option.label)), systemImage: "checkmark")
@@ -554,7 +743,7 @@ struct AIChatView: View {
                         .lineLimit(2)
                 }
 
-                Text("Key 只存 Keychain，不写入配置文件；只有点击发送时才会发出请求。")
+                Text("Key 只存 Keychain，不写入配置文件；只有点击发送或「测试连接」时才会发出请求（测试会联网查询 /models 校验模型，不发送聊天内容）。")
                     .font(.system(size: 9, design: theme.fontDesign))
                     .foregroundStyle(theme.tertiaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -568,8 +757,11 @@ struct AIChatView: View {
                     }
                     Spacer(minLength: 0)
                     Button("清空 Key") {
-                        AIConfig.clearAPIKey()
-                        testResult = "已清空 Key"
+                        if AIConfig.clearAPIKey() {
+                            testResult = "已清空 Key"
+                        } else {
+                            testResult = "清空 Key 失败：Keychain 拒绝删除，请解锁钥匙串后重试。"
+                        }
                         testOK = false
                     }
                     .buttonStyle(.plain)
@@ -668,6 +860,8 @@ struct AIChatView: View {
         AIConfig.webSearch = isDeepSeekAddress ? webSearchEnabled : false
         AIConfig.providerID = AIConfig.detectedProviderID
         providerID = AIConfig.providerID
+        // P2-07：所有字段写完后递增配置版本并广播 aiConfigChanged。
+        AIConfig.commitConfigChange()
         return true
     }
 
@@ -911,16 +1105,25 @@ struct AIChatView: View {
 
     private var inputBar: some View {
         HStack(spacing: 7) {
+            let webSearchAvailable = AIConfig.isDeepSeek
             IconActionButton(
                 symbol: "globe",
                 theme: theme,
-                active: webSearchEnabled,
+                active: webSearchEnabled && webSearchAvailable,
                 size: 28,
-                help: webSearchEnabled ? "联网搜索已开启：每条消息先检索网页" : "开启联网搜索"
+                help: !webSearchAvailable
+                    ? "仅 DeepSeek 官方地址支持联网搜索"
+                    : (webSearchEnabled ? "联网搜索已开启：每条消息先检索网页" : "开启联网搜索")
             ) {
+                // P2-08：非 DeepSeek 地址下不允许写入联网开关。
+                guard webSearchAvailable else { return }
                 webSearchEnabled.toggle()
                 AIConfig.webSearch = webSearchEnabled
+                // P2-07：写完配置后通知主设置页刷新 / 检测冲突。
+                AIConfig.commitConfigChange()
             }
+            .disabled(!webSearchAvailable)
+            .opacity(webSearchAvailable ? 1 : 0.4)
 
             TextField("输入消息…", text: $input, axis: .vertical)
                 .textFieldStyle(.plain)
@@ -1012,33 +1215,33 @@ struct AIChatView: View {
     }
 
     private func stopStreaming() {
-        store.streamTask?.cancel()
+        // 只取消底层任务、保留代次：让任务自身 catch 保留已收文本并标记为“已中断”。
+        store.stopStreaming()
     }
 
     private func startStreaming(in conversationID: UUID) {
         guard store.streamingConversationID == nil else { return }
         errorText = nil
-        store.streamingConversationID = conversationID
         lastPrompt = store.conversation(conversationID)?
             .messages
             .last(where: { $0.role == .user })?
             .text
 
-        let useWebSearch = AIConfig.webSearch
-        var history = trimmedHistory(for: conversationID)
+        // P2-08：发送前再次约束，只有 DeepSeek 官方地址才能进入联网搜索阶段。
+        let useWebSearch = AIConfig.webSearch && AIConfig.isDeepSeek
+        let generation = store.beginStreaming(in: conversationID)
 
-        store.streamTask?.cancel()
         store.streamTask = Task { @MainActor in
-            defer {
-                store.streamingConversationID = nil
-                store.streamTask = nil
-            }
+            defer { store.endStreaming(generation: generation) }
 
             var sources: [WebSearchResult] = []
+            var searchContext: String?
 
             if useWebSearch {
                 guard let key = AIConfig.apiKey, !key.isEmpty else {
-                    errorText = "联网搜索需要 API Key，请先到设置里填写。"
+                    if store.isCurrentStream(generation) {
+                        errorText = "联网搜索需要 API Key，请先到设置里填写。"
+                    }
                     return
                 }
                 do {
@@ -1048,23 +1251,29 @@ struct AIChatView: View {
                         apiKey: key,
                         baseURL: AIConfig.baseURL
                     )
+                    // 搜索期间被删除 / 导入 / 新任务取代：不再继续。
+                    guard store.isCurrentStream(generation) else { return }
                     if !sources.isEmpty {
-                        let context = sources.enumerated().map { index, result in
-                            let body = result.summary ?? result.snippet ?? result.content ?? ""
-                            return "[\(index + 1)] \(result.title)\n\(body)\nURL: \(result.url)"
-                        }.joined(separator: "\n\n")
-                        history.insert(
-                            AIMessagePayload(
-                                role: "system",
-                                content: "你已联网检索到以下网页资料。请优先依据这些资料回答，并在引用处用 [1][2] 标注来源；资料不足时明确说明。\n\n\(context)"
-                            ),
-                            at: 0
-                        )
+                        // C06-06：带“不可信外部数据”声明的结构化上下文；C06-02：受统一预算约束。
+                        searchContext = WebSearchService.contextMessage(for: query, results: sources)
                     }
                 } catch {
+                    guard store.isCurrentStream(generation) else { return }
+                    // R3-11：用户主动停止 / 会话被删除导致的取消，不写“联网搜索失败”。
+                    if isCancellation(error) || Task.isCancelled { return }
                     errorText = "联网搜索失败：\(error.localizedDescription)"
                     return
                 }
+            }
+
+            guard store.isCurrentStream(generation) else { return }
+
+            // C06-02：网页资料与历史共用同一 token 预算——先为搜索上下文留额度，再裁剪历史。
+            let searchTokens = searchContext.map { AIChatHistory.estimatedTokens($0) } ?? 0
+            let historyBudget = max(AIConfig.historyTokenBudget - searchTokens, 1)
+            var history = trimmedHistory(for: conversationID, maxTokens: historyBudget)
+            if let searchContext {
+                history.insert(AIMessagePayload(role: "system", content: searchContext), at: 0)
             }
 
             guard let assistantID = store.beginAssistantMessage(in: conversationID) else {
@@ -1076,6 +1285,8 @@ struct AIChatView: View {
             do {
                 var lastFlush = Date.distantPast
                 _ = try await AIService.streamChat(history) { contentDelta, reasoningDelta in
+                    // 被删除 / 导入 / 新任务取代后，旧任务的回调不再写入 store（C06-05 / C15-02）。
+                    guard store.isCurrentStream(generation) else { return }
                     if !contentDelta.isEmpty { accumulated += contentDelta }
                     if !reasoningDelta.isEmpty { accumulatedReasoning += reasoningDelta }
                     let now = Date()
@@ -1088,6 +1299,8 @@ struct AIChatView: View {
                         reasoning: accumulatedReasoning.isEmpty ? nil : accumulatedReasoning
                     )
                 }
+                guard store.isCurrentStream(generation) else { return }
+
                 // 结束时补齐最后一次，避免节流漏掉尾部内容
                 store.updateMessage(
                     in: conversationID,
@@ -1107,6 +1320,8 @@ struct AIChatView: View {
                 store.finishMessage(in: conversationID, id: assistantID, status: .completed)
                 store.persistNow()
             } catch {
+                // 会话已被删除 / 替换：旧任务不再改动（可能已被清理的）消息与错误横幅。
+                guard store.isCurrentStream(generation) else { return }
                 // 先把已收到的正文/推理落库，再决定是删除还是标记中断
                 store.updateMessage(
                     in: conversationID,
@@ -1119,7 +1334,7 @@ struct AIChatView: View {
                 } else {
                     store.finishMessage(in: conversationID, id: assistantID, status: .failed)
                 }
-                if !isCancellation(error) {
+                if !isCancellation(error) && !Task.isCancelled {
                     errorText = error.localizedDescription
                 }
                 store.persistNow()
@@ -1127,30 +1342,13 @@ struct AIChatView: View {
         }
     }
 
-    /// 按字符预算从最新消息向前保留，防止长对话把上下文撑爆。
+    /// 按粗略 token 预算从最新消息向前保留，防止长对话把上下文撑爆（R3-12）。
     private func trimmedHistory(
         for conversationID: UUID,
-        maxCharacters: Int = 24_000
+        maxTokens: Int = AIConfig.historyTokenBudget
     ) -> [AIMessagePayload] {
         let messages = store.conversation(conversationID)?.messages ?? []
-        var kept: [ChatMessage] = []
-        var total = 0
-        for message in messages.reversed() {
-            guard !message.text.isEmpty else { continue }
-            total += message.text.count
-            if total > maxCharacters, !kept.isEmpty { break }
-            kept.append(message)
-        }
-        var payloads = kept.reversed().map { message in
-            AIMessagePayload(role: message.role.rawValue, content: message.text)
-        }
-        if kept.count < messages.filter({ !$0.text.isEmpty }).count {
-            payloads.insert(
-                AIMessagePayload(role: "system", content: "较早的对话已省略以控制上下文长度。"),
-                at: 0
-            )
-        }
-        return payloads
+        return AIChatHistory.payloads(from: messages, maxTokens: maxTokens)
     }
 
     private func isCancellation(_ error: Error) -> Bool {
@@ -1391,7 +1589,12 @@ private struct AssistantBubble: View {
     private var answerSection: some View {
         if !message.text.isEmpty {
             VStack(alignment: .leading, spacing: 3) {
-                MarkdownView(text: message.text, theme: theme, fontSize: 11.5)
+                MarkdownView(
+                    text: message.text,
+                    theme: theme,
+                    fontSize: 11.5,
+                    isStreaming: message.status == .streaming
+                )
                 if message.status == .failed {
                     Text("已中断")
                         .font(.system(size: 9, design: theme.fontDesign))

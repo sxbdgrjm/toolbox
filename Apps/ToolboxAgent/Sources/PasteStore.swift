@@ -91,6 +91,11 @@ struct TextTemplate: Identifiable, Codable, Hashable {
 /// 文本模板的本地持久化（JSON，原子写）。
 final class PasteStore: ObservableObject {
     @Published var templates: [TextTemplate] = []
+    /// R3-15 / P3-03：数据文件异常或版本过高时的可见提示（不再静默回退种子数据）。
+    @Published private(set) var loadWarning: String?
+
+    /// 运行中的共享实例（未指定 fileURL 的正式实例）；导出快照 / 导入后同步使用（C01-05）。
+    static weak var current: PasteStore?
 
     /// 未指定 fileURL 时使用的数据文件位置（导出/导入与自检共用）。
     static var dataFileURL: URL {
@@ -103,6 +108,8 @@ final class PasteStore: ObservableObject {
     private let fileURLOverride: URL?
     /// 数据导入完成后重新读取磁盘，避免运行中的面板继续持有旧数组。
     private var importObserver: NSObjectProtocol?
+    /// 原文件因版本过高或备份失败而必须保留时置 true，禁止后续 persist 覆盖它。
+    @Published private(set) var isReadOnly = false
 
     private var fileURL: URL {
         fileURLOverride ?? Self.dataFileURL
@@ -110,6 +117,9 @@ final class PasteStore: ObservableObject {
 
     init(fileURL: URL? = nil) {
         fileURLOverride = fileURL
+        if fileURL == nil {
+            Self.current = self
+        }
         load()
         importObserver = NotificationCenter.default.addObserver(
             forName: ToolboxDataTransfer.importAppliedNotification,
@@ -161,26 +171,61 @@ final class PasteStore: ObservableObject {
     }
 
     func touch(id: UUID) {
+        guard !isReadOnly else { return }
         guard let index = templates.firstIndex(where: { $0.id == id }) else { return }
         templates[index].lastUsedAt = Date()
         persist()
     }
 
+    /// R3-15：区分“文件损坏（已备份）”与“版本过高（只读拒绝）”，并把结果暴露到界面。
+    /// 备份失败或版本过高时保留原文件并禁止 persist，避免静默清空后下一次保存覆盖原数据。
     func load() {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+        switch StoreFile.loadResult([TextTemplate].self, from: fileURL) {
+        case .missing:
             templates = TextTemplate.seeds
-            return
-        }
-        if let loaded = StoreFile.load([TextTemplate].self, from: fileURL) {
+            loadWarning = nil
+            isReadOnly = false
+        case .loaded(let loaded):
             templates = loaded
+            loadWarning = nil
+            isReadOnly = false
             persist() // 旧格式顺手升级
-        } else {
-            StoreFile.recoverCorrupt(fileURL, label: "PasteStore")
-            templates = TextTemplate.seeds
+        case .unsupportedVersion(let version):
+            // P3-03：未来版本的数据只读拒绝，不改名、不覆盖、不写盘。
+            templates = []
+            isReadOnly = true
+            loadWarning = "模板数据由更高版本（schema \(version)）写入，当前版本无法读取；原文件未改动，请升级工具箱后再试。"
+        case .corrupt:
+            do {
+                let backup = try StoreFile.recoverCorrupt(fileURL, label: "PasteStore")
+                templates = TextTemplate.seeds
+                isReadOnly = false
+                if let backup {
+                    loadWarning = "模板数据文件异常，已备份为 \(backup.lastPathComponent) 并回退为默认模板；原数据可从该备份手动恢复。"
+                } else {
+                    loadWarning = "模板数据文件异常，已回退为默认模板；未找到可恢复的原文件。"
+                }
+            } catch {
+                // 备份失败：保留原文件，不清空、不写盘，避免下一次保存覆盖。
+                templates = []
+                isReadOnly = true
+                loadWarning = "模板数据文件异常且备份失败，已保留原文件未覆盖；请先手动备份数据文件后再重试。"
+            }
         }
     }
 
+    /// 用户确认提示后收起提示；不改动数据文件。
+    func dismissLoadWarning() {
+        // C26-12：只读状态（未来 schema / 备份失败）下告警不可关闭，避免用户误以为可以继续编辑。
+        guard !isReadOnly else { return }
+        loadWarning = nil
+    }
+
     func persist() {
+        guard !isReadOnly else {
+            NSLog("PasteStore: persist skipped, data file is read-only (newer schema or failed backup)")
+            return
+        }
         do {
             try StoreFile.save(templates, to: fileURL)
         } catch {
@@ -188,10 +233,12 @@ final class PasteStore: ObservableObject {
         }
     }
 
+    /// R3-13：内容为空时不入库并返回 nil；返回非 nil 即代表已入库。
     @discardableResult
-    func add(title: String, content: String, group: String? = nil) -> TextTemplate {
+    func add(title: String, content: String, group: String? = nil) -> TextTemplate? {
+        guard !isReadOnly else { return nil }
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return TextTemplate(title: title, content: content) }
+        guard !trimmed.isEmpty else { return nil }
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let template = TextTemplate(
             title: name.isEmpty ? String(trimmed.prefix(16)) : name,
@@ -203,18 +250,29 @@ final class PasteStore: ObservableObject {
         return template
     }
 
-    func update(id: UUID, title: String, content: String, group: String? = nil) {
-        guard let index = templates.firstIndex(where: { $0.id == id }) else { return }
+    /// R3-13：返回是否真的找到并更新了目标模板。
+    @discardableResult
+    func update(id: UUID, title: String, content: String, group: String? = nil) -> Bool {
+        guard !isReadOnly else { return false }
+        guard let index = templates.firstIndex(where: { $0.id == id }) else { return false }
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        templates[index].title = name.isEmpty ? String(content.prefix(16)) : name
-        templates[index].content = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        templates[index].title = name.isEmpty ? String(trimmed.prefix(16)) : name
+        templates[index].content = trimmed
         templates[index].group = TextTemplate.normalizedGroup(group)
         persist()
+        return true
     }
 
-    func delete(id: UUID) {
+    /// R3-13：返回是否真的删除了目标模板。
+    @discardableResult
+    func delete(id: UUID) -> Bool {
+        guard !isReadOnly else { return false }
+        guard templates.contains(where: { $0.id == id }) else { return false }
         templates.removeAll { $0.id == id }
         persist()
+        return true
     }
 
     /// 数据导入：整体替换模板文件。运行中的 store 通过通知自行 reload。

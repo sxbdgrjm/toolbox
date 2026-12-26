@@ -489,8 +489,15 @@ struct ExpandedView: View {
                         isTrusted: pluginStore.isTrusted(plugin.id),
                         onNotify: { model.setStatus($0) }
                     )
-                    .id("\(plugin.id)-native-\(native.id)-\(theme.kind.rawValue)")
-                    .onDisappear { actions.resignKey() }
+                    // 稳定身份：不含 theme，切主题只更新插件上下文、不销毁原生模块（保留未保存状态 / 运行任务）。
+                    .id("\(plugin.id)-native-\(native.id)-\(pluginStore.isTrusted(plugin.id) ? "trusted" : "untrusted")")
+                    .onDisappear {
+                        // 关闭 / 切换 / 停用 / 撤销信任前通知宿主释放该模块上下文（幂等）。
+                        MainActor.assumeIsolated {
+                            NativePluginHost.didCloseModule(pluginID: plugin.id, moduleID: native.id)
+                        }
+                        actions.resignKey()
+                    }
                 } else {
                     PluginRunnerView(
                         manifest: plugin.manifest,

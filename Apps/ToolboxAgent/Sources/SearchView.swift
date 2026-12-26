@@ -210,8 +210,7 @@ struct SearchView: View {
             case module(ModuleKind)
             case template(TextTemplate)
             case launcher(LauncherEntry)
-            case plugin(String)
-            case pluginPage(String, String)
+            case plugin(pluginID: String, pageID: String?)
             case nativePage(String, String)
             case cycleTheme
             case settings
@@ -225,6 +224,25 @@ struct SearchView: View {
         let tint: Color
         let hint: String
         let action: Action
+    }
+
+    /// 展平某个模块页内的嵌套动作（sequence / branch），深度上限与清单校验一致（<=5）。
+    private func flattenedActions(in actions: [PluginAction], depth: Int = 0) -> [PluginAction] {
+        guard depth <= 5 else { return [] }
+        return actions.flatMap { action in
+            [action]
+                + flattenedActions(in: action.steps ?? [], depth: depth + 1)
+                + flattenedActions(in: action.thenActions ?? [], depth: depth + 1)
+                + flattenedActions(in: action.elseActions ?? [], depth: depth + 1)
+        }
+    }
+
+    /// 动作结果 ID 带上页面作用域：清单允许不同模块页复用相同 action id，搜索里不能再撞 ID。
+    private func actionResultID(pluginID: String, pageID: String?, actionID: String) -> String {
+        if let pageID {
+            return "plugin-\(pluginID)-page-\(pageID)-action-\(actionID)"
+        }
+        return "plugin-\(pluginID)-action-\(actionID)"
     }
 
     private var results: [SearchResult] {
@@ -296,7 +314,7 @@ struct SearchView: View {
                         symbol: plugin.manifest.displayIcon,
                         tint: Color(hexValue: plugin.manifest.displayTintHex),
                         hint: "打开",
-                        action: .plugin(plugin.id)
+                        action: .plugin(pluginID: plugin.id, pageID: nil)
                     )
                 )
             }
@@ -304,21 +322,19 @@ struct SearchView: View {
             // 空搜索只列插件本身，避免首屏被动作撑爆
             guard !query.isEmpty else { continue }
             // 插件自带模块/页面
-            if !query.isEmpty {
-                for page in plugin.manifest.modules ?? [] {
-                    guard matches(page.title) || matches(plugin.manifest.name) else { continue }
-                    items.append(
-                        SearchResult(
-                            id: "plugin-\(plugin.id)-page-\(page.id)",
-                            title: "\(plugin.manifest.name) · \(page.title)",
-                            subtitle: page.subtitle ?? "插件模块",
-                            symbol: page.icon ?? plugin.manifest.displayIcon,
-                            tint: Color(hexValue: page.tint ?? plugin.manifest.displayTintHex),
-                            hint: "打开",
-                            action: .pluginPage(plugin.id, page.id)
-                        )
+            for page in plugin.manifest.modules ?? [] {
+                guard matches(page.title) || matches(plugin.manifest.name) else { continue }
+                items.append(
+                    SearchResult(
+                        id: "plugin-\(plugin.id)-page-\(page.id)",
+                        title: "\(plugin.manifest.name) · \(page.title)",
+                        subtitle: page.subtitle ?? "插件模块",
+                        symbol: page.icon ?? plugin.manifest.displayIcon,
+                        tint: Color(hexValue: page.tint ?? plugin.manifest.displayTintHex),
+                        hint: "打开",
+                        action: .plugin(pluginID: plugin.id, pageID: page.id)
                     )
-                }
+                )
             }
 
             // 原生插件模块
@@ -337,20 +353,37 @@ struct SearchView: View {
                 )
             }
 
-            // 动作标题独立匹配，不能被插件名/描述的过滤挡住
-            for action in plugin.manifest.allActions {
-                guard matches(plugin.manifest.name) || matches(action.title) else { continue }
-                items.append(
-                    SearchResult(
-                        id: "plugin-\(plugin.id)-\(action.id)",
-                        title: "\(plugin.manifest.name) · \(action.title)",
-                        subtitle: "打开插件后执行",
-                        symbol: action.systemImage ?? plugin.manifest.displayIcon,
-                        tint: Color(hexValue: plugin.manifest.displayTintHex),
-                        hint: "打开",
-                        action: .plugin(plugin.id)
+            // 动作标题独立匹配，不能被插件名/描述的过滤挡住。
+            // 根页面动作 + 各模块页动作都进搜索；ID 带页面作用域保证全局唯一，
+            // 选中后进入动作所属页面——搜索只负责导航，不会自动执行动作（文案如实说明）。
+            let actionGroups: [(pageID: String?, pageTitle: String?, actions: [PluginAction])] =
+                [(nil, nil, plugin.manifest.allActions)]
+                + (plugin.manifest.modules ?? []).map { page in
+                    (page.id, page.title, flattenedActions(in: page.actions))
+                }
+            for group in actionGroups {
+                for action in group.actions {
+                    guard matches(plugin.manifest.name) || matches(action.title) else { continue }
+                    let title: String
+                    if let pageTitle = group.pageTitle {
+                        title = "\(plugin.manifest.name) · \(pageTitle) · \(action.title)"
+                    } else {
+                        title = "\(plugin.manifest.name) · \(action.title)"
+                    }
+                    items.append(
+                        SearchResult(
+                            id: actionResultID(pluginID: plugin.id, pageID: group.pageID, actionID: action.id),
+                            title: title,
+                            subtitle: group.pageID == nil
+                                ? "打开插件（不会自动执行）"
+                                : "打开插件页面（不会自动执行）",
+                            symbol: action.systemImage ?? plugin.manifest.displayIcon,
+                            tint: Color(hexValue: plugin.manifest.displayTintHex),
+                            hint: "打开",
+                            action: .plugin(pluginID: plugin.id, pageID: group.pageID)
+                        )
                     )
-                )
+                }
             }
         }
 
@@ -411,20 +444,16 @@ struct SearchView: View {
             onClose()
             actions.paste(template.content)
         case .launcher(let entry):
-            launcherStore.touch(id: entry.id)
-            onClose()
-            open(entry.target)
-        case .plugin(let pluginID):
-            model.isSearching = false
-            pluginStore.markUsed(pluginID)
-            model.activePluginPageID = nil
-            model.activeNativeModuleID = nil
-            withAnimation(.easeOut(duration: 0.16)) {
-                model.activePluginID = pluginID
-                model.activeModule = nil
+            let outcome = LauncherTarget.open(entry.target)
+            switch outcome {
+            case .opened:
+                // 只有系统接受打开请求后才更新“最近使用”。
+                launcherStore.touch(id: entry.id)
+                onClose()
+            case .empty, .unrecognized, .rejected:
+                model.setStatus(outcome.failureMessage ?? "无法识别该地址")
             }
-            onClose()
-        case .pluginPage(let pluginID, let pageID):
+        case .plugin(let pluginID, let pageID):
             model.isSearching = false
             pluginStore.markUsed(pluginID)
             withAnimation(.easeOut(duration: 0.16)) {
@@ -452,16 +481,6 @@ struct SearchView: View {
         case .collapse:
             onClose()
             actions.toggleForm()
-        }
-    }
-
-    private func open(_ target: String) {
-        if FileManager.default.fileExists(atPath: target) {
-            NSWorkspace.shared.open(URL(fileURLWithPath: target))
-        } else if let url = URL(string: target), url.scheme != nil {
-            NSWorkspace.shared.open(url)
-        } else if let url = URL(string: "https://" + target) {
-            NSWorkspace.shared.open(url)
         }
     }
 }

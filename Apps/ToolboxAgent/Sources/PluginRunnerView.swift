@@ -24,6 +24,7 @@ struct PluginRunnerView: View {
     @State private var didLoadStoredValues = false
     @State private var persistTask: Task<Void, Never>?
     @State private var savedSecrets: [String: String] = [:]
+    @State private var activeHTTPTask: URLSessionDataTask?
 
     private static let speechSynthesizer = AVSpeechSynthesizer()
 
@@ -110,6 +111,8 @@ struct PluginRunnerView: View {
         .onDisappear {
             persistTask?.cancel()
             persistValues()
+            activeHTTPTask?.cancel()
+            activeHTTPTask = nil
         }
     }
 
@@ -151,7 +154,7 @@ struct PluginRunnerView: View {
                     }
                 }
             case .button:
-                if let action = pageActions.first(where: { $0.id == layout.action }) {
+                if let action = Self.findAction(id: layout.action, in: pageActions) {
                     actionButton(action)
                 }
             case .text:
@@ -180,6 +183,18 @@ struct PluginRunnerView: View {
     }
 
     @ViewBuilder
+    /// C03-02：布局按钮可以引用任意嵌套动作；按 id 递归查找，与验证器保持一致。
+    private static func findAction(id: String?, in actions: [PluginAction]) -> PluginAction? {
+        guard let id else { return nil }
+        for action in actions {
+            if action.id == id { return action }
+            for list in [action.steps ?? [], action.thenActions ?? [], action.elseActions ?? []] {
+                if let found = findAction(id: id, in: list) { return found }
+            }
+        }
+        return nil
+    }
+
     private func layoutChildren(_ layout: PluginLayout) -> some View {
         ForEach(Array((layout.children ?? []).enumerated()), id: \.offset) { _, child in
             renderLayout(child)
@@ -297,8 +312,14 @@ struct PluginRunnerView: View {
             HStack(spacing: 8) {
                 Slider(
                     value: Binding(
-                        get: { Double(binding.wrappedValue) ?? 50 },
-                        set: { values[field.id] = String(format: "%.1f", $0) }
+                        get: {
+                            let parsed = Double(binding.wrappedValue) ?? 50
+                            return parsed.isFinite ? min(max(parsed, 0), 100) : 50
+                        },
+                        set: { newValue in
+                            guard newValue.isFinite else { return }
+                            values[field.id] = String(format: "%.1f", min(max(newValue, 0), 100))
+                        }
                     ),
                     in: 0...100
                 )
@@ -457,15 +478,34 @@ struct PluginRunnerView: View {
             }
         }
         for field in pageFields where field.resolvedKind == .secret {
-            let account = PluginStore.secretAccount(pluginID: manifest.id, fieldID: field.id)
-            let presence = PluginStore.storedSecretPresence(pluginID: manifest.id, fieldID: field.id)
+            // P2-05：secret 按页面作用域隔离（主页面 / 模块页面各自独立 account）。
+            let account = PluginStore.secretAccount(pluginID: manifest.id, fieldID: field.id, pageID: pageID)
+            var presence = PluginStore.storedSecretPresence(pluginID: manifest.id, fieldID: field.id, pageID: pageID)
+            if presence == nil {
+                // 迁移旧版不区分页面的全局 secret：仅当本页面还没有新键时迁移一次。
+                let legacyAccount = PluginStore.legacySecretAccount(pluginID: manifest.id, fieldID: field.id)
+                let legacyPresence = PluginStore.legacyStoredSecretPresence(pluginID: manifest.id, fieldID: field.id)
+                if legacyPresence != false, let legacy = Keychain.get(account: legacyAccount), !legacy.isEmpty {
+                    if Keychain.set(legacy, account: account) {
+                        presence = true
+                        PluginStore.setStoredSecretPresence(true, pluginID: manifest.id, fieldID: field.id, pageID: pageID)
+                        PluginStore.clearLegacySecret(pluginID: manifest.id, fieldID: field.id)
+                    } else {
+                        presence = legacyPresence
+                    }
+                } else if legacyPresence == nil {
+                    presence = false
+                    PluginStore.setStoredSecretPresence(false, pluginID: manifest.id, fieldID: field.id, pageID: pageID)
+                } else {
+                    presence = false
+                    PluginStore.setStoredSecretPresence(false, pluginID: manifest.id, fieldID: field.id, pageID: pageID)
+                }
+            }
             guard presence != false else { continue }
             if next[field.id]?.isEmpty != false, let secret = Keychain.get(account: account) {
                 next[field.id] = secret
                 savedSecrets[field.id] = secret
-                PluginStore.setStoredSecretPresence(true, pluginID: manifest.id, fieldID: field.id)
-            } else if presence == nil {
-                PluginStore.setStoredSecretPresence(false, pluginID: manifest.id, fieldID: field.id)
+                PluginStore.setStoredSecretPresence(true, pluginID: manifest.id, fieldID: field.id, pageID: pageID)
             }
         }
         values = next
@@ -487,15 +527,26 @@ struct PluginRunnerView: View {
         let secretIDs = Set(pageFields.filter { $0.resolvedKind == .secret }.map(\.id))
 
         for field in pageFields where field.resolvedKind == .secret {
-            guard let value = values[field.id], !value.isEmpty else { continue }
+            let value = values[field.id] ?? ""
+            let account = PluginStore.secretAccount(pluginID: manifest.id, fieldID: field.id, pageID: pageID)
+            let presenceKey = PluginStore.storedSecretPresence(pluginID: manifest.id, fieldID: field.id, pageID: pageID)
+            if value.isEmpty {
+                // 清空输入必须真正删除旧 secret；删除失败要提示，不能假装已清空。
+                if savedSecrets[field.id] != nil || presenceKey == true {
+                    if PluginStore.deleteSecret(account: account) {
+                        savedSecrets.removeValue(forKey: field.id)
+                        PluginStore.setStoredSecretPresence(false, pluginID: manifest.id, fieldID: field.id, pageID: pageID)
+                    } else {
+                        errorText = "Keychain 删除失败，旧 secret 仍可能存在，请重试"
+                    }
+                }
+                continue
+            }
             guard savedSecrets[field.id] != value else { continue }
-            let saved = Keychain.set(
-                value,
-                account: PluginStore.secretAccount(pluginID: manifest.id, fieldID: field.id)
-            )
+            let saved = Keychain.set(value, account: account)
             if saved {
                 savedSecrets[field.id] = value
-                PluginStore.setStoredSecretPresence(true, pluginID: manifest.id, fieldID: field.id)
+                PluginStore.setStoredSecretPresence(true, pluginID: manifest.id, fieldID: field.id, pageID: pageID)
             } else {
                 errorText = "Keychain 保存失败（可能被系统拒绝），secret 未持久化"
             }
@@ -555,6 +606,9 @@ struct PluginRunnerView: View {
 
         case .paste:
             actions.paste(rendered(action.text ?? ""))
+            // C04-08：宿主粘贴是异步回调，无法在此确认真正落到目标 App；按报告要求使用“已提交”语义。
+            output = "已提交粘贴"
+            onNotify("已提交粘贴")
             return true
 
         case .openURL:
@@ -578,9 +632,36 @@ struct PluginRunnerView: View {
             return true
 
         case .openPath:
-            let path = (rendered(action.path ?? "") as NSString).expandingTildeInPath
-            guard NSWorkspace.shared.open(URL(fileURLWithPath: path)) else {
-                errorText = "无法打开：\(path)"
+            let rawPath = (rendered(action.path ?? "") as NSString).expandingTildeInPath
+            let target = URL(fileURLWithPath: rawPath).standardizedFileURL
+            if PluginOpenPathPolicy.requiresUserSelection(isTrusted: isTrusted) {
+                // 标准模式：不按插件指定路径直接打开；必须让用户在系统面板中选择普通文档/文件夹。
+                // 这样 App / 脚本 / 可执行文件 / 包无法绕过 .apps / .shell 权限与完全信任确认。
+                let panel = NSOpenPanel()
+                panel.canChooseFiles = true
+                panel.canChooseDirectories = true
+                panel.allowsMultipleSelection = false
+                panel.canCreateDirectories = false
+                panel.message = "选择一个普通文档或文件夹供插件打开"
+                NSApp.activate(ignoringOtherApps: true)
+                guard panel.runModal() == .OK, let picked = panel.url else { return false }
+                guard PluginOpenPathPolicy.isAllowedStandardSelection(picked) else {
+                    errorText = "只能打开普通文档或文件夹；App、脚本和可执行文件需要对应权限并完全信任插件"
+                    return false
+                }
+                guard NSWorkspace.shared.open(picked) else {
+                    errorText = "无法打开：\(picked.path)"
+                    return false
+                }
+                onNotify("已打开文件")
+                return true
+            }
+            guard FileManager.default.fileExists(atPath: target.path) else {
+                errorText = "路径不存在：\(target.path)"
+                return false
+            }
+            guard NSWorkspace.shared.open(target) else {
+                errorText = "无法打开：\(target.path)"
                 return false
             }
             onNotify("已打开文件")
@@ -598,7 +679,7 @@ struct PluginRunnerView: View {
             return true
 
         case .openApp:
-            return openApp(action)
+            return await openApp(action)
 
         case .readFile:
             if isTrusted, let rawPath = action.path, !rendered(rawPath).isEmpty {
@@ -640,8 +721,7 @@ struct PluginRunnerView: View {
             return chooseFile(action)
 
         case .notify:
-            sendNotification(action)
-            return true
+            return await sendNotification(action)
 
         case .speak:
             speak(action)
@@ -748,7 +828,10 @@ struct PluginRunnerView: View {
     private func openSettings(_ action: PluginAction) -> Bool {
         let pane = rendered(action.pane ?? "")
         if pane.localizedCaseInsensitiveContains("Privacy_Accessibility") {
-            Permissions.openAccessibilitySettings()
+            guard Permissions.openAccessibilitySettings() else {
+                errorText = "无法打开系统设置，请手动前往 系统设置 → 隐私与安全性 → 辅助功能"
+                return false
+            }
             onNotify("已打开系统设置")
             return true
         }
@@ -757,7 +840,10 @@ struct PluginRunnerView: View {
             errorText = "系统设置地址无效"
             return false
         }
-        NSWorkspace.shared.open(url)
+        guard NSWorkspace.shared.open(url) else {
+            errorText = "无法打开系统设置"
+            return false
+        }
         onNotify("已打开系统设置")
         return true
     }
@@ -771,7 +857,10 @@ struct PluginRunnerView: View {
             errorText = "快捷指令名称无效"
             return false
         }
-        NSWorkspace.shared.open(url)
+        guard NSWorkspace.shared.open(url) else {
+            errorText = "无法运行快捷指令"
+            return false
+        }
         onNotify("正在运行快捷指令")
         return true
     }
@@ -836,22 +925,26 @@ struct PluginRunnerView: View {
         (path as NSString).expandingTildeInPath
     }
 
-    private func openApp(_ action: PluginAction) -> Bool {
+    /// C04-08：等待系统真正接受打开请求后再返回，sequence 不会在失败前显示成功。
+    private func openApp(_ action: PluginAction) async -> Bool {
         let bundleId = rendered(action.bundleId ?? "")
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) else {
             errorText = "找不到应用：\(bundleId)"
             return false
         }
-        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, error in
-            DispatchQueue.main.async {
-                if let error {
-                    errorText = error.localizedDescription
-                } else {
-                    onNotify("已打开应用")
+        return await withCheckedContinuation { continuation in
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+                DispatchQueue.main.async {
+                    if let error {
+                        self.errorText = error.localizedDescription
+                        continuation.resume(returning: false)
+                    } else {
+                        self.onNotify("已打开应用")
+                        continuation.resume(returning: true)
+                    }
                 }
             }
         }
-        return true
     }
 
     private func writeFile(_ action: PluginAction) -> Bool {
@@ -900,11 +993,12 @@ struct PluginRunnerView: View {
                 at: url.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
-            if action.append == true, FileManager.default.fileExists(atPath: url.path),
-               let handle = FileHandle(forWritingAtPath: url.path) {
-                handle.seekToEndOfFile()
-                handle.write(text.data(using: .utf8) ?? Data())
-                handle.closeFile()
+            if action.append == true, FileManager.default.fileExists(atPath: url.path) {
+                // 追加只打开已存在文件；打开失败必须报错，绝不能回退成覆盖写。
+                let handle = try FileHandle(forWritingTo: url)
+                defer { try? handle.close() }
+                _ = try handle.seekToEnd()
+                try handle.write(contentsOf: Data(text.utf8))
             } else {
                 try text.write(to: url, atomically: true, encoding: .utf8)
             }
@@ -954,41 +1048,52 @@ struct PluginRunnerView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return false }
         outputFormat = .text
         output = url.path
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(url.path, forType: .string)
+        // 只返回路径，不偷偷写通用剪贴板（未声明 .clipboard 权限不得获得剪贴板能力）。
+        if manifest.permissions.contains(.clipboard) {
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            pasteboard.setString(url.path, forType: .string)
+        }
         onNotify("已选择：\(url.lastPathComponent)")
         return true
     }
 
-    private func sendNotification(_ action: PluginAction) {
+    /// C04-08：等待通知已提交/权限结果后再返回，避免 sequence 提前显示成功。
+    private func sendNotification(_ action: PluginAction) async -> Bool {
         let title = rendered(action.notifyTitle ?? pageTitle)
         let body = rendered(action.text ?? "")
         let minutes = max(action.delayMinutes ?? 0, 0)
         let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
-            guard granted else {
-                DispatchQueue.main.async { errorText = "系统通知权限未开启" }
-                return
-            }
-            let content = UNMutableNotificationContent()
-            content.title = title
-            content.body = body
-            content.sound = .default
-            let trigger = minutes == 0
-                ? nil
-                : UNTimeIntervalNotificationTrigger(timeInterval: Double(minutes) * 60, repeats: false)
-            let request = UNNotificationRequest(
-                identifier: "plugin." + UUID().uuidString,
-                content: content,
-                trigger: trigger
-            )
-            center.add(request) { error in
-                DispatchQueue.main.async {
-                    if let error {
-                        errorText = error.localizedDescription
-                    } else {
-                        onNotify(minutes == 0 ? "已发送通知" : "已设置 \(minutes) 分钟后提醒")
+        return await withCheckedContinuation { continuation in
+            center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+                guard granted else {
+                    DispatchQueue.main.async {
+                        self.errorText = "系统通知权限未开启"
+                        continuation.resume(returning: false)
+                    }
+                    return
+                }
+                let content = UNMutableNotificationContent()
+                content.title = title
+                content.body = body
+                content.sound = .default
+                let trigger = minutes == 0
+                    ? nil
+                    : UNTimeIntervalNotificationTrigger(timeInterval: Double(minutes) * 60, repeats: false)
+                let request = UNNotificationRequest(
+                    identifier: "plugin." + UUID().uuidString,
+                    content: content,
+                    trigger: trigger
+                )
+                center.add(request) { error in
+                    DispatchQueue.main.async {
+                        if let error {
+                            self.errorText = error.localizedDescription
+                            continuation.resume(returning: false)
+                        } else {
+                            self.onNotify(minutes == 0 ? "已发送通知" : "已设置 \(minutes) 分钟后提醒")
+                            continuation.resume(returning: true)
+                        }
                     }
                 }
             }
@@ -1018,7 +1123,7 @@ struct PluginRunnerView: View {
                 result = String(data: data, encoding: .utf8)
             }
         case "url_encode":
-            result = text.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)
+            result = PluginScript.urlEncode(text)
         case "url_decode":
             result = text.removingPercentEncoding
         case "json_pretty":
@@ -1089,6 +1194,7 @@ struct PluginRunnerView: View {
             let delegate = PluginHTTPDelegate(limit: 5 * 1024 * 1024, allowsRedirects: isTrusted) { data, response, error, limitExceeded in
                 DispatchQueue.main.async {
                     self.runningActionID = nil
+                    self.activeHTTPTask = nil
                     if limitExceeded {
                         self.errorText = "响应超过 5MB，已取消"
                         continuation.resume()
@@ -1121,9 +1227,19 @@ struct PluginRunnerView: View {
                     continuation.resume()
                 }
             }
-            let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.timeoutIntervalForRequest = 30
+            configuration.timeoutIntervalForResource = 60
+            let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
             delegate.session = session
-            session.dataTask(with: request).resume()
+            let task = session.dataTask(with: request)
+            self.activeHTTPTask = task
+            task.resume()
+            // 绝对期限兜底：慢速持续返回或半开连接不能永久占用动作状态。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak task] in
+                guard let task, task.state == .running else { return }
+                task.cancel()
+            }
         }
         return errorText == nil
     }
@@ -1242,7 +1358,8 @@ private final class PluginHTTPDelegate: NSObject, URLSessionDataDelegate {
         guard !finished else { return }
         finished = true
         completion(data, task.response, error, limitExceeded)
-        self.session?.invalidateAndCancel()
+        // C25-04：完成/取消后 finish 并失效 session，打断 session ↔ delegate 的强引用环。
+        self.session?.finishTasksAndInvalidate()
         self.session = nil
     }
 }

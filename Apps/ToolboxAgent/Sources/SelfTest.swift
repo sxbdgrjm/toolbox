@@ -1,12 +1,88 @@
 import AppKit
+import Security
 import SwiftUI
 
 /// 无 GUI 冒烟测试：验证面板、主题、热键、权限查询，并离屏渲染预览图。
 enum SelfTest {
+    /// 关键测试因环境缺失被跳过时，默认视为自检失败；显式 `--allow-skip` 才放行（仍单独统计）。
+    private static var allowSkip: Bool {
+        CommandLine.arguments.contains("--allow-skip")
+    }
+
+    /// 本次 run 中被跳过的测试（name, reason）。
+    @MainActor private static var skippedTests: [(name: String, reason: String)] = []
+
+    /// 记录一次 SKIP：不算 PASS，是否放行由 run() 末尾根据 `--allow-skip` 统一判定。
+    @MainActor
+    @discardableResult
+    private static func recordSkip(_ name: String, reason: String) -> Bool {
+        skippedTests.append((name, reason))
+        print("[selftest] SKIP: \(name) (\(reason))")
+        return true
+    }
+
+    /// 源码所在仓库根目录（构建脚本以绝对路径编译，故可回退到 #filePath）；找不到返回 nil。
+    private static func projectRoot() -> URL? {
+        let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+        let sourceRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // Sources
+            .deletingLastPathComponent() // ToolboxAgent
+            .deletingLastPathComponent() // Apps
+            .deletingLastPathComponent() // repo root
+        for root in [cwd, sourceRoot] {
+            if FileManager.default.fileExists(atPath: root.appendingPathComponent("docs/plugins").path) {
+                return root
+            }
+        }
+        return nil
+    }
+
+    /// 自检专用隔离 defaults：独立 suite，作用域结束（deinit）时移除持久域，避免污染真实共享 defaults。
+    private final class IsolatedDefaults {
+        let suiteName: String
+        let defaults: UserDefaults?
+
+        init(_ label: String) {
+            suiteName = "toolbox.selftest.\(label).\(UUID().uuidString)"
+            defaults = UserDefaults(suiteName: suiteName)
+        }
+
+        deinit {
+            defaults?.removePersistentDomain(forName: suiteName)
+        }
+    }
+
+    /// 列出目录下所有普通文件的相对路径（用于断言导出包内容）。
+    private static func relativeFiles(under root: URL) -> [String] {
+        let keys: [URLResourceKey] = [.isRegularFileKey]
+        guard let enumerator = FileManager.default.enumerator(
+            at: root,
+            includingPropertiesForKeys: keys,
+            options: []
+        ) else { return [] }
+        let prefix = root.standardizedFileURL.path.hasSuffix("/")
+            ? root.standardizedFileURL.path
+            : root.standardizedFileURL.path + "/"
+        var result: [String] = []
+        for case let url as URL in enumerator {
+            guard (try? url.resourceValues(forKeys: Set(keys)).isRegularFile) == true else { continue }
+            let path = url.standardizedFileURL.path
+            if path.hasPrefix(prefix) { result.append(String(path.dropFirst(prefix.count))) }
+        }
+        return result.sorted()
+    }
+
     @MainActor
     static func run() -> Bool {
         // 自检不访问 Keychain：ad-hoc 重签后 ACL 授权弹窗会卡住无 GUI 进程
         setenv("TOOLBOX_DISABLE_KEYCHAIN", "1", 1)
+        skippedTests = []
+        var failedChecks: [String] = []
+        var checkCount = 0
+        func check(_ name: String, _ ok: Bool) {
+            checkCount += 1
+            if !ok { failedChecks.append(name) }
+        }
         var passed = true
 
         let theme = ThemeTokens.tokens(for: .frosted)
@@ -15,6 +91,7 @@ enum SelfTest {
         let model = PanelModel()
         let actions = PanelActions()
         let previewData = previewStores()
+        defer { try? FileManager.default.removeItem(at: previewData.directory) }
         let hosting = NSHostingView(
             rootView: PanelView(
                 model: model,
@@ -32,9 +109,7 @@ enum SelfTest {
         let hostAppName = HostPaths.appBundle.lastPathComponent
         let runningInUnifiedHelper = Bundle.main.bundlePath.contains("/Contents/Library/Helper/")
         print("[selftest] host app = \(hostAppName) (unified helper = \(runningInUnifiedHelper))")
-        if runningInUnifiedHelper && hostAppName != "Toolbox.app" {
-            passed = false
-        }
+        check("unified helper host", !(runningInUnifiedHelper && hostAppName != "Toolbox.app"))
 
         print("[selftest] panel.canBecomeKey = \(panel.canBecomeKey) (文本输入需要，点击才成为 key)")
         print("[selftest] panel.level = \(panel.level.rawValue)")
@@ -56,35 +131,61 @@ enum SelfTest {
 
         hosting.layoutSubtreeIfNeeded()
         print("[selftest] hosting size = \(hosting.frame.size)")
-        if hosting.frame.size != size { passed = false }
+        check("hosting size", hosting.frame.size == size)
 
-        if !testAIConversationIsolation() { passed = false }
-        if !testChatMessageMigration() { passed = false }
-        if !testAlarmPastTime() { passed = false }
-        if !testPanelHeightRange() { passed = false }
-        if !testPasteOutcomeText() { passed = false }
-        if !testBaseURLValidation() { passed = false }
-        if !testProviderDetection() { passed = false }
-        if !testStoreSchemaMigration() { passed = false }
-        if !testSearchEndpointNormalization() { passed = false }
-        if !testCalculatorPercentage() { passed = false }
-        if !testHeightMigration() { passed = false }
-        if !testExportExcludesKey() { passed = false }
-        if !testPluginProtocol() { passed = false }
-        if !testPluginLayoutAndScript() { passed = false }
-        if !testPluginNetworkPolicy() { passed = false }
-        if !testPluginFlowAndUpgrade() { passed = false }
-        if !testExamplePlugins() { passed = false }
-        if !testPluginPackage() { passed = false }
-        if !testNativePluginRuntime() { passed = false }
-        if !testNativeRestartDetection() { passed = false }
-        if !testUpdateSystem() { passed = false }
-        if !testUpdatePlugins() { passed = false }
-        if !testUpdateSignedBundle() { passed = false }
-        if !testGitHubUpdateParsing() { passed = false }
-        if !testShellExecutor() { passed = false }
+        check("ai conversation isolation", testAIConversationIsolation())
+        check("chat message migration", testChatMessageMigration())
+        check("alarm past time", testAlarmPastTime())
+        check("alarm update reschedule", testAlarmUpdateRescheduling())
+        check("panel height range", testPanelHeightRange())
+        check("paste outcome text", testPasteOutcomeText())
+        check("baseURL validation", testBaseURLValidation())
+        check("provider detection", testProviderDetection())
+        check("keychain update policy", testKeychainUpdatePolicy())
+        check("store schema migration", testStoreSchemaMigration())
+        check("search endpoint normalization", testSearchEndpointNormalization())
+        check("calculator percentage", testCalculatorPercentage())
+        check("height migration", testHeightMigration())
+        check("export excludes key", testExportExcludesKey())
+        check("plugin protocol", testPluginProtocol())
+        check("plugin layout and script", testPluginLayoutAndScript())
+        check("plugin network policy", testPluginNetworkPolicy())
+        check("plugin flow and upgrade", testPluginFlowAndUpgrade())
+        check("plugin upgrade preserves values", testPluginUpgradePreservesValues())
+        check("plugin export excludes values", testPluginExportExcludesValues())
+        check("plugin archive extracted bytes", testArchiveExtractedByteCounts())
+        check("open_path policy", testOpenPathPolicy())
+        check("example plugins", testExamplePlugins())
+        check("plugin package", testPluginPackage())
+        check("native plugin runtime", testNativePluginRuntime())
+        check("native restart detection", testNativeRestartDetection())
+        check("update system", testUpdateSystem())
+        check("update plugins/trust", testUpdatePlugins())
+        check("update rollback missing snapshot", testUpdateRollbackMissingSnapshot())
+        check("update signed bundle", testUpdateSignedBundle())
+        check("github update parsing", testGitHubUpdateParsing())
+        check("github update hardening", testGitHubUpdateHardening())
+        check("shell executor", testShellExecutor())
 
-        renderPreviews()
+        let previewFailures = renderPreviews()
+
+        let skipped = skippedTests
+        if !failedChecks.isEmpty {
+            print("[selftest] failed checks: \(failedChecks.joined(separator: ", "))")
+        }
+        if !skipped.isEmpty {
+            let detail = skipped.map { "\($0.name): \($0.reason)" }.joined(separator: "; ")
+            if allowSkip {
+                print("[selftest] SKIP allowed by --allow-skip (\(skipped.count)): \(detail)")
+            } else {
+                print("[selftest] FAIL: \(skipped.count) 个关键测试被跳过：\(detail)；如环境确实不具备条件，请显式加 --allow-skip")
+            }
+        }
+        if !failedChecks.isEmpty || previewFailures > 0 || (!skipped.isEmpty && !allowSkip) {
+            passed = false
+        }
+        let passedCount = max(0, checkCount - failedChecks.count - skipped.count)
+        print("[selftest] summary: passed=\(passedCount) failed=\(failedChecks.count) skipped=\(skipped.count) previewsFailed=\(previewFailures) allowSkip=\(allowSkip)")
         return passed
     }
     @MainActor
@@ -151,6 +252,117 @@ enum SelfTest {
         alarm.refreshFireDate()
         let ok = alarm.fireDate == nil
         print("[selftest] alarm past time: fireDate = \(String(describing: alarm.fireDate)) -> \(ok ? "OK" : "FAIL")")
+        return ok
+    }
+
+    @MainActor
+    private static func testAlarmUpdateRescheduling() -> Bool {
+        // P1-01：调度字段（scheduledDate / repeatWeekdays / countdownSeconds）变化必须重算 fireDate；
+        // 只改标题 / 背景 / 提示音时保留原 fireDate。
+        let store = AlarmStore(loadsFromDisk: false)
+        let now = Date()
+        let calendar = Calendar.current
+
+        // 1) 未来单次闹钟：改时间后 fireDate 必须跟到新时间
+        var single = Alarm(
+            title: "single",
+            mode: .scheduled,
+            scheduledDate: now.addingTimeInterval(3600),
+            repeatWeekdays: []
+        )
+        single.isEnabled = true
+        single.refreshFireDate(from: now)
+        let originalSingleFire = single.fireDate
+        store.add(single)
+        let addedSingleFire = store.alarms.first { $0.id == single.id }?.fireDate
+        let newSingleDate = now.addingTimeInterval(7200)
+        var editedSingle = single
+        editedSingle.scheduledDate = newSingleDate
+        store.update(editedSingle)
+        let updatedSingleFire = store.alarms.first { $0.id == single.id }?.fireDate
+        let singleOK = originalSingleFire != nil
+            && addedSingleFire == originalSingleFire
+            && updatedSingleFire == newSingleDate
+            && updatedSingleFire != originalSingleFire
+
+        // 2) 重复闹钟：只改重复星期后 fireDate 必须重算到新星期
+        //    选两个不同的未来星期几，避免“旧 fireDate 仍在未来”掩盖问题。
+        let baseDay = calendar.startOfDay(for: now)
+        let dayA = calendar.date(byAdding: .day, value: 2, to: baseDay) ?? baseDay
+        let dayB = calendar.date(byAdding: .day, value: 4, to: baseDay) ?? baseDay
+        var time = calendar.dateComponents([.year, .month, .day], from: baseDay)
+        time.hour = 9
+        time.minute = 30
+        time.second = 0
+        let nineThirty = calendar.date(from: time) ?? baseDay.addingTimeInterval(9 * 3600 + 30 * 60)
+        let weekdayA = calendar.component(.weekday, from: dayA)
+        let weekdayB = calendar.component(.weekday, from: dayB)
+        var weekly = Alarm(
+            title: "weekly",
+            mode: .scheduled,
+            scheduledDate: nineThirty,
+            repeatWeekdays: [weekdayA]
+        )
+        weekly.isEnabled = true
+        weekly.refreshFireDate(from: now)
+        let expectedA = calendar.date(bySettingHour: 9, minute: 30, second: 0, of: dayA)
+        let expectedB = calendar.date(bySettingHour: 9, minute: 30, second: 0, of: dayB)
+        store.add(weekly)
+        let oldWeeklyFire = store.alarms.first { $0.id == weekly.id }?.fireDate
+        var editedWeekly = weekly
+        editedWeekly.repeatWeekdays = [weekdayB]
+        store.update(editedWeekly)
+        let updatedWeeklyFire = store.alarms.first { $0.id == weekly.id }?.fireDate
+        func near(_ a: Date?, _ b: Date?) -> Bool {
+            guard let a, let b else { return false }
+            return abs(a.timeIntervalSince(b)) < 2
+        }
+        let weeklyOK = oldWeeklyFire != nil
+            && expectedA != nil
+            && expectedB != nil
+            && expectedA != expectedB
+            && near(oldWeeklyFire, expectedA)
+            && near(updatedWeeklyFire, expectedB)
+            && updatedWeeklyFire != oldWeeklyFire
+
+        // 3) 只改标题：fireDate 保留（不重排）
+        guard let currentSingle = store.alarms.first(where: { $0.id == single.id }) else {
+            print("[selftest] alarm update reschedule -> FAIL (missing single)")
+            return false
+        }
+        var titleEdit = currentSingle
+        titleEdit.title = "renamed"
+        let fireBeforeTitleEdit = currentSingle.fireDate
+        store.update(titleEdit)
+        let afterTitleEdit = store.alarms.first { $0.id == single.id }
+        let titleOK = fireBeforeTitleEdit != nil
+            && afterTitleEdit?.title == "renamed"
+            && afterTitleEdit?.fireDate == fireBeforeTitleEdit
+
+        // 4) 倒计时：只改时长才重算；只改标题保留剩余时间
+        var countdown = Alarm(title: "countdown", mode: .countdown, scheduledDate: now, repeatWeekdays: [])
+        countdown.countdownSeconds = 300
+        countdown.isEnabled = true
+        store.add(countdown)
+        let countdownFire = store.alarms.first { $0.id == countdown.id }?.fireDate
+        var countdownTitleEdit = countdown
+        countdownTitleEdit.title = "countdown renamed"
+        store.update(countdownTitleEdit)
+        let countdownAfterTitle = store.alarms.first { $0.id == countdown.id }?.fireDate
+        let countdownTitleOK = countdownFire != nil && countdownAfterTitle == countdownFire
+        var countdownLonger = countdown
+        countdownLonger.countdownSeconds = 600
+        let beforeLonger = Date()
+        store.update(countdownLonger)
+        let countdownAfterLonger = store.alarms.first { $0.id == countdown.id }?.fireDate
+        let countdownLongerOK: Bool = {
+            guard let fire = countdownAfterLonger, let oldFire = countdownFire else { return false }
+            return abs(fire.timeIntervalSince(beforeLonger.addingTimeInterval(600))) < 5
+                && fire.timeIntervalSince(oldFire) > 200
+        }()
+
+        let ok = singleOK && weeklyOK && titleOK && countdownTitleOK && countdownLongerOK
+        print("[selftest] alarm update reschedule -> \(ok ? "OK" : "FAIL") (single=\(singleOK), weekly=\(weeklyOK), title=\(titleOK), countdownTitle=\(countdownTitleOK), countdownLonger=\(countdownLongerOK))")
         return ok
     }
 
@@ -295,16 +507,108 @@ enum SelfTest {
 
     @MainActor
     private static func testProviderDetection() -> Bool {
-        let old = AIConfig.baseURL
-        defer { AIConfig.baseURL = old }
-        AIConfig.baseURL = "https://api.deepseek.com/v1"
-        let deepseek = AIConfig.detectedProviderID
-        AIConfig.baseURL = "http://localhost:11434/v1"
-        let ollama = AIConfig.detectedProviderID
-        AIConfig.baseURL = "https://api.openai.com/v1"
-        let openai = AIConfig.detectedProviderID
+        // C13-03：用纯函数验证服务商识别，不读写真实共享 defaults 的 ai.baseURL。
+        let deepseek = AIConfig.detectedProviderID(forBaseURL: "https://api.deepseek.com/v1")
+        let ollama = AIConfig.detectedProviderID(forBaseURL: "http://localhost:11434/v1")
+        let openai = AIConfig.detectedProviderID(forBaseURL: "https://api.openai.com/v1")
         let ok = deepseek == "deepseek" && ollama == "ollama" && openai == "openai"
         print("[selftest] provider detection: \(deepseek)/\(ollama)/\(openai) -> \(ok ? "OK" : "FAIL")")
+        return ok
+    }
+
+    @MainActor
+    private static func testKeychainUpdatePolicy() -> Bool {
+        // R2-01：data-protection 已有旧 Key 且更新失败时，不得静默回退到默认钥匙串；
+        // 仅“DP 无旧条目 / DP 不可用”才允许回退；成功更新后清掉另一副本。
+        // 全程使用 Keychain.testBackend 内存后端，不触碰真实 Keychain。
+        let account = "selftest.r2-01.\(UUID().uuidString)"
+        var dp: [String: String] = [:]
+        var legacy: [String: String] = [:]
+        var dpUpdateStatus: OSStatus = errSecSuccess
+        var dpAddStatus: OSStatus = errSecSuccess
+        var calls: [String] = []
+
+        Keychain.testBackend = Keychain.TestBackend(
+            update: { acc, data, useDP in
+                calls.append("update:\(useDP ? "dp" : "default")")
+                if useDP {
+                    if dp[acc] != nil {
+                        if dpUpdateStatus == errSecSuccess {
+                            dp[acc] = String(data: data, encoding: .utf8)
+                            return errSecSuccess
+                        }
+                        return dpUpdateStatus
+                    }
+                    return errSecItemNotFound
+                }
+                if legacy[acc] != nil {
+                    legacy[acc] = String(data: data, encoding: .utf8)
+                    return errSecSuccess
+                }
+                return errSecItemNotFound
+            },
+            add: { acc, data, useDP in
+                calls.append("add:\(useDP ? "dp" : "default")")
+                if useDP {
+                    if dpAddStatus != errSecSuccess { return dpAddStatus }
+                    dp[acc] = String(data: data, encoding: .utf8)
+                    return errSecSuccess
+                }
+                legacy[acc] = String(data: data, encoding: .utf8)
+                return errSecSuccess
+            },
+            read: { acc, useDP in
+                calls.append("read:\(useDP ? "dp" : "default")")
+                return useDP ? dp[acc] : legacy[acc]
+            },
+            delete: { acc, useDP in
+                calls.append("delete:\(useDP ? "dp" : "default")")
+                if useDP { dp.removeValue(forKey: acc) } else { legacy.removeValue(forKey: acc) }
+                return errSecSuccess
+            }
+        )
+        defer { Keychain.testBackend = nil }
+
+        // 1) DP 已有旧 Key，update 返回“不允许交互/ACL 失败”：set 必须失败，不回退默认钥匙串，get 仍读旧值。
+        dp[account] = "old-key"
+        dpUpdateStatus = errSecInteractionNotAllowed
+        let updateFailedSet = Keychain.set("new-key", account: account)
+        let afterFailedUpdate = Keychain.get(account: account)
+        let failedUpdateOK = !updateFailedSet
+            && afterFailedUpdate == "old-key"
+            && legacy[account] == nil
+            && !calls.contains("add:default")
+
+        // 2) DP 无旧条目且不可用（缺 entitlement）：允许回退默认钥匙串，读到新 Key。
+        dp.removeAll()
+        legacy.removeAll()
+        calls.removeAll()
+        dpUpdateStatus = errSecSuccess
+        dpAddStatus = errSecMissingEntitlement
+        let fallbackSet = Keychain.set("fallback-key", account: account)
+        let fallbackRead = Keychain.get(account: account)
+        let fallbackOK = fallbackSet
+            && fallbackRead == "fallback-key"
+            && legacy[account] == "fallback-key"
+            && calls.contains("add:default")
+
+        // 3) DP 更新成功：清掉默认钥匙串里的旧副本，读取新值。
+        dp.removeAll()
+        legacy.removeAll()
+        calls.removeAll()
+        dpUpdateStatus = errSecSuccess
+        dpAddStatus = errSecSuccess
+        dp[account] = "old-dp"
+        legacy[account] = "old-default"
+        let updatedSet = Keychain.set("new-dp", account: account)
+        let updatedRead = Keychain.get(account: account)
+        let updateSuccessOK = updatedSet
+            && updatedRead == "new-dp"
+            && dp[account] == "new-dp"
+            && legacy[account] == nil
+
+        let ok = failedUpdateOK && fallbackOK && updateSuccessOK
+        print("[selftest] keychain update policy -> \(ok ? "OK" : "FAIL") (failedUpdate=\(failedUpdateOK), fallback=\(fallbackOK), updateSuccess=\(updateSuccessOK))")
         return ok
     }
 
@@ -363,7 +667,8 @@ enum SelfTest {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("toolbox-plugin-test-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: dir) }
-        let store = PluginStore(directory: dir, observesChanges: false)
+        let isolated = IsolatedDefaults("plugin-protocol")
+        let store = PluginStore(directory: dir, observesChanges: false, defaults: isolated.defaults)
         var installed = true
         do {
             _ = try installTestPackage(json: json, store: store)
@@ -646,6 +951,7 @@ enum SelfTest {
 
     @MainActor
     private static func testPluginFlowAndUpgrade() -> Bool {
+        let isolated = IsolatedDefaults("plugin-flow")
         // 展平嵌套动作：确认导入确认能扫描到 sequence 里的 http / shortcut
         let nestedJSON = #"""
         {
@@ -680,7 +986,7 @@ enum SelfTest {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("toolbox-plugin-upgrade-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: dir) }
-        let store = PluginStore(directory: dir, observesChanges: false)
+        let store = PluginStore(directory: dir, observesChanges: false, defaults: isolated.defaults)
 
         let v1 = #"""
         {
@@ -753,7 +1059,7 @@ enum SelfTest {
         let cleanupDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("toolbox-plugin-cleanup-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: cleanupDir) }
-        let cleanupStore = PluginStore(directory: cleanupDir, observesChanges: false)
+        let cleanupStore = PluginStore(directory: cleanupDir, observesChanges: false, defaults: isolated.defaults)
         let cleanupID = "com.example.cleanup"
         let cleanupJSON = #"""
         {
@@ -785,7 +1091,7 @@ enum SelfTest {
         let failedDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("toolbox-plugin-failed-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: failedDir) }
-        let failedStore = PluginStore(directory: failedDir, observesChanges: false)
+        let failedStore = PluginStore(directory: failedDir, observesChanges: false, defaults: isolated.defaults)
         let badDirName = "com.example.broken"
         let badDir = failedDir.appendingPathComponent(badDirName, isDirectory: true)
         try? FileManager.default.createDirectory(at: badDir, withIntermediateDirectories: true)
@@ -851,7 +1157,7 @@ enum SelfTest {
         if let data = mismatchManifest.data(using: .utf8) {
             try? data.write(to: wrongDir.appendingPathComponent("plugin.json"))
         }
-        let mismatchStore = PluginStore(directory: mismatchDir, observesChanges: false)
+        let mismatchStore = PluginStore(directory: mismatchDir, observesChanges: false, defaults: isolated.defaults)
         let mismatchRejected = mismatchStore.loadFailures.contains("wrong-name")
             && mismatchStore.plugins.isEmpty
 
@@ -944,10 +1250,10 @@ enum SelfTest {
         """#
         var trustOK = false
         do {
-            let trustStore = PluginStore(directory: trustDir, observesChanges: false)
+            let trustStore = PluginStore(directory: trustDir, observesChanges: false, defaults: isolated.defaults)
             _ = try installTestPackage(json: trustJSON, store: trustStore)
             trustStore.setTrusted("com.example.trust", true)
-            let reloaded = PluginStore(directory: trustDir, observesChanges: false)
+            let reloaded = PluginStore(directory: trustDir, observesChanges: false, defaults: isolated.defaults)
             trustOK = reloaded.isTrusted("com.example.trust")
             // 重新导入必须清空信任，防止新版本静默继承
             _ = try installTestPackage(json: trustJSON, store: trustStore)
@@ -993,12 +1299,197 @@ enum SelfTest {
         return ok
     }
 
+    /// P1-02 / P1-03 用：带主页面 + 两个模块页面的插件清单。
+    private static func pluginValuesFixture(version: String) -> String {
+        """
+        {
+          "schemaVersion": 1,
+          "id": "com.example.values",
+          "name": "Values Test",
+          "version": "\(version)",
+          "permissions": [],
+          "fields": [{"id": "main", "label": "Main"}],
+          "actions": [{"id": "show", "title": "Show", "kind": "show_text", "text": "{{main}}"}],
+          "modules": [
+            {
+              "id": "dashboard",
+              "title": "Dashboard",
+              "fields": [{"id": "name", "label": "Name"}],
+              "actions": [{"id": "show", "title": "Show", "kind": "show_text", "text": "{{name}}"}],
+              "layout": {"type": "vstack", "children": [
+                {"type": "field", "field": "name"},
+                {"type": "button", "action": "show"},
+                {"type": "output"}
+              ]}
+            },
+            {
+              "id": "notes",
+              "title": "Notes",
+              "fields": [{"id": "note", "label": "Note"}],
+              "actions": [{"id": "show", "title": "Show", "kind": "show_text", "text": "{{note}}"}],
+              "layout": {"type": "vstack", "children": [
+                {"type": "field", "field": "note"},
+                {"type": "button", "action": "show"},
+                {"type": "output"}
+              ]}
+            }
+          ]
+        }
+        """
+    }
+
+    @MainActor
+    private static func testPluginUpgradePreservesValues() -> Bool {
+        // P1-02：升级 / 重装保留旧目录的 values.json、所有 values-<module>.json 与 output/。
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("toolbox-plugin-values-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let isolated = IsolatedDefaults("plugin-values")
+        guard let defaults = isolated.defaults else {
+            print("[selftest] plugin upgrade preserves values -> FAIL (isolated defaults)")
+            return false
+        }
+        let store = PluginStore(directory: dir, observesChanges: false, defaults: defaults)
+        let id = "com.example.values"
+        do {
+            _ = try installTestPackage(json: pluginValuesFixture(version: "1.0.0"), store: store)
+            let target = dir.appendingPathComponent(id, isDirectory: true)
+            let mainValues = #"{"main":"主页面输入"}"#
+            let dashboardValues = #"{"name":"仪表盘输入"}"#
+            let notesValues = #"{"note":"笔记输入"}"#
+            try mainValues.write(to: target.appendingPathComponent("values.json"), atomically: true, encoding: .utf8)
+            try dashboardValues.write(to: target.appendingPathComponent("values-dashboard.json"), atomically: true, encoding: .utf8)
+            try notesValues.write(to: target.appendingPathComponent("values-notes.json"), atomically: true, encoding: .utf8)
+            let outputDir = target.appendingPathComponent("output", isDirectory: true)
+            try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
+            try "保留输出".write(to: outputDir.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
+
+            _ = try installTestPackage(json: pluginValuesFixture(version: "2.0.0"), store: store)
+            let upgraded = store.plugin(id: id)?.manifest.version == "2.0.0"
+            let mainKept = (try? String(contentsOf: target.appendingPathComponent("values.json"), encoding: .utf8)) == mainValues
+            let dashboardKept = (try? String(contentsOf: target.appendingPathComponent("values-dashboard.json"), encoding: .utf8)) == dashboardValues
+            let notesKept = (try? String(contentsOf: target.appendingPathComponent("values-notes.json"), encoding: .utf8)) == notesValues
+            let outputKept = (try? String(contentsOf: outputDir.appendingPathComponent("result.txt"), encoding: .utf8)) == "保留输出"
+            let ok = upgraded && mainKept && dashboardKept && notesKept && outputKept
+            print("[selftest] plugin upgrade preserves values -> \(ok ? "OK" : "FAIL") (upgraded=\(upgraded), main=\(mainKept), dashboard=\(dashboardKept), notes=\(notesKept), output=\(outputKept))")
+            return ok
+        } catch {
+            print("[selftest] plugin upgrade preserves values -> FAIL \(error)")
+            return false
+        }
+    }
+
+    @MainActor
+    private static func testPluginExportExcludesValues() -> Bool {
+        // P1-03：导出包默认排除 values.json / values-*.json / output；显式 includeUserData 才带上。
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("toolbox-plugin-export-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let isolated = IsolatedDefaults("plugin-export")
+        guard let defaults = isolated.defaults else {
+            print("[selftest] plugin export excludes values -> FAIL (isolated defaults)")
+            return false
+        }
+        let dir = root.appendingPathComponent("plugins", isDirectory: true)
+        let store = PluginStore(directory: dir, observesChanges: false, defaults: defaults)
+        let id = "com.example.values"
+        do {
+            _ = try installTestPackage(json: pluginValuesFixture(version: "1.0.0"), store: store)
+            let target = dir.appendingPathComponent(id, isDirectory: true)
+            try #"{"main":"主页面私有文本"}"#.write(to: target.appendingPathComponent("values.json"), atomically: true, encoding: .utf8)
+            try #"{"name":"模块页面私有文本"}"#.write(to: target.appendingPathComponent("values-dashboard.json"), atomically: true, encoding: .utf8)
+            try #"{"note":"另一模块私有文本"}"#.write(to: target.appendingPathComponent("values-notes.json"), atomically: true, encoding: .utf8)
+            let outputDir = target.appendingPathComponent("output", isDirectory: true)
+            try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
+            try "用户输出".write(to: outputDir.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
+            let assetsDir = target.appendingPathComponent("assets", isDirectory: true)
+            try FileManager.default.createDirectory(at: assetsDir, withIntermediateDirectories: true)
+            try "插件资源".write(to: assetsDir.appendingPathComponent("data.txt"), atomically: true, encoding: .utf8)
+
+            let exportURL = root.appendingPathComponent("export-default.zip")
+            try store.exportPackageData(for: id).write(to: exportURL)
+            let prepared = try PluginPackage.prepare(from: exportURL)
+            defer { PluginPackage.cleanup(prepared) }
+            let files = relativeFiles(under: prepared.contentRoot)
+            let hasValues = files.contains { $0 == "values.json" || $0.hasPrefix("values-") }
+            let hasOutput = files.contains { $0.hasPrefix("output/") }
+            let hasAsset = files.contains("assets/data.txt")
+            let hasManifest = files.contains("plugin.json")
+            let defaultExcluded = !hasValues && !hasOutput && hasAsset && hasManifest
+
+            // 显式勾选 includeUserData 时才带用户数据
+            let withDataURL = root.appendingPathComponent("export-with-data.zip")
+            try store.exportPackageData(for: id, includeUserData: true).write(to: withDataURL)
+            let preparedWithData = try PluginPackage.prepare(from: withDataURL)
+            defer { PluginPackage.cleanup(preparedWithData) }
+            let filesWithData = relativeFiles(under: preparedWithData.contentRoot)
+            let includedValues = filesWithData.contains("values.json")
+                && filesWithData.contains("values-dashboard.json")
+                && filesWithData.contains("values-notes.json")
+                && filesWithData.contains("output/result.txt")
+
+            let ok = defaultExcluded && includedValues
+            print("[selftest] plugin export excludes values -> \(ok ? "OK" : "FAIL") (defaultExcluded=\(defaultExcluded), values=\(hasValues), output=\(hasOutput), asset=\(hasAsset), includeUserData=\(includedValues))")
+            return ok
+        } catch {
+            print("[selftest] plugin export excludes values -> FAIL \(error)")
+            return false
+        }
+    }
+
+    @MainActor
+    private static func testOpenPathPolicy() -> Bool {
+        // C04-01：标准模式下 open_path 必须让用户明确选择普通文档/文件夹；
+        // App / .command / 脚本 / 可执行文件 / 包必须走对应权限与确认，不能直接打开。
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("toolbox-openpath-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        do {
+            try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+            let doc = tmp.appendingPathComponent("notes.txt")
+            try "hello".write(to: doc, atomically: true, encoding: .utf8)
+            let folder = tmp.appendingPathComponent("folder", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let script = tmp.appendingPathComponent("run.command")
+            try "#!/bin/sh\necho hi\n".write(to: script, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+            let executable = tmp.appendingPathComponent("tool")
+            try "#!/bin/sh\necho hi\n".write(to: executable, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+            let app = tmp.appendingPathComponent("Fake.app", isDirectory: true)
+            try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+
+            let standardNeedsSelection = PluginOpenPathPolicy.requiresUserSelection(isTrusted: false)
+            let trustedNeedsSelection = PluginOpenPathPolicy.requiresUserSelection(isTrusted: true)
+            let docAllowed = PluginOpenPathPolicy.isAllowedStandardSelection(doc)
+            let folderAllowed = PluginOpenPathPolicy.isAllowedStandardSelection(folder)
+            let appRejected = !PluginOpenPathPolicy.isAllowedStandardSelection(app)
+            let commandRejected = !PluginOpenPathPolicy.isAllowedStandardSelection(script)
+            let executableRejected = !PluginOpenPathPolicy.isAllowedStandardSelection(executable)
+            let executableFlag = PluginOpenPathPolicy.isExecutableOrBundle(app)
+                && PluginOpenPathPolicy.isExecutableOrBundle(script)
+                && PluginOpenPathPolicy.isExecutableOrBundle(executable)
+                && !PluginOpenPathPolicy.isExecutableOrBundle(doc)
+            let ok = standardNeedsSelection && !trustedNeedsSelection
+                && docAllowed && folderAllowed
+                && appRejected && commandRejected && executableRejected
+                && executableFlag
+            print("[selftest] open_path policy -> \(ok ? "OK" : "FAIL") (standardSelect=\(standardNeedsSelection), trustedSelect=\(trustedNeedsSelection), doc=\(docAllowed), folder=\(folderAllowed), appRejected=\(appRejected), commandRejected=\(commandRejected), executableRejected=\(executableRejected), flag=\(executableFlag))")
+            return ok
+        } catch {
+            print("[selftest] open_path policy -> FAIL \(error)")
+            return false
+        }
+    }
+
     @MainActor
     private static func testExamplePlugins() -> Bool {
-        let directory = URL(fileURLWithPath: "docs/plugins", isDirectory: true)
+        guard let root = projectRoot() else {
+            return recordSkip("example plugins", reason: "不在项目目录，找不到 docs/plugins")
+        }
+        let directory = root.appendingPathComponent("docs/plugins", isDirectory: true)
         guard FileManager.default.fileExists(atPath: directory.path) else {
-            print("[selftest] example plugins -> SKIP (不在项目目录)")
-            return true
+            return recordSkip("example plugins", reason: "缺少 docs/plugins")
         }
         let files = (try? FileManager.default.contentsOfDirectory(
             at: directory,
@@ -1022,19 +1513,21 @@ enum SelfTest {
 
     @MainActor
     private static func testNativePluginRuntime() -> Bool {
-        let sdkURL = URL(fileURLWithPath: "Apps/Shared/NativePluginSDK.swift")
+        guard let root = projectRoot() else {
+            return recordSkip("native plugin runtime", reason: "不在项目目录，找不到 Apps/Shared/NativePluginSDK.swift")
+        }
+        let sdkURL = root.appendingPathComponent("Apps/Shared/NativePluginSDK.swift")
         guard FileManager.default.fileExists(atPath: sdkURL.path) else {
-            print("[selftest] native plugin -> SKIP (不在项目目录)")
-            return true
+            return recordSkip("native plugin runtime", reason: "缺少 Apps/Shared/NativePluginSDK.swift")
         }
 
-        let root = FileManager.default.temporaryDirectory
+        let workRoot = FileManager.default.temporaryDirectory
             .appendingPathComponent("toolbox-native-test-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: root) }
+        defer { try? FileManager.default.removeItem(at: workRoot) }
         do {
-            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            let sourceURL = root.appendingPathComponent("TestPlugin.swift")
-            let dylibURL = root.appendingPathComponent("TestPlugin.dylib")
+            try FileManager.default.createDirectory(at: workRoot, withIntermediateDirectories: true)
+            let sourceURL = workRoot.appendingPathComponent("TestPlugin.swift")
+            let dylibURL = workRoot.appendingPathComponent("TestPlugin.dylib")
             let source = #"""
             import AppKit
             import SwiftUI
@@ -1062,8 +1555,7 @@ enum SelfTest {
             let sdkData = sdkPipe.fileHandleForReading.readDataToEndOfFile()
             let sdkPath = String(decoding: sdkData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             guard sdkProcess.terminationStatus == 0, !sdkPath.isEmpty else {
-                print("[selftest] native plugin -> SKIP (xcrun sdk)")
-                return true
+                return recordSkip("native plugin runtime", reason: "xcrun 无法获取 SDK 路径")
             }
 
             let compile = Process()
@@ -1107,10 +1599,10 @@ enum SelfTest {
             }
             """#
             let data = Data(manifestJSON.utf8)
-            try data.write(to: root.appendingPathComponent("plugin.json"))
+            try data.write(to: workRoot.appendingPathComponent("plugin.json"))
             let manifest = try JSONDecoder().decode(PluginManifest.self, from: data)
             try manifest.validate()
-            let installed = PluginStore.InstalledPlugin(manifest: manifest, directory: root)
+            let installed = PluginStore.InstalledPlugin(manifest: manifest, directory: workRoot)
             let model = PanelModel()
             let theme = ThemeTokens.tokens(for: .frosted)
             let trusted = NativePluginHost.shared.makeViewController(
@@ -1147,9 +1639,10 @@ enum SelfTest {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("toolbox-native-restart-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: dir) }
+        let isolated = IsolatedDefaults("native-restart")
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let store = PluginStore(directory: dir, observesChanges: false)
+            let store = PluginStore(directory: dir, observesChanges: false, defaults: isolated.defaults)
             let json = #"""
             {
               "schemaVersion": 1,
@@ -1302,11 +1795,11 @@ enum SelfTest {
             let jsonURL = support.appendingPathComponent("modules/test/data.json")
             try FileManager.default.createDirectory(at: jsonURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             try #"{"a":{"b":"old"},"keep":1}"#.write(to: jsonURL, atomically: true, encoding: .utf8)
-            defaults.set("old", forKey: "updateTestKey")
+            defaults.set("old", forKey: "update.testKey")
             let manager = UpdateManager(appBundle: app, supportDirectory: support, defaults: defaults, signApp: false)
 
             let migrations: [UpdateMigration] = [
-                UpdateMigration(target: .defaults, op: .set, key: "updateTestKey", path: nil, file: nil, from: nil, to: nil, value: .string("new")),
+                UpdateMigration(target: .defaults, op: .set, key: "update.testKey", path: nil, file: nil, from: nil, to: nil, value: .string("new")),
                 UpdateMigration(target: .json, op: .set, key: nil, path: "a.b", file: "modules/test/data.json", from: nil, to: nil, value: .string("new")),
             ]
 
@@ -1319,7 +1812,7 @@ enum SelfTest {
             var state = try manager.apply(p401, installPlugin: { _ in }, removePlugin: { _ in })
             ok = ok && state.currentVersion == "4.0.1" && manager.currentVersion == "4.0.1"
                 && (try? String(contentsOf: app.appendingPathComponent("Contents/Resources/marker.txt"), encoding: .utf8)) == "4.0.1"
-                && defaults.string(forKey: "updateTestKey") == "new"
+                && defaults.string(forKey: "update.testKey") == "new"
             if let data = try? Data(contentsOf: jsonURL),
                let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let a = obj["a"] as? [String: Any] {
@@ -1330,7 +1823,7 @@ enum SelfTest {
             ok = ok && rollbackState.currentVersion == "4.0.0" && manager.currentVersion == "4.0.0"
                 && rollbackState.rollback == nil
                 && (try? String(contentsOf: app.appendingPathComponent("Contents/Resources/marker.txt"), encoding: .utf8)) == "4.0.0"
-                && defaults.string(forKey: "updateTestKey") == "old"
+                && defaults.string(forKey: "update.testKey") == "old"
             if let data = try? Data(contentsOf: jsonURL),
                let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let a = obj["a"] as? [String: Any] {
@@ -1342,19 +1835,29 @@ enum SelfTest {
 
             // 迁移中途失败：自动恢复 app、默认值和 JSON 文件
             let failingMigrations: [UpdateMigration] = [
-                UpdateMigration(target: .defaults, op: .set, key: "updateTestKey", path: nil, file: nil, from: nil, to: nil, value: .string("broken")),
+                UpdateMigration(target: .defaults, op: .set, key: "update.testKey", path: nil, file: nil, from: nil, to: nil, value: .string("broken")),
                 UpdateMigration(target: .json, op: .remove, key: nil, path: "a", file: "modules/test/missing.json", from: nil, to: nil, value: nil),
             ]
             let badURL = try makeUpdatePackage(root: root, appBundle: app, version: "4.0.9", marker: "4.0.9", migrations: failingMigrations).0
             let badPrepared = try UpdatePackage.prepare(from: badURL)
             defer { UpdatePackage.cleanup(badPrepared) }
             var failedApplyRejected = false
-            do { _ = try manager.apply(badPrepared, installPlugin: { _ in }, removePlugin: { _ in }) } catch { failedApplyRejected = true }
+            var failedApplyMessage = ""
+            do { _ = try manager.apply(badPrepared, installPlugin: { _ in }, removePlugin: { _ in }) } catch {
+                failedApplyRejected = true
+                failedApplyMessage = error.localizedDescription
+            }
             let badRolledBack = manager.currentVersion == "4.0.0"
                 && (try? String(contentsOf: app.appendingPathComponent("Contents/Resources/marker.txt"), encoding: .utf8)) == "4.0.0"
-                && defaults.string(forKey: "updateTestKey") == "old"
+                && defaults.string(forKey: "update.testKey") == "old"
                 && manager.loadState().rollback == nil
-            ok = ok && failedApplyRejected && badRolledBack
+            // C25-01：恢复成功时展示原始更新错误，不应误报“自动恢复未完成”，也不得遗留事务日志。
+            let recoveryMessageCorrect = !failedApplyMessage.contains("自动恢复未完成") && !failedApplyMessage.contains("恢复错误")
+            let pendingJournalGone = !FileManager.default.fileExists(
+                atPath: manager.updatesDirectory.appendingPathComponent(".pending-update.json").path
+            )
+            ok = ok && failedApplyRejected && badRolledBack && recoveryMessageCorrect && pendingJournalGone
+            print("[selftest] update recovery message -> \(recoveryMessageCorrect && pendingJournalGone ? "OK" : "FAIL") (message=\(failedApplyMessage), journalGone=\(pendingJournalGone))")
 
             // 4.0.1 -> 4.1.0 只保留 4.0.1 回滚点
             let p401b = try UpdatePackage.prepare(from: v401URL)
@@ -1367,6 +1870,13 @@ enum SelfTest {
             ok = ok && state.rollback?.previousVersion == "4.0.1"
             let rb = try manager.rollback()
             ok = ok && rb.currentVersion == "4.0.1" && manager.currentVersion == "4.0.1"
+
+            // C28-06：先保留一个有效回滚点（4.0.1 → 4.1.1 小版本），大版本成功后必须把它一并清掉。
+            let v411URL = try makeUpdatePackage(root: root, appBundle: app, version: "4.1.1", marker: "4.1.1").0
+            let p411 = try UpdatePackage.prepare(from: v411URL)
+            defer { UpdatePackage.cleanup(p411) }
+            _ = try manager.apply(p411, installPlugin: { _ in }, removePlugin: { _ in })
+            ok = ok && FileManager.default.fileExists(atPath: manager.rollbackDirectory.path)
 
             // 5.0.0 大更新不可回滚
             let v500URL = try makeUpdatePackage(root: root, appBundle: app, version: "5.0.0", marker: "5.0.0").0
@@ -1433,13 +1943,14 @@ enum SelfTest {
         defer { try? FileManager.default.removeItem(at: root) }
         let app = root.appendingPathComponent("Toolbox.app", isDirectory: true)
         let support = root.appendingPathComponent("support", isDirectory: true)
-        let pluginStore = PluginStore(directory: support.appendingPathComponent("plugins", isDirectory: true), observesChanges: false)
-        guard let pluginDefaults = UserDefaults(suiteName: SharedKeys.suiteName) else { return false }
-        defer {
-            for suffix in ["enabled", "pinned", "lastUsedAt", "trusted"] {
-                pluginDefaults.removeObject(forKey: "plugin.com.example.update-test.\(suffix)")
-            }
-        }
+        // C13-03：使用独立 suite 注入 PluginStore / UpdateManager，绝不读写真实共享 defaults。
+        let isolated = IsolatedDefaults("update-plugins")
+        guard let pluginDefaults = isolated.defaults else { return false }
+        let pluginStore = PluginStore(
+            directory: support.appendingPathComponent("plugins", isDirectory: true),
+            observesChanges: false,
+            defaults: pluginDefaults
+        )
         do {
             try FileManager.default.createDirectory(at: app.appendingPathComponent("Contents/Resources"), withIntermediateDirectories: true)
             try writeTestInfoPlist(at: app.appendingPathComponent("Contents/Info.plist"), version: "4.0.0", build: "400")
@@ -1499,6 +2010,55 @@ enum SelfTest {
         }
     }
 
+    @MainActor
+    private static func testUpdateRollbackMissingSnapshot() -> Bool {
+        // R3-03：回滚快照缺失某个 JSON 时，rollback 必须报错且不得删除现网同名 JSON。
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("toolbox-update-r303-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let app = root.appendingPathComponent("Toolbox.app", isDirectory: true)
+        let support = root.appendingPathComponent("support", isDirectory: true)
+        let suite = "toolbox.selftest.r303.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { return false }
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        do {
+            try FileManager.default.createDirectory(at: app.appendingPathComponent("Contents/Resources"), withIntermediateDirectories: true)
+            try writeTestInfoPlist(at: app.appendingPathComponent("Contents/Info.plist"), version: "4.0.0", build: "400")
+            try "4.0.0".write(to: app.appendingPathComponent("Contents/Resources/marker.txt"), atomically: true, encoding: .utf8)
+            let jsonURL = support.appendingPathComponent("modules/test/data.json")
+            try FileManager.default.createDirectory(at: jsonURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try #"{"a":{"b":"old"},"keep":1}"#.write(to: jsonURL, atomically: true, encoding: .utf8)
+            let manager = UpdateManager(appBundle: app, supportDirectory: support, defaults: defaults, signApp: false)
+
+            let migrations: [UpdateMigration] = [
+                UpdateMigration(target: .json, op: .set, key: nil, path: "a.b", file: "modules/test/data.json", from: nil, to: nil, value: .string("new")),
+            ]
+            let url = try makeUpdatePackage(root: root, appBundle: app, version: "4.0.1", marker: "4.0.1", migrations: migrations).0
+            let prepared = try UpdatePackage.prepare(from: url)
+            defer { UpdatePackage.cleanup(prepared) }
+            _ = try manager.apply(prepared, installPlugin: { _ in }, removePlugin: { _ in })
+
+            // 删除回滚快照里的 JSON，模拟快照不完整
+            let snapshotJSON = manager.rollbackDirectory
+                .appendingPathComponent("migrations/files/modules/test/data.json")
+            let snapshotExisted = FileManager.default.fileExists(atPath: snapshotJSON.path)
+            if snapshotExisted { try FileManager.default.removeItem(at: snapshotJSON) }
+
+            var rollbackThrew = false
+            do { _ = try manager.rollback() } catch { rollbackThrew = true }
+            let liveExists = FileManager.default.fileExists(atPath: jsonURL.path)
+            let liveContent = (try? String(contentsOf: jsonURL, encoding: .utf8)) ?? ""
+            let liveIntact = liveExists && liveContent.contains("\"new\"") && liveContent.contains("\"keep\"")
+            let ok = snapshotExisted && rollbackThrew && liveIntact
+            print("[selftest] update rollback missing snapshot -> \(ok ? "OK" : "FAIL") (snapshotExisted=\(snapshotExisted), rollbackThrew=\(rollbackThrew), liveExists=\(liveExists), liveIntact=\(liveIntact))")
+            return ok
+        } catch {
+            print("[selftest] update rollback missing snapshot -> FAIL \(error)")
+            return false
+        }
+    }
+
     private static func testGitHubUpdateParsing() -> Bool {
         let json = """
         {"tag_name":"v4.0.5","name":"Toolbox v4.0.5","body":"更新说明","draft":false,"prerelease":false,"assets":[
@@ -1535,11 +2095,121 @@ enum SelfTest {
         return ok
     }
 
+    private static func testGitHubUpdateHardening() -> Bool {
+        // R3-04：资产名必须严格匹配 Toolbox-<version>.toolboxupdate.zip；
+        // 重定向只允许官方 GitHub 域名；下载大小必须等于 Release 声明。
+        let json = """
+        {"tag_name":"v4.0.1","name":"Toolbox v4.0.1","body":"","draft":false,"prerelease":false,"assets":[
+          {"name":"Toolbox-4.0.10.toolboxupdate.zip","browser_download_url":"https://github.com/sxbdgrjm/toolbox/releases/download/v4.0.1/Toolbox-4.0.10.toolboxupdate.zip","size":2400000}
+        ]}
+        """
+        var wrongVersionRejected = false
+        do {
+            _ = try GitHubUpdateService.parseLatestRelease(Data(json.utf8), currentVersion: "4.0.0")
+        } catch {
+            wrongVersionRejected = true
+        }
+        // 严格同名资产仍应匹配
+        let goodJSON = json.replacingOccurrences(of: "Toolbox-4.0.10.toolboxupdate.zip", with: "Toolbox-4.0.1.toolboxupdate.zip")
+        var exactMatched = false
+        if let update = try? GitHubUpdateService.parseLatestRelease(Data(goodJSON.utf8), currentVersion: "4.0.0") {
+            exactMatched = update.version.description == "4.0.1"
+                && update.assetName == "Toolbox-4.0.1.toolboxupdate.zip"
+        }
+
+        // 重定向白名单：只允许 github.com / *.githubusercontent.com 的 https 地址。
+        let redirectOK: Bool = {
+            let allowedDownload = URL(string: "https://objects.githubusercontent.com/github-production-release-asset/1/2")!
+            let allowedGitHub = URL(string: "https://github.com/sxbdgrjm/toolbox/releases/download/v4.0.1/x.zip")!
+            let evil = URL(string: "https://evil.example/x.zip")!
+            let lookalike = URL(string: "https://github.com.evil.example/x.zip")!
+            let insecure = URL(string: "http://github.com/x.zip")!
+            let api = URL(string: "https://api.github.com/repos/sxbdgrjm/toolbox/releases/latest")!
+            return GitHubUpdateService.isAllowedRedirect(allowedDownload, for: .download)
+                && GitHubUpdateService.isAllowedRedirect(allowedGitHub, for: .download)
+                && !GitHubUpdateService.isAllowedRedirect(evil, for: .download)
+                && !GitHubUpdateService.isAllowedRedirect(lookalike, for: .download)
+                && !GitHubUpdateService.isAllowedRedirect(insecure, for: .download)
+                && GitHubUpdateService.isAllowedRedirect(api, for: .releaseAPI)
+                && !GitHubUpdateService.isAllowedRedirect(api, for: .download)
+        }()
+
+        // 声明大小不一致：拒绝并清理落盘文件；一致时正常落盘。
+        var sizeMismatchRejected = false
+        var mismatchCleaned = false
+        var matchedOK = false
+        let finalizeDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("toolbox-gh-finalize-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: finalizeDir) }
+        do {
+            let downloadURL = URL(string: "https://github.com/sxbdgrjm/toolbox/releases/download/v4.0.1/Toolbox-4.0.1.toolboxupdate.zip")!
+            guard let version = SemVer("4.0.1") else { return false }
+            func makeUpdate(size: Int) -> GitHubUpdate {
+                GitHubUpdate(
+                    version: version,
+                    tag: "v4.0.1",
+                    name: "Toolbox 4.0.1",
+                    notes: "",
+                    assetName: "Toolbox-4.0.1.toolboxupdate.zip",
+                    downloadURL: downloadURL,
+                    size: size
+                )
+            }
+            guard let response = HTTPURLResponse(
+                url: downloadURL,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: nil
+            ) else { return false }
+            let tempBytes = Data("hello".utf8)
+            let mismatchedTemp = FileManager.default.temporaryDirectory
+                .appendingPathComponent("toolbox-gh-temp-\(UUID().uuidString).zip")
+            defer { try? FileManager.default.removeItem(at: mismatchedTemp) }
+            try tempBytes.write(to: mismatchedTemp)
+            do {
+                _ = try GitHubUpdateService.finalizeDownload(
+                    temporaryURL: mismatchedTemp,
+                    response: response,
+                    update: makeUpdate(size: tempBytes.count - 1),
+                    assetName: "Toolbox-4.0.1.toolboxupdate.zip",
+                    redirectGuard: GitHubRedirectGuard(policy: .download),
+                    directory: finalizeDir
+                )
+            } catch {
+                sizeMismatchRejected = true
+            }
+            mismatchCleaned = relativeFiles(under: finalizeDir).isEmpty
+
+            let matchedTemp = FileManager.default.temporaryDirectory
+                .appendingPathComponent("toolbox-gh-temp-\(UUID().uuidString).zip")
+            defer { try? FileManager.default.removeItem(at: matchedTemp) }
+            try tempBytes.write(to: matchedTemp)
+            if let finalized = try? GitHubUpdateService.finalizeDownload(
+                temporaryURL: matchedTemp,
+                response: response,
+                update: makeUpdate(size: tempBytes.count),
+                assetName: "Toolbox-4.0.1.toolboxupdate.zip",
+                redirectGuard: GitHubRedirectGuard(policy: .download),
+                directory: finalizeDir
+            ) {
+                matchedOK = FileManager.default.fileExists(atPath: finalized.path)
+                    && finalized.lastPathComponent == "Toolbox-4.0.1.toolboxupdate.zip"
+            }
+        } catch {
+            print("[selftest] github update hardening setup error: \(error)")
+        }
+
+        let ok = wrongVersionRejected && exactMatched && redirectOK
+            && sizeMismatchRejected && mismatchCleaned && matchedOK
+        print("[selftest] github update hardening -> \(ok ? "OK" : "FAIL") (wrongVersionRejected=\(wrongVersionRejected), exactMatched=\(exactMatched), redirect=\(redirectOK), sizeMismatch=\(sizeMismatchRejected), cleaned=\(mismatchCleaned), matched=\(matchedOK))")
+        return ok
+    }
+
+    @MainActor
     private static func testUpdateSignedBundle() -> Bool {
         let sourceApp = HostPaths.appBundle
         guard FileManager.default.fileExists(atPath: sourceApp.appendingPathComponent("Contents/Info.plist").path) else {
-            print("[selftest] update signed bundle -> SKIP")
-            return true
+            return recordSkip("update signed bundle", reason: "宿主 App 缺少 Contents/Info.plist")
         }
         let current = (try? PropertyListSerialization.propertyList(
             from: Data(contentsOf: sourceApp.appendingPathComponent("Contents/Info.plist")),
@@ -1599,26 +2269,91 @@ enum SelfTest {
         } catch { return false }
     }
 
-    private static func testShellExecutor() -> Bool {
-        final class Box {
-            var status: Int32 = -1
-            var output = ""
+    /// 在 @MainActor 的同步自检里运行后台 Shell：用主 runloop 泵等待（不拿 semaphore 卡死主线程），
+    /// 结果经加锁盒子传回；超时显式打印 TIMEOUT 并返回 nil，由调用方记为 FAIL。
+    @MainActor
+    private static func runDetachedShell(
+        _ command: String,
+        workingDirectory: URL,
+        timeout: TimeInterval,
+        label: String
+    ) -> PluginShellResult? {
+        final class Box: @unchecked Sendable {
+            private let lock = NSLock()
+            private var result: PluginShellResult?
+            func store(_ value: PluginShellResult) {
+                lock.lock()
+                result = value
+                lock.unlock()
+            }
+            func load() -> PluginShellResult? {
+                lock.lock()
+                defer { lock.unlock() }
+                return result
+            }
         }
         let box = Box()
-        let semaphore = DispatchSemaphore(value: 0)
-        Task.detached {
-            let result = await PluginShellRunner.execute(
-                "echo toolbox-shell-ok",
-                workingDirectory: URL(fileURLWithPath: NSTemporaryDirectory())
-            )
-            box.status = result.status
-            box.output = result.output
-            semaphore.signal()
+        Task.detached(priority: .userInitiated) {
+            let result = await PluginShellRunner.execute(command, workingDirectory: workingDirectory)
+            box.store(result)
         }
-        _ = semaphore.wait(timeout: .now() + 10)
-        let ok = box.status == 0 && box.output.contains("toolbox-shell-ok")
-        print("[selftest] shell executor -> \(ok ? "OK" : "FAIL") (status=\(box.status), t=\(Date().timeIntervalSince1970), output=\(box.output.prefix(120)))")
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if let result = box.load() { return result }
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
+            usleep(5_000)
+        }
+        if let result = box.load() { return result }
+        print("[selftest] TIMEOUT: \(label) 超过 \(Int(timeout))s 未完成 -> FAIL")
+        return nil
+    }
+
+    @MainActor
+    private static func testShellExecutor() -> Bool {
+        let result = runDetachedShell(
+            "echo toolbox-shell-ok",
+            workingDirectory: URL(fileURLWithPath: NSTemporaryDirectory()),
+            timeout: 10,
+            label: "shell executor"
+        )
+        let ok = result?.status == 0 && result?.output.contains("toolbox-shell-ok") == true
+        print("[selftest] shell executor -> \(ok ? "OK" : "FAIL") (status=\(result?.status ?? -1), timedOut=\(result == nil), output=\(String((result?.output ?? "").prefix(120))))")
         return ok
+    }
+
+    @MainActor
+    private static func testArchiveExtractedByteCounts() -> Bool {
+        // R3-01：压缩包解压体积上限必须取 unzip -l 汇总的“字节数”，不是文件数。
+        // 3 个 1000 字节文件 → 返回 3000；旧实现误取倒数第二列（文件数 3），会使解压前上限失效。
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("toolbox-zip-bytes-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let payload = root.appendingPathComponent("payload", isDirectory: true)
+            try FileManager.default.createDirectory(at: payload, withIntermediateDirectories: true)
+            let sizes = [1000, 1000, 1000]
+            for (index, size) in sizes.enumerated() {
+                try Data(repeating: UInt8(65 + index), count: size)
+                    .write(to: payload.appendingPathComponent("f\(index).txt"))
+            }
+            let zipURL = root.appendingPathComponent("three-files.zip")
+            try makeTestZip(directory: payload, output: zipURL)
+
+            let pluginBytes = try PluginPackage.extractedTotalBytes(of: zipURL)
+            let updateBytes = try UpdatePackage.unzipTotalBytes(zipURL)
+            let expected = sizes.reduce(0, +)
+            let fileCount = sizes.count
+            let ok = pluginBytes == expected
+                && updateBytes == expected
+                && pluginBytes != fileCount
+                && updateBytes != fileCount
+            print("[selftest] archive extracted bytes -> \(ok ? "OK" : "FAIL") (plugin=\(pluginBytes), update=\(updateBytes), expected=\(expected), files=\(fileCount))")
+            return ok
+        } catch {
+            print("[selftest] archive extracted bytes -> FAIL \(error)")
+            return false
+        }
     }
 
     @MainActor
@@ -1671,7 +2406,8 @@ enum SelfTest {
             }
 
             let installDir = root.appendingPathComponent("installed", isDirectory: true)
-            let store = PluginStore(directory: installDir, observesChanges: false)
+            let isolated = IsolatedDefaults("plugin-package")
+            let store = PluginStore(directory: installDir, observesChanges: false, defaults: isolated.defaults)
             let installed = try store.installPreparedPackage(prepared)
             let target = installDir.appendingPathComponent(installed.id, isDirectory: true)
             var ok = FileManager.default.fileExists(atPath: target.appendingPathComponent("assets/data.txt").path)
@@ -1694,20 +2430,13 @@ enum SelfTest {
             let outputDir = target.appendingPathComponent("output", isDirectory: true)
             try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
             let command = "TOOLBOX_PLUGIN_OUTPUT=\(PluginPackage.shellQuote(outputDir.path)) /usr/bin/env sh \(PluginPackage.shellQuote(target.appendingPathComponent("install.sh").path))"
-            final class ShellBox {
-                var status: Int32 = -1
-                var output = ""
-            }
-            let box = ShellBox()
-            let semaphore = DispatchSemaphore(value: 0)
-            Task.detached {
-                let result = await PluginShellRunner.execute(command, workingDirectory: outputDir)
-                box.status = result.status
-                box.output = result.output
-                semaphore.signal()
-            }
-            _ = semaphore.wait(timeout: .now() + 15)
-            ok = ok && box.status == 0
+            let shellResult = runDetachedShell(
+                command,
+                workingDirectory: outputDir,
+                timeout: 15,
+                label: "plugin postInstall"
+            )
+            ok = ok && shellResult?.status == 0
                 && FileManager.default.fileExists(atPath: outputDir.appendingPathComponent("install.log").path)
 
             // zip-slip 路径必须被拒绝
@@ -1764,24 +2493,27 @@ enum SelfTest {
         }
     }
 
+    /// 渲染全部预览图；返回失败张数（渲染 / 编码 / 写盘失败均计入，由 run() 计入 passed）。
     @MainActor
-    private static func renderPreviews() {
+    private static func renderPreviews() -> Int {
+        var failures = 0
+
         // 首页：三套主题 + 深色 + 加高
-        renderPreview(theme: .flat, name: "preview-flat.png")
-        renderPreview(theme: .frosted, name: "preview-frosted.png")
-        renderPreview(theme: .frosted, name: "preview-frosted-dark.png", dark: true)
-        renderPreview(theme: .frosted, name: "preview-frosted-tall.png", height: 560)
-        renderPreview(theme: .frosted, name: "preview-small.png", height: 360)
-        renderPreview(theme: .custom, name: "preview-custom.png")
-        renderPreview(theme: .frosted, name: "preview-search.png", searching: true, query: "git")
+        failures += renderPreview(theme: .flat, name: "preview-flat.png")
+        failures += renderPreview(theme: .frosted, name: "preview-frosted.png")
+        failures += renderPreview(theme: .frosted, name: "preview-frosted-dark.png", dark: true)
+        failures += renderPreview(theme: .frosted, name: "preview-frosted-tall.png", height: 560)
+        failures += renderPreview(theme: .frosted, name: "preview-small.png", height: 360)
+        failures += renderPreview(theme: .custom, name: "preview-custom.png")
+        failures += renderPreview(theme: .frosted, name: "preview-search.png", searching: true, query: "git")
 
         // 管理态
-        renderPreview(theme: .flat, name: "preview-manage-flat.png", managing: true)
+        failures += renderPreview(theme: .flat, name: "preview-manage-flat.png", managing: true)
 
         // 四个模块详情：三套主题
         for kind in ThemeKind.allCases {
             for module in ModuleKind.allCases {
-                renderPreview(
+                failures += renderPreview(
                     theme: kind,
                     name: "preview-\(module.rawValue)-\(kind.rawValue).png",
                     module: module
@@ -1790,23 +2522,26 @@ enum SelfTest {
         }
 
         // 收起态窗口徽标
-        renderBallPreview(theme: .flat, name: "preview-ball-flat.png", shadow: true)
-        renderBallPreview(theme: .frosted, name: "preview-ball.png", shadow: true)
-        renderBallPreview(theme: .custom, name: "preview-ball-custom.png", shadow: true)
+        failures += renderBallPreview(theme: .flat, name: "preview-ball-flat.png", shadow: true)
+        failures += renderBallPreview(theme: .frosted, name: "preview-ball.png", shadow: true)
+        failures += renderBallPreview(theme: .custom, name: "preview-ball-custom.png", shadow: true)
 
-        renderMarkdownPreview()
-        renderPluginPreview()
-        renderAlarmPopupPreview()
-        renderAlarmEditorPreview()
+        failures += renderMarkdownPreview()
+        failures += renderPluginPreview()
+        failures += renderAlarmPopupPreview()
+        failures += renderAlarmEditorPreview()
 
         // 旧文件名兼容（README / 已有脚本可能引用）
-        renderPreview(theme: .flat, name: "preview-apple.png")
-        renderPreview(theme: .custom, name: "preview-anime.png")
-        renderPreview(theme: .flat, name: "preview-apple-dark.png", dark: true)
+        failures += renderPreview(theme: .flat, name: "preview-apple.png")
+        failures += renderPreview(theme: .custom, name: "preview-anime.png")
+        failures += renderPreview(theme: .flat, name: "preview-apple-dark.png", dark: true)
+
+        print("[selftest] previews -> \(failures == 0 ? "OK" : "FAIL") (failed=\(failures))")
+        return failures
     }
 
     @MainActor
-    private static func previewStores() -> (paste: PasteStore, launcher: LauncherStore, ai: AIChatStore, plugin: PluginStore) {
+    private static func previewStores() -> (directory: URL, isolated: IsolatedDefaults, paste: PasteStore, launcher: LauncherStore, ai: AIChatStore, plugin: PluginStore) {
         // 预览只能用合成数据 + 临时目录，绝不读取用户真实数据（避免把对话/路径写进仓库图片）。
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("toolbox-preview-\(UUID().uuidString)", isDirectory: true)
@@ -1834,11 +2569,13 @@ enum SelfTest {
                 ai.finishMessage(in: id, id: messageID, status: .completed)
             }
         }
+        let isolated = IsolatedDefaults("preview")
         let plugin = PluginStore(
             directory: dir.appendingPathComponent("plugins", isDirectory: true),
-            observesChanges: false
+            observesChanges: false,
+            defaults: isolated.defaults
         )
-        return (paste, launcher, ai, plugin)
+        return (dir, isolated, paste, launcher, ai, plugin)
     }
 
     @MainActor
@@ -1852,7 +2589,7 @@ enum SelfTest {
         custom: CustomThemeConfig = .default,
         searching: Bool = false,
         query: String = ""
-    ) {
+    ) -> Int {
         let theme = ThemeTokens.tokens(
             for: kind,
             custom: custom,
@@ -1870,6 +2607,7 @@ enum SelfTest {
         model.searchQuery = query
 
         let previewData = previewStores()
+        defer { try? FileManager.default.removeItem(at: previewData.directory) }
         let (paste, launcher) = (previewData.paste, previewData.launcher)
         let aiStore = previewData.ai
         let pluginStore = previewData.plugin
@@ -1895,20 +2633,23 @@ enum SelfTest {
         .frame(width: theme.panelSize.width + 56, height: theme.panelSize.height + 56)
         .environment(\.colorScheme, dark ? .dark : .light)
 
-        writePNG(
+        let written = writePNG(
             content,
             name: name,
             size: CGSize(width: theme.panelSize.width + 56, height: theme.panelSize.height + 56)
         )
+        return written ? 0 : 1
     }
 
 
     @MainActor
-    private static func renderPluginPreview() {
+    private static func renderPluginPreview() -> Int {
         let theme = ThemeTokens.tokens(for: .frosted)
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("toolbox-plugin-preview-\(UUID().uuidString)", isDirectory: true)
-        let store = PluginStore(directory: dir, observesChanges: false)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let isolated = IsolatedDefaults("plugin-preview")
+        let store = PluginStore(directory: dir, observesChanges: false, defaults: isolated.defaults)
         let json = #"""
         {
           "schemaVersion": 1,
@@ -1929,10 +2670,15 @@ enum SelfTest {
           ]
         }
         """#
-        guard (try? installTestPackage(json: json, store: store)) != nil else { return }
+        guard (try? installTestPackage(json: json, store: store)) != nil else {
+            print("[selftest] plugin preview: install failed -> FAIL")
+            return 1
+        }
 
         let previewData = previewStores()
+        defer { try? FileManager.default.removeItem(at: previewData.directory) }
         let alarmStore = AlarmStore(loadsFromDisk: false)
+        var failures = 0
 
         func render(_ model: PanelModel, name: String) {
             let content = ZStack {
@@ -1953,11 +2699,12 @@ enum SelfTest {
                 .shadow(color: .black.opacity(0.24), radius: 18, y: 9)
             }
             .frame(width: theme.panelSize.width + 56, height: theme.panelSize.height + 56)
-            writePNG(
+            let written = writePNG(
                 content,
                 name: name,
                 size: CGSize(width: theme.panelSize.width + 56, height: theme.panelSize.height + 56)
             )
+            if !written { failures += 1 }
         }
 
         let home = PanelModel()
@@ -1968,9 +2715,10 @@ enum SelfTest {
         runner.themeKind = .frosted
         runner.activePluginID = "com.example.hello"
         render(runner, name: "preview-plugin-runner.png")
+        return failures
     }
     @MainActor
-    private static func renderMarkdownPreview() {
+    private static func renderMarkdownPreview() -> Int {
         let theme = ThemeTokens.tokens(for: .frosted)
         let sample = """
         ## 文本模板怎么用
@@ -2018,11 +2766,11 @@ enum SelfTest {
         }
         .frame(width: 420, height: 560)
 
-        writePNG(content, name: "preview-markdown.png", size: CGSize(width: 420, height: 560))
+        return writePNG(content, name: "preview-markdown.png", size: CGSize(width: 420, height: 560)) ? 0 : 1
     }
 
     @MainActor
-    private static func renderAlarmPopupPreview() {
+    private static func renderAlarmPopupPreview() -> Int {
         var background = AlarmBackground(kind: .gradient, topHex: "FF9A7B", bottomHex: "F0568C")
         background.kind = .gradient
         let config = AlarmPopupConfiguration(
@@ -2052,11 +2800,11 @@ enum SelfTest {
         }
         .frame(width: 460, height: 440)
 
-        writePNG(content, name: "preview-alarm-popup.png", size: CGSize(width: 460, height: 440))
+        return writePNG(content, name: "preview-alarm-popup.png", size: CGSize(width: 460, height: 440)) ? 0 : 1
     }
 
     @MainActor
-    private static func renderAlarmEditorPreview() {
+    private static func renderAlarmEditorPreview() -> Int {
         let store = AlarmStore(loadsFromDisk: false)
         store.fillSamplesForPreview()
 
@@ -2066,15 +2814,17 @@ enum SelfTest {
         scheduled.background = AlarmBackground(kind: .gradient, topHex: "FF9A7B", bottomHex: "F0568C")
         scheduled.soundMode = .periodic
         scheduled.soundPreset = "Glass"
-        renderAlarmEditor(sample: scheduled, height: 516, expandPresets: false, name: "preview-alarm-editor.png")
-        renderAlarmEditor(sample: scheduled, height: 900, expandPresets: false, name: "preview-alarm-editor-scheduled.png")
+        var failures = 0
+        failures += renderAlarmEditor(sample: scheduled, height: 516, expandPresets: false, name: "preview-alarm-editor.png")
+        failures += renderAlarmEditor(sample: scheduled, height: 900, expandPresets: false, name: "preview-alarm-editor-scheduled.png")
 
         var countdown = store.sortedAlarms.last ?? Alarm()
         countdown.mode = .countdown
         countdown.countdownSeconds = 300
         countdown.background = AlarmBackground(kind: .gradient, topHex: "6FB8FF", bottomHex: "8B5CF6")
         countdown.soundPreset = "Ping"
-        renderAlarmEditor(sample: countdown, height: 1240, expandPresets: true, name: "preview-alarm-editor-long.png")
+        failures += renderAlarmEditor(sample: countdown, height: 1240, expandPresets: true, name: "preview-alarm-editor-long.png")
+        return failures
     }
 
     @MainActor
@@ -2083,7 +2833,7 @@ enum SelfTest {
         height: CGFloat,
         expandPresets: Bool,
         name: String
-    ) {
+    ) -> Int {
         let theme = ThemeTokens.tokens(for: .frosted)
         let store = AlarmStore(loadsFromDisk: false)
         store.fillSamplesForPreview()
@@ -2144,11 +2894,11 @@ enum SelfTest {
         }
         .frame(width: 432, height: height + 56)
 
-        writePNG(content, name: name, size: CGSize(width: 432, height: height + 56))
+        return writePNG(content, name: name, size: CGSize(width: 432, height: height + 56)) ? 0 : 1
     }
 
     @MainActor
-    private static func renderBallPreview(theme kind: ThemeKind, name: String, shadow: Bool) {
+    private static func renderBallPreview(theme kind: ThemeKind, name: String, shadow: Bool) -> Int {
         let theme = ThemeTokens.tokens(for: kind)
         let ball = ZStack {
             PreviewWallpaper(dark: false)
@@ -2162,7 +2912,7 @@ enum SelfTest {
         }
         .frame(width: 140, height: 140)
 
-        writePNG(ball, name: name, size: CGSize(width: 140, height: 140))
+        return writePNG(ball, name: name, size: CGSize(width: 140, height: 140)) ? 0 : 1
     }
 
     /// 预览壁纸：模拟桌面，让玻璃 / 半透明效果能看出来。
@@ -2238,14 +2988,15 @@ enum SelfTest {
     }
 
     @MainActor
-    private static func writeImage(_ image: NSImage, name: String) {
+    @discardableResult
+    private static func writeImage(_ image: NSImage, name: String) -> Bool {
         guard
             let tiff = image.tiffRepresentation,
             let bitmap = NSBitmapImageRep(data: tiff),
             let png = bitmap.representation(using: .png, properties: [:])
         else {
-            print("[selftest] WARN: preview encode failed for \(name)")
-            return
+            print("[selftest] preview encode failed for \(name) -> FAIL")
+            return false
         }
         let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
             .appendingPathComponent(".build/previews", isDirectory: true)
@@ -2254,16 +3005,18 @@ enum SelfTest {
         do {
             try png.write(to: url)
             print("[selftest] preview written: \(url.lastPathComponent) \(bitmap.pixelsWide)x\(bitmap.pixelsHigh)")
+            return true
         } catch {
-            print("[selftest] WARN: preview write failed: \(error)")
+            print("[selftest] preview write failed: \(name): \(error) -> FAIL")
+            return false
         }
     }
 
     @MainActor
-    private static func writePNG<Content: View>(_ content: Content, name: String, size: CGSize) {
+    @discardableResult
+    private static func writePNG<Content: View>(_ content: Content, name: String, size: CGSize) -> Bool {
         if let image = snapshot(content, size: size) {
-            writeImage(image, name: name)
-            return
+            return writeImage(image, name: name)
         }
 
         let renderer = ImageRenderer(content: content)
@@ -2274,8 +3027,8 @@ enum SelfTest {
             let bitmap = NSBitmapImageRep(data: tiff),
             let png = bitmap.representation(using: .png, properties: [:])
         else {
-            print("[selftest] WARN: preview render failed for \(name)")
-            return
+            print("[selftest] preview render failed for \(name) -> FAIL")
+            return false
         }
         let directory = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
             .appendingPathComponent(".build/previews", isDirectory: true)
@@ -2284,8 +3037,10 @@ enum SelfTest {
         do {
             try png.write(to: url)
             print("[selftest] preview written: \(url.lastPathComponent)")
+            return true
         } catch {
-            print("[selftest] WARN: preview write failed: \(error)")
+            print("[selftest] preview write failed: \(name): \(error) -> FAIL")
+            return false
         }
     }
 }

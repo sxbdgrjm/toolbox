@@ -5,7 +5,7 @@
 ## 1. 版本与构建
 
 1. 改 `VERSION`（x.y.z），同步 `CHANGELOG.md`、README 的版本/下载表/路线图；
-2. 如果 Agent/helper 代码或 Info 有变更，同步 `Apps/ToolboxAgent/Info.plist` 的版本与 build；只改主 App 时不要改 helper Info；
+2. 版本号 / 构建号只有 `VERSION` 一个来源：`build-main.sh` 与 `build-agent.sh` 会把产物里两份 `Info.plist` 的 `CFBundleShortVersionString` 与 `CFBundleVersion` 都写成 `VERSION` 的点分版本（如 `4.0.9`），`build-app.sh` 再兜底写一次主 App；两份源 `Info.plist` 保持与 `VERSION` 同步即可（Xcode 构建直接使用源 plist）。`CFBundleVersion` 不再使用 `409` 这类手工数字，也不再用 `major*10000+minor*100+patch`（`4.1.100` 会与 `4.2.0` 碰撞）；
 3. 构建并自检：
 
 ```bash
@@ -32,6 +32,7 @@ codesign -d -r- build/Toolbox.app/Contents/Library/Helper/ToolboxAgent.app
 
 ```bash
 # 见 tools/make_update_package.py 的 --payload 结构；输出到临时目录，不要提交 git
+# --build 仅作为历史元数据保留（可选），不再决定 CFBundleVersion；构建号统一取 VERSION 的点分版本。
 python3 tools/make_update_package.py --version 4.0.5 --name "Toolbox 4.0.5" \
   --payload /tmp/payload-4.0.5 --build 405 --min-version 4.0.0 \
   --out /tmp/Toolbox-4.0.5.toolboxupdate.zip

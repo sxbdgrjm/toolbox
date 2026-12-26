@@ -24,6 +24,12 @@ struct PasteModuleView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if store.loadWarning != nil {
+                loadWarningBanner
+                    .padding(.horizontal, 12)
+                    .padding(.top, 10)
+            }
+
             editor
                 .padding(.horizontal, 12)
                 .padding(.top, 10)
@@ -35,6 +41,41 @@ struct PasteModuleView: View {
 
             templateList
         }
+        .onChange(of: store.templates) { _, templates in
+            // R3-13：数据被导入替换后，原编辑目标可能已不存在，主动退出编辑态避免“已更新”假成功。
+            if let editingID, !templates.contains(where: { $0.id == editingID }) {
+                self.editingID = nil
+                titleFocused = false
+                onNotify("原模板已不存在，已切换为新建")
+            }
+            if let expandedID, !templates.contains(where: { $0.id == expandedID }) {
+                self.expandedID = nil
+            }
+        }
+    }
+
+    /// R3-15：数据文件异常 / 版本过高时的可见提示（含损坏备份文件名），避免静默回退种子数据。
+    private var loadWarningBanner: some View {
+        HStack(alignment: .top, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 10))
+                .foregroundStyle(Color(hex: 0xFF9F0A))
+                .padding(.top, 1)
+            Text(store.loadWarning ?? "")
+                .font(.system(size: 10, design: theme.fontDesign))
+                .foregroundStyle(theme.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button("知道了") {
+                store.dismissLoadWarning()
+            }
+            .buttonStyle(.plain)
+            .font(.system(size: 9.5, weight: .medium))
+            .foregroundStyle(theme.accent)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .cardSurface(theme, radius: 10)
     }
 
     // MARK: 新建 / 编辑
@@ -230,13 +271,22 @@ struct PasteModuleView: View {
     private func save() {
         guard canSave else { return }
         if let editingID {
-            store.update(id: editingID, title: editorTitle, content: editorText, group: editorGroup)
-            onNotify("已更新模板")
+            if store.update(id: editingID, title: editorTitle, content: editorText, group: editorGroup) {
+                onNotify("已更新模板")
+                resetEditor()
+            } else {
+                // 目标 id 已不存在（例如导入替换了列表）：不报假成功，保留草稿并切回新建。
+                self.editingID = nil
+                onNotify("原模板已不存在，未更新；可再次保存为新模板")
+            }
         } else {
-            store.add(title: editorTitle, content: editorText, group: editorGroup)
-            onNotify("已保存模板")
+            if store.add(title: editorTitle, content: editorText, group: editorGroup) != nil {
+                onNotify("已保存模板")
+                resetEditor()
+            } else {
+                onNotify("内容为空，未保存")
+            }
         }
-        resetEditor()
     }
 
     private func startEdit(_ template: TextTemplate) {
@@ -248,9 +298,9 @@ struct PasteModuleView: View {
     }
 
     private func delete(_ template: TextTemplate) {
-        store.delete(id: template.id)
+        let deleted = store.delete(id: template.id)
         if editingID == template.id { resetEditor() }
-        onNotify("已删除模板")
+        onNotify(deleted ? "已删除模板" : "模板已不存在，未删除")
     }
 
     private func copy(_ text: String) {

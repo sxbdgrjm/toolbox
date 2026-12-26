@@ -78,6 +78,11 @@ struct LauncherEntry: Identifiable, Codable, Hashable {
 /// 快速启动项的本地持久化（JSON，原子写）。
 final class LauncherStore: ObservableObject {
     @Published var entries: [LauncherEntry] = []
+    /// R3-15 / P3-03：数据文件异常或版本过高时的可见提示（不再静默回退种子数据）。
+    @Published private(set) var loadWarning: String?
+
+    /// 运行中的共享实例（未指定 fileURL 的正式实例）；导出快照 / 导入后同步使用（C01-05）。
+    static weak var current: LauncherStore?
 
     /// 未指定 fileURL 时使用的数据文件位置（导出/导入与自检共用）。
     static var dataFileURL: URL {
@@ -96,6 +101,8 @@ final class LauncherStore: ObservableObject {
     private let fileURLOverride: URL?
     /// 数据导入完成后重新读取磁盘，避免运行中的面板继续持有旧数组。
     private var importObserver: NSObjectProtocol?
+    /// 原文件因版本过高或备份失败而必须保留时置 true，禁止后续 persist 覆盖它。
+    @Published private(set) var isReadOnly = false
 
     private var fileURL: URL {
         fileURLOverride ?? Self.dataFileURL
@@ -103,6 +110,9 @@ final class LauncherStore: ObservableObject {
 
     init(fileURL: URL? = nil) {
         fileURLOverride = fileURL
+        if fileURL == nil {
+            Self.current = self
+        }
         load()
         importObserver = NotificationCenter.default.addObserver(
             forName: ToolboxDataTransfer.importAppliedNotification,
@@ -152,26 +162,58 @@ final class LauncherStore: ObservableObject {
     }
 
     func touch(id: UUID) {
+        guard !isReadOnly else { return }
         guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
         entries[index].lastUsedAt = Date()
         persist()
     }
 
     func load() {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+        switch StoreFile.loadResult([LauncherEntry].self, from: fileURL) {
+        case .missing:
             entries = Self.seeds
-            return
-        }
-        if let loaded = StoreFile.load([LauncherEntry].self, from: fileURL) {
+            loadWarning = nil
+            isReadOnly = false
+        case .loaded(let loaded):
             entries = loaded
+            loadWarning = nil
+            isReadOnly = false
             persist() // 旧格式顺手升级
-        } else {
-            StoreFile.recoverCorrupt(fileURL, label: "LauncherStore")
-            entries = Self.seeds
+        case .unsupportedVersion(let version):
+            // P3-03：未来版本的数据只读拒绝，不改名、不覆盖、不写盘。
+            entries = []
+            isReadOnly = true
+            loadWarning = "快捷方式数据由更高版本（schema \(version)）写入，当前版本无法读取；原文件未改动，请升级工具箱后再试。"
+        case .corrupt:
+            do {
+                let backup = try StoreFile.recoverCorrupt(fileURL, label: "LauncherStore")
+                entries = Self.seeds
+                isReadOnly = false
+                if let backup {
+                    loadWarning = "快捷方式数据文件异常，已备份为 \(backup.lastPathComponent) 并回退为默认站点；原数据可从该备份手动恢复。"
+                } else {
+                    loadWarning = "快捷方式数据文件异常，已回退为默认站点；未找到可恢复的原文件。"
+                }
+            } catch {
+                // 备份失败：保留原文件，不清空、不写盘，避免下一次保存覆盖。
+                entries = []
+                isReadOnly = true
+                loadWarning = "快捷方式数据文件异常且备份失败，已保留原文件未覆盖；请先手动备份数据文件后再重试。"
+            }
         }
     }
 
+    /// 用户确认提示后收起提示；不改动数据文件。
+    func dismissLoadWarning() {
+        guard !isReadOnly else { return }
+        loadWarning = nil
+    }
+
     func persist() {
+        guard !isReadOnly else {
+            NSLog("LauncherStore: persist skipped, data file is read-only (newer schema or failed backup)")
+            return
+        }
         do {
             try StoreFile.save(entries, to: fileURL)
         } catch {
@@ -180,7 +222,8 @@ final class LauncherStore: ObservableObject {
     }
 
     @discardableResult
-    func add(name: String, target: String, group: String? = nil) -> LauncherEntry {
+    func add(name: String, target: String, group: String? = nil) -> LauncherEntry? {
+        guard !isReadOnly else { return nil }
         let entry = LauncherEntry(
             name: name,
             target: target,
@@ -191,20 +234,29 @@ final class LauncherStore: ObservableObject {
         return entry
     }
 
-    /// 编辑已有项：名称 / 目标 / 分组都可改（目标仍是字符串）。
-    func update(id: UUID, name: String, target: String, group: String? = nil) {
-        guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
+    /// 编辑已有项：返回是否真的找到并更新了目标项（R3-13 同类静默失败修正）。
+    @discardableResult
+    func update(id: UUID, name: String, target: String, group: String? = nil) -> Bool {
+        guard !isReadOnly else { return false }
+        guard let index = entries.firstIndex(where: { $0.id == id }) else { return false }
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedTarget = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedTarget.isEmpty else { return false }
         entries[index].name = trimmedName.isEmpty ? trimmedTarget : trimmedName
         entries[index].target = trimmedTarget
         entries[index].group = LauncherEntry.normalizedGroup(group)
         persist()
+        return true
     }
 
-    func delete(id: UUID) {
+    /// 返回是否真的删除了目标项。
+    @discardableResult
+    func delete(id: UUID) -> Bool {
+        guard !isReadOnly else { return false }
+        guard entries.contains(where: { $0.id == id }) else { return false }
         entries.removeAll { $0.id == id }
         persist()
+        return true
     }
 
     /// 数据导入：整体替换启动项文件。运行中的 store 通过通知自行 reload。

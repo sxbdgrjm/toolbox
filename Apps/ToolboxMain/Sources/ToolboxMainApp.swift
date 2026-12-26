@@ -146,41 +146,179 @@ final class AIKeyStatusTracker: ObservableObject {
     }
 }
 
+/// 监听悬浮窗侧保存的 AI 配置变更（P2-07），让主设置页刷新而不是用旧草稿反向覆盖。
+final class AIConfigRevisionTracker: ObservableObject {
+    @Published private(set) var revision = 0
+    private var observer: NSObjectProtocol?
+
+    init() {
+        observer = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name(SharedKeys.aiConfigChangedNotification),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            DispatchQueue.main.async { self?.revision += 1 }
+        }
+    }
+
+    deinit {
+        if let observer { DistributedNotificationCenter.default().removeObserver(observer) }
+    }
+}
+
+/// C07-08：读取 Agent 回读的 SMAppService 真实状态，设置页不再只显示“期望开关”。
+final class LaunchAtLoginStatusTracker: ObservableObject {
+    @Published private(set) var note = ""
+    private var observer: NSObjectProtocol?
+
+    init() {
+        let defaults = UserDefaults(suiteName: SharedKeys.suiteName)
+        note = Self.note(from: defaults)
+        observer = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("local.toolbox.launchAtLoginStatusChanged"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            let d = UserDefaults(suiteName: SharedKeys.suiteName)
+            DispatchQueue.main.async { self?.note = Self.note(from: d) }
+        }
+    }
+
+    private static func note(from defaults: UserDefaults?) -> String {
+        guard let defaults else { return "" }
+        let actual = defaults.string(forKey: "launchAtLogin.actual") ?? ""
+        let error = defaults.string(forKey: "launchAtLogin.error") ?? ""
+        if !error.isEmpty { return "系统登录项操作失败：\(error)" }
+        switch actual {
+        case "enabled": return "系统登录项：已生效"
+        case "requiresApproval": return "系统登录项：等待在 系统设置 → 通用 → 登录项 中批准"
+        case "notFound": return "系统登录项：当前 App 尚未注册（请从 /Applications 运行）"
+        default: return ""
+        }
+    }
+
+    deinit {
+        if let observer { DistributedNotificationCenter.default().removeObserver(observer) }
+    }
+}
+
 // MARK: - 数据导出 / 导入桥（设置页 ↔ 常驻 Agent）
 
-/// 与 Agent 侧 `ExportService.swift` 的通知契约；两侧字符串必须保持一致。
+@objc(ToolboxDataTransferXPCProtocol)
+protocol ToolboxDataTransferXPCProtocol: NSObjectProtocol {
+    func exportData(toPath path: String, requestID: String, reply: @escaping (Bool, String, String) -> Void)
+    func importData(fromPath path: String, requestID: String, reply: @escaping (Bool, String, String) -> Void)
+}
+
+/// 与 Agent 侧 `ExportService.swift` 的 NSXPC 契约；两侧通知名/方法签名必须保持一致。
+/// 发现只传匿名 listener endpoint；操作参数与回执全部走带 code-signing requirement 的 XPC 连接。
 enum DataTransferBridge {
-    static let exportRequest = "local.toolbox.dataTransfer.exportRequest"
-    static let importRequest = "local.toolbox.dataTransfer.importRequest"
-    static let result = "local.toolbox.dataTransfer.result"
-    static let requestIDKey = "requestID"
-    static let pathKey = "path"
-    static let okKey = "ok"
-    static let messageKey = "message"
+    static let discoverNotification = Notification.Name("local.toolbox.dataTransfer.discover")
+    static let listenerReadyNotification = Notification.Name("local.toolbox.dataTransfer.listenerReady")
+    static let endpointKey = "endpoint"
+    static let endpointVersionKey = "version"
+    static let endpointVersion = 1
+    static let maxEndpointBytes = 64 * 1024
+    static let agentRequirement = "identifier \"local.toolbox.agent\""
 
     /// 开机自动启动：写共享 defaults，Agent 监听该键变化后注册 / 注销登录项。
     static let launchAtLoginKey = "launchAtLogin"
     static let launchAtLoginChanged = "local.toolbox.launchAtLoginChanged"
 
-    /// 把导出 / 导入任务交给 Agent；Agent 没在跑时先把它拉起来（短暂等待监听器就绪）。
+    /// 通过带来源校验的 XPC 请求 Agent 执行导出 / 导入；completion 一定在主线程回调。
     static func request(
-        _ notification: String,
+        isImport: Bool,
         path: String,
         requestID: String,
-        completion: @escaping (Bool) -> Void
+        completion: @escaping (_ ok: Bool, _ message: String, _ echoedRequestID: String) -> Void
     ) {
-        ensureAgentRunning { ready in
-            guard ready else {
-                completion(false)
+        // 只用于发现：先确保 Agent 在跑，再发 discover 等它广播 endpoint。
+        PanelLauncher.ensureAgentRunning(timeout: 8) { ready in
+            DispatchQueue.main.async {
+                guard ready else {
+                    completion(false, "悬浮窗未运行，操作未完成；请先启动悬浮窗后重试", requestID)
+                    return
+                }
+                connectAndRequest(isImport: isImport, path: path, requestID: requestID, completion: completion)
+            }
+        }
+    }
+
+    private static func connectAndRequest(
+        isImport: Bool,
+        path: String,
+        requestID: String,
+        completion: @escaping (Bool, String, String) -> Void
+    ) {
+        var observer: NSObjectProtocol?
+        var finished = false
+        var connection: NSXPCConnection?
+        let finish: (Bool, String) -> Void = { ok, message in
+            guard !finished else { return }
+            finished = true
+            if let observer { DistributedNotificationCenter.default().removeObserver(observer) }
+            connection?.invalidate()
+            DispatchQueue.main.async { completion(ok, message, requestID) }
+        }
+
+        observer = DistributedNotificationCenter.default().addObserver(
+            forName: listenerReadyNotification,
+            object: nil,
+            queue: .main
+        ) { note in
+            guard !finished, let userInfo = note.userInfo,
+                  (userInfo[endpointVersionKey] as? Int) == endpointVersion,
+                  let data = userInfo[endpointKey] as? Data,
+                  data.count <= maxEndpointBytes
+            else { return }
+            guard let endpoint = try? NSKeyedUnarchiver.unarchivedObject(
+                ofClass: NSXPCListenerEndpoint.self,
+                from: data
+            ) else {
+                finish(false, "悬浮窗返回的监听端点无效")
                 return
             }
-            DistributedNotificationCenter.default().postNotificationName(
-                Notification.Name(notification),
-                object: nil,
-                userInfo: [requestIDKey: requestID, pathKey: path],
-                deliverImmediately: true
-            )
-            completion(true)
+            if let currentObserver = observer {
+                DistributedNotificationCenter.default().removeObserver(currentObserver)
+                observer = nil
+            }
+
+            let conn = NSXPCConnection(listenerEndpoint: endpoint)
+            conn.remoteObjectInterface = NSXPCInterface(with: ToolboxDataTransferXPCProtocol.self)
+            conn.setCodeSigningRequirement(agentRequirement)
+            conn.invalidationHandler = { finish(false, "与悬浮窗的连接中断") }
+            conn.interruptionHandler = { finish(false, "与悬浮窗的连接中断") }
+            connection = conn
+            let proxy = conn.remoteObjectProxyWithErrorHandler { error in
+                finish(false, "连接悬浮窗失败：\(error.localizedDescription)")
+            }
+            guard let service = proxy as? ToolboxDataTransferXPCProtocol else {
+                finish(false, "悬浮窗 XPC 接口不匹配")
+                return
+            }
+            conn.resume()
+            let reply: (Bool, String, String) -> Void = { ok, message, echoed in
+                if echoed != requestID {
+                    finish(false, "悬浮窗回执编号不匹配，已忽略")
+                } else {
+                    finish(ok, message)
+                }
+            }
+            if isImport {
+                service.importData(fromPath: path, requestID: requestID, reply: reply)
+            } else {
+                service.exportData(toPath: path, requestID: requestID, reply: reply)
+            }
+        }
+
+        DistributedNotificationCenter.default().postNotificationName(
+            discoverNotification,
+            object: nil,
+            userInfo: nil,
+            deliverImmediately: true
+        )
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+            finish(false, "悬浮窗没有响应，请确认悬浮窗正在运行后重试")
         }
     }
 
@@ -192,86 +330,23 @@ enum DataTransferBridge {
             deliverImmediately: true
         )
     }
-
-    private static func ensureAgentRunning(
-        timeout: TimeInterval = 8,
-        completion: @escaping (Bool) -> Void
-    ) {
-        if PanelLauncher.isAgentRunning {
-            completion(true)
-            return
-        }
-        guard let url = agentAppURL else {
-            completion(false)
-            return
-        }
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = false
-        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { _, error in
-            DispatchQueue.main.async {
-                guard error == nil else {
-                    completion(false)
-                    return
-                }
-                pollAgentStart(deadline: Date().addingTimeInterval(timeout), completion: completion)
-            }
-        }
-    }
-
-    private static func pollAgentStart(deadline: Date, completion: @escaping (Bool) -> Void) {
-        if PanelLauncher.isAgentRunning {
-            // 进程注册早于 applicationDidFinishLaunching，等监听器就绪再发请求。
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { completion(true) }
-            return
-        }
-        guard Date() < deadline else {
-            completion(false)
-            return
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-            pollAgentStart(deadline: deadline, completion: completion)
-        }
-    }
-
-    private static var agentAppURL: URL? {
-        let candidates = [
-            Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("ToolboxAgent.app"),
-            URL(fileURLWithPath: "/Applications/ToolboxAgent.app"),
-            URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-                .appendingPathComponent("build/ToolboxAgent.app"),
-        ]
-        return candidates.first { FileManager.default.fileExists(atPath: $0.path) }
-    }
 }
 
-/// 导出 / 导入的进行中状态与结果提示：等待 Agent 回执，超时给出明确失败文案。
+/// 导出 / 导入的进行中状态与结果提示：等待 XPC 回执，超时给出明确失败文案。
 final class DataTransferStatus: ObservableObject {
     @Published private(set) var message = ""
     @Published private(set) var isBusy = false
     @Published private(set) var isError = false
 
-    private var observer: NSObjectProtocol?
     private var activeRequestID: String?
     private var timeoutWorkItem: DispatchWorkItem?
 
-    init() {
-        observer = DistributedNotificationCenter.default().addObserver(
-            forName: Notification.Name(DataTransferBridge.result),
-            object: nil,
-            queue: .main
-        ) { [weak self] note in
-            self?.handleResult(note)
-        }
-    }
-
     deinit {
-        if let observer {
-            DistributedNotificationCenter.default().removeObserver(observer)
-        }
         timeoutWorkItem?.cancel()
     }
 
     func begin(requestID: String, label: String) {
+        guard !isBusy else { return }
         activeRequestID = requestID
         isBusy = true
         isError = false
@@ -282,7 +357,7 @@ final class DataTransferStatus: ObservableObject {
             self.complete(message: "悬浮窗没有响应，请确认悬浮窗正在运行后重试", ok: false)
         }
         timeoutWorkItem = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: item)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: item)
     }
 
     func fail(_ text: String) {
@@ -290,14 +365,10 @@ final class DataTransferStatus: ObservableObject {
         complete(message: text, ok: false)
     }
 
-    private func handleResult(_ note: Notification) {
-        let userInfo = note.userInfo ?? [:]
-        guard let requestID = userInfo[DataTransferBridge.requestIDKey] as? String,
-              requestID == activeRequestID
-        else { return }
-        let ok = (userInfo[DataTransferBridge.okKey] as? NSNumber)?.boolValue ?? false
-        let text = userInfo[DataTransferBridge.messageKey] as? String ?? (ok ? "操作完成" : "操作失败")
-        complete(message: text, ok: ok)
+    /// XPC 回执只在 requestID 仍是当前请求时生效；过期回执忽略。
+    func completeFromBridge(requestID: String, ok: Bool, message: String) {
+        guard requestID == activeRequestID else { return }
+        complete(message: message.isEmpty ? (ok ? "操作完成" : "操作失败") : message, ok: ok)
     }
 
     private func complete(message: String, ok: Bool) {
@@ -354,10 +425,13 @@ struct SettingsView: View {
     @StateObject private var pluginStore = PluginStore.shared
     @StateObject private var update = UpdateController()
     @State private var pluginStatus = ""
+    @State private var isImportingPlugin = false
     @State private var accessibilityRepairStatus = ""
     @State private var restartPromptShown = false
     @StateObject private var panelState = PanelStateTracker()
     @StateObject private var transfer = DataTransferStatus()
+    @StateObject private var aiConfigTracker = AIConfigRevisionTracker()
+    @StateObject private var loginStatusTracker = LaunchAtLoginStatusTracker()
 
     @State private var languageMode: AppLanguage = .system
     @State private var themeKind: ThemeKind = .frosted
@@ -414,6 +488,9 @@ struct SettingsView: View {
         }
         .onReceive(panelState.$revision) { _ in
             reloadAppearanceState()
+        }
+        .onReceive(aiConfigTracker.$revision) { _ in
+            reloadAIConfigFromDefaults()
         }
         .onChange(of: pluginStore.nativePluginChanged) { _, changed in
             guard changed, !restartPromptShown, !update.isUpdating else { return }
@@ -1044,6 +1121,7 @@ struct SettingsView: View {
                     SettingsGhostButton(title: "导入升级包…", symbol: "square.and.arrow.down") {
                         importPackageOrUpdate()
                     }
+                    .disabled(isImportingPlugin || update.isUpdating || update.isCheckingGitHub)
                 }
 
                 HStack(spacing: 8) {
@@ -1056,6 +1134,7 @@ struct SettingsView: View {
                         SettingsGhostButton(title: "检查 GitHub 更新", symbol: "arrow.down.circle") {
                             update.checkGitHubUpdate()
                         }
+                        .disabled(isImportingPlugin || update.isUpdating)
                     }
                     Spacer(minLength: 0)
                 }
@@ -1075,6 +1154,7 @@ struct SettingsView: View {
                         SettingsGhostButton(title: "回滚上一版", symbol: "arrow.uturn.backward") {
                             update.rollback()
                         }
+                        .disabled(isImportingPlugin || update.isUpdating || update.isCheckingGitHub)
                     }
                 }
 
@@ -1117,6 +1197,7 @@ struct SettingsView: View {
                     SettingsGhostButton(title: "导入插件 / 升级包…", symbol: "square.and.arrow.down") {
                         importPackageOrUpdate()
                     }
+                    .disabled(isImportingPlugin || update.isUpdating || update.isCheckingGitHub)
                     SettingsGhostButton(title: "打开目录", symbol: "folder") {
                         try? FileManager.default.createDirectory(
                             at: PluginStore.defaultDirectory,
@@ -1243,6 +1324,7 @@ struct SettingsView: View {
     }
 
     private func importPackageOrUpdate() {
+        guard !isImportingPlugin, !update.isUpdating, !update.isCheckingGitHub else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -1257,33 +1339,45 @@ struct SettingsView: View {
     }
 
     private func importZipPlugin(_ url: URL) {
-        do {
-            let prepared = try PluginPackage.prepare(from: url)
-            defer { PluginPackage.cleanup(prepared) }
-            var extra = [
-                "类型：zip 插件包",
-                "包内文件：\(prepared.fileCount) 个（\(ByteCountFormatter.string(fromByteCount: Int64(prepared.totalBytes), countStyle: .file))）",
-            ]
-            if let postInstall = prepared.manifest.postInstall {
-                extra.append("安装脚本：\(postInstall)（仅在完全信任时执行）")
+        guard !isImportingPlugin, !update.isUpdating, !update.isCheckingGitHub else { return }
+        isImportingPlugin = true
+        pluginStatus = "正在校验插件包…"
+        Task { @MainActor in
+            defer { self.isImportingPlugin = false }
+            do {
+                // C26-15：插件 zip 的解压与安全检查放后台，不阻塞设置窗口。
+                let prepared = try await Task.detached(priority: .userInitiated) {
+                    try PluginPackage.prepare(from: url)
+                }.value
+                defer { PluginPackage.cleanup(prepared) }
+                var extra = [
+                    "类型：zip 插件包",
+                    "包内文件：\(prepared.fileCount) 个（\(ByteCountFormatter.string(fromByteCount: Int64(prepared.totalBytes), countStyle: .file))）",
+                ]
+                if let postInstall = prepared.manifest.postInstall {
+                    extra.append("安装脚本：\(postInstall)（仅在完全信任时执行）")
+                }
+                if let native = prepared.manifest.native {
+                    extra.append("原生模块：\(native.modules.map(\.title).joined(separator: "、"))（dylib 会作为本机代码加载；插件崩溃会导致面板退出）")
+                }
+                guard let trusted = self.confirmPluginImport(prepared.manifest, extra: extra) else {
+                    self.pluginStatus = ""
+                    return
+                }
+                if prepared.manifest.native != nil, !trusted {
+                    self.pluginStatus = "原生插件需要完全信任，未安装"
+                    return
+                }
+                let installed = try self.pluginStore.installPreparedPackage(prepared)
+                self.finishImport(installed, trusted: trusted)
+                if trusted, let postInstall = installed.postInstall {
+                    self.runPostInstallScript(postInstall, pluginID: installed.id)
+                } else if !trusted, installed.postInstall != nil {
+                    self.pluginStatus += "；安装脚本未执行（需要完全信任）"
+                }
+            } catch {
+                self.pluginStatus = "导入失败：\(error.localizedDescription)"
             }
-            if let native = prepared.manifest.native {
-                extra.append("原生模块：\(native.modules.map(\.title).joined(separator: "、"))（dylib 会作为本机代码加载；插件崩溃会导致面板退出）")
-            }
-            guard let trusted = confirmPluginImport(prepared.manifest, extra: extra) else { return }
-            if prepared.manifest.native != nil, !trusted {
-                pluginStatus = "原生插件需要完全信任，未安装"
-                return
-            }
-            let installed = try pluginStore.installPreparedPackage(prepared)
-            finishImport(installed, trusted: trusted)
-            if trusted, let postInstall = installed.postInstall {
-                runPostInstallScript(postInstall, pluginID: installed.id)
-            } else if !trusted, installed.postInstall != nil {
-                pluginStatus += "；安装脚本未执行（需要完全信任）"
-            }
-        } catch {
-            pluginStatus = "导入失败：\(error.localizedDescription)"
         }
     }
 
@@ -1332,7 +1426,11 @@ struct SettingsView: View {
         if !shortcuts.isEmpty {
             details.append("将运行快捷指令：\(shortcuts.joined(separator: "、"))")
         }
-        details.append("导入后默认停用，需在列表里手动启用。")
+        details.append(
+            pluginStore.predictedEnabledAfterInstall(manifest)
+                ? "导入后保留原启用状态（本次没有新增权限）。"
+                : "导入后默认停用，需在列表里手动启用。"
+        )
 
         let trustCheckbox = NSButton(
             checkboxWithTitle: "完全信任：放开文件路径 / 本机网络 / Shell 确认，并允许脚本修改宿主（高风险）",
@@ -1370,10 +1468,18 @@ struct SettingsView: View {
             "/usr/bin/env \(interpreter) \(PluginPackage.shellQuote(scriptURL.path))",
         ].joined(separator: " ")
         pluginStatus = "正在运行安装脚本：\(script)"
+        let generation = pluginStore.installationGeneration(for: pluginID)
         Task {
             let result = await PluginShellRunner.execute(command, workingDirectory: output, timeout: 120)
             let shouldResign = installed.manifest.resignHost == true
             await MainActor.run {
+                // C07-06：脚本运行期间插件可能被卸载/重装；旧脚本的结果不得影响新插件或再次重签宿主。
+                guard pluginStore.installationGeneration(for: pluginID) == generation,
+                      let current = pluginStore.plugin(id: pluginID),
+                      current.id == pluginID else {
+                    pluginStatus = "安装脚本执行期间插件已变更，已忽略旧脚本结果"
+                    return
+                }
                 var message: String
                 if result.timedOut {
                     message = "已导入，但安装脚本超过 120 秒被终止"
@@ -1426,10 +1532,13 @@ struct SettingsView: View {
     }
 
     private func resignHostApp() -> Bool {
-        guard runCodesign(["--force", "--deep", "--sign", "-", "--timestamp=none", HostPaths.appBundlePath]) else {
+        do {
+            try UpdateManager.signAppBundle(URL(fileURLWithPath: HostPaths.appBundlePath))
+            return true
+        } catch {
+            pluginStatus = "宿主重签失败：\(error.localizedDescription)"
             return false
         }
-        return runCodesign(["--verify", "--deep", "--strict", HostPaths.appBundlePath])
     }
 
     private func runCodesign(_ arguments: [String]) -> Bool {
@@ -1640,13 +1749,18 @@ struct SettingsView: View {
     }
 
     private func saveAISettings() {
-        guard AIConfig.setBaseURL(aiBaseURL) else {
-            aiStatus = "地址无效：需要 http(s)；非本机服务必须使用 https"
-            return
-        }
+        // C26-08：先校验全部字段，再统一写入，避免模型为空时 baseURL 已被半保存。
         let trimmedModel = aiModel.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedModel.isEmpty else {
             aiStatus = "请填写模型名"
+            return
+        }
+        guard let normalizedBaseURL = AIConfig.normalizedBaseURL(aiBaseURL) else {
+            aiStatus = "地址无效：需要 http(s)；非本机服务必须使用 https"
+            return
+        }
+        guard AIConfig.setBaseURL(normalizedBaseURL) else {
+            aiStatus = "地址无效：需要 http(s)；非本机服务必须使用 https"
             return
         }
         aiBaseURL = AIConfig.baseURL
@@ -1661,10 +1775,18 @@ struct SettingsView: View {
             aiWebSearch = false
         }
         aiStatus = "已保存"
-        DistributedNotificationCenter.default().post(
-            name: Notification.Name(SharedKeys.aiConfigChangedNotification),
-            object: nil
-        )
+        // 统一递增配置版本并广播，悬浮窗与主设置页互相同步（P2-07）。
+        AIConfig.commitConfigChange()
+    }
+
+    /// 悬浮窗侧保存了 AI 配置后刷新字段；若本页有未保存修改会被最新值覆盖，避免旧草稿反向覆盖新配置。
+    private func reloadAIConfigFromDefaults() {
+        let d = defaults ?? UserDefaults(suiteName: SharedKeys.suiteName)
+        aiBaseURL = d?.string(forKey: "ai.baseURL") ?? "https://api.deepseek.com"
+        aiModel = d?.string(forKey: "ai.model") ?? "deepseek-flash"
+        aiReasoning = d?.string(forKey: "ai.reasoning") ?? "high"
+        aiWebSearch = d?.object(forKey: "ai.webSearch") as? Bool ?? false
+        aiStatus = "已同步最新 AI 配置"
     }
 
     // MARK: 辅助功能授权
@@ -1688,7 +1810,9 @@ struct SettingsView: View {
                     }
                     Spacer(minLength: 8)
                     SettingsGhostButton(title: "打开系统设置", symbol: "gearshape") {
-                        Permissions.openAccessibilitySettings()
+                        if !Permissions.openAccessibilitySettings() {
+                            accessibilityRepairStatus = "无法自动打开系统设置；请手动前往 系统设置 → 隐私与安全性 → 辅助功能。"
+                        }
                     }
                     SettingsGhostButton(title: "修复授权…", symbol: "wrench.and.screwdriver") {
                         repairAccessibility()
@@ -1811,6 +1935,13 @@ struct SettingsView: View {
                     statusText = newValue ? "已开启开机自动启动" : "已关闭开机自动启动"
                 }
 
+                if !loginStatusTracker.note.isEmpty {
+                    Text(loginStatusTracker.note)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 Rectangle()
                     .fill(palette.divider)
                     .frame(height: 0.5)
@@ -1830,9 +1961,11 @@ struct SettingsView: View {
                     SettingsGhostButton(title: "导出数据…", symbol: "square.and.arrow.up") {
                         exportData()
                     }
+                    .disabled(transfer.isBusy)
                     SettingsGhostButton(title: "导入数据…", symbol: "square.and.arrow.down") {
                         importData()
                     }
+                    .disabled(transfer.isBusy)
                 }
 
                 if transfer.isBusy || !transfer.message.isEmpty {
@@ -1863,6 +1996,7 @@ struct SettingsView: View {
     // MARK: 导出 / 导入
 
     private func exportData() {
+        guard !transfer.isBusy else { return }
         let panel = NSSavePanel()
         panel.title = "导出工具箱数据"
         panel.prompt = "导出"
@@ -1872,19 +2006,16 @@ struct SettingsView: View {
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
+        guard !transfer.isBusy else { return }
         let requestID = UUID().uuidString
         transfer.begin(requestID: requestID, label: "导出")
-        DataTransferBridge.request(
-            DataTransferBridge.exportRequest,
-            path: url.path,
-            requestID: requestID
-        ) { ready in
-            guard !ready else { return }
-            transfer.fail("悬浮窗未运行，导出未完成；请先启动悬浮窗后重试")
+        DataTransferBridge.request(isImport: false, path: url.path, requestID: requestID) { ok, message, echoed in
+            transfer.completeFromBridge(requestID: echoed, ok: ok, message: message)
         }
     }
 
     private func importData() {
+        guard !transfer.isBusy else { return }
         let panel = NSOpenPanel()
         panel.title = "导入工具箱数据"
         panel.prompt = "导入"
@@ -1903,15 +2034,11 @@ struct SettingsView: View {
         alert.addButton(withTitle: "取消")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 
+        guard !transfer.isBusy else { return }
         let requestID = UUID().uuidString
         transfer.begin(requestID: requestID, label: "导入")
-        DataTransferBridge.request(
-            DataTransferBridge.importRequest,
-            path: url.path,
-            requestID: requestID
-        ) { ready in
-            guard !ready else { return }
-            transfer.fail("悬浮窗未运行，导入未完成；请先启动悬浮窗后重试")
+        DataTransferBridge.request(isImport: true, path: url.path, requestID: requestID) { ok, message, echoed in
+            transfer.completeFromBridge(requestID: echoed, ok: ok, message: message)
         }
     }
 

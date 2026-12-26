@@ -49,7 +49,9 @@ final class UpdateController: ObservableObject {
                 downloadDirectory = directory
                 let fileURL = try await GitHubUpdateService.download(update, to: directory)
                 self.isCheckingGitHub = false
-                self.importPackage(from: fileURL)
+                // C27-01：临时目录生命周期交给 importPackage 的后台 Task；这里不能再提前删除。
+                self.importPackage(from: fileURL, cleanupDirectory: directory)
+                downloadDirectory = nil
             } catch {
                 self.isCheckingGitHub = false
                 self.status = L10n.format("检查 GitHub 更新失败：%@", error.localizedDescription)
@@ -60,55 +62,85 @@ final class UpdateController: ObservableObject {
         }
     }
 
-    func importPackage(from url: URL) {
-        isUpdating = true
-        defer {
-            isUpdating = false
-            pluginStore.clearNativePluginChange()
+    func importPackage(from url: URL, cleanupDirectory: URL? = nil) {
+        guard !isUpdating, !isCheckingGitHub else {
+            // C28-03：提前返回时也要清理调用方交来的临时目录（如 GitHub 下载目录），避免泄漏。
+            if let cleanupDirectory { try? FileManager.default.removeItem(at: cleanupDirectory) }
+            return
         }
-        do {
-            let prepared = try UpdatePackage.prepare(from: url)
-            defer { UpdatePackage.cleanup(prepared) }
-            let plan = try manager.plan(for: prepared.manifest)
-            let choice = confirmInstall(plan)
-            guard choice != .cancel else {
-                status = L10n.t("已取消更新")
-                return
+        isUpdating = true
+        status = "正在校验升级包…"
+        Task { @MainActor [weak self] in
+            defer {
+                if let cleanupDirectory { try? FileManager.default.removeItem(at: cleanupDirectory) }
             }
-            let newState = try manager.apply(
-                prepared,
-                installPlugin: { [pluginStore] package in
-                    _ = try pluginStore.installPreparedPackage(package, preserveTrust: true)
-                },
-                removePlugin: { [pluginStore] id in
-                    try pluginStore.removeForUpdate(id: id)
-                },
-                refreshPlugins: { [pluginStore] in
-                    pluginStore.load()
+            guard let self else { return }
+            defer {
+                self.isUpdating = false
+                self.pluginStore.clearNativePluginChange()
+            }
+            do {
+                // C26-15：zip 解压、树检查、SHA-256 与 manifest 解析都放到后台，避免卡住设置窗口。
+                let prepared = try await Task.detached(priority: .userInitiated) {
+                    try UpdatePackage.prepare(from: url)
+                }.value
+                defer { UpdatePackage.cleanup(prepared) }
+                let plan = try self.manager.plan(for: prepared.manifest)
+                let choice = self.confirmInstall(plan)
+                guard choice != .cancel else {
+                    self.status = L10n.t("已取消更新")
+                    return
                 }
-            )
-            state = newState
-            refresh()
-            if choice == .andRestart {
-                AppRestart.restartHost()
-            } else {
-                status = L10n.format("已安装 v%@，重启后生效", plan.newVersion)
+                // C27-09：真正的写盘 / 跑插件安装 / 多轮重签也放到后台，避免冻结设置窗口。
+                self.status = L10n.format("正在安装 v%@ 并重新签名…", plan.newVersion)
+                let manager = self.manager
+                let pluginStore = self.pluginStore
+                let newState = try await Task.detached(priority: .userInitiated) {
+                    try manager.apply(
+                        prepared,
+                        installPlugin: { package in
+                            _ = try pluginStore.installPreparedPackage(package, preserveTrust: true)
+                        },
+                        removePlugin: { id in
+                            try pluginStore.removeForUpdate(id: id)
+                        },
+                        refreshPlugins: {
+                            pluginStore.load()
+                        },
+                        beginPluginBatch: {
+                            pluginStore.beginBatchUpdate()
+                        },
+                        endPluginBatch: {
+                            pluginStore.endBatchUpdate()
+                        }
+                    )
+                }.value
+                self.state = newState
+                self.refresh()
+                if choice == .andRestart {
+                    self.status = L10n.format("已安装 v%@，正在重启…", plan.newVersion)
+                    if !AppRestart.restartHost() {
+                        // C27-10：重启失败时不能停留在“正在校验/正在重启”，改为可行动的已安装状态。
+                        self.status = L10n.format("已安装 v%@，重启失败；请手动退出后重新打开", plan.newVersion)
+                    }
+                } else {
+                    self.status = L10n.format("已安装 v%@，重启后生效", plan.newVersion)
+                }
+            } catch {
+                self.status = error.localizedDescription
             }
-        } catch {
-            status = error.localizedDescription
         }
     }
 
     func rollback() {
-        isUpdating = true
-        defer {
-            isUpdating = false
-            pluginStore.clearNativePluginChange()
-        }
+        // C28-02：后台 apply / GitHub 检查期间禁止并发回滚（rollback 与 apply 会同时操作同一份 App/state/回滚目录）。
+        guard !isUpdating, !isCheckingGitHub else { return }
         guard let target = rollbackVersion else {
             status = L10n.t("当前没有可回滚的更新")
             return
         }
+        // C29-03：确认弹窗期间也占用 isUpdating，避免模态窗口打开期间有异步更新任务启动后并发进入回滚。
+        isUpdating = true
         var restart = false
         let alert = NSAlert()
         alert.messageText = L10n.format("回滚到 v%@？", target)
@@ -120,21 +152,38 @@ final class UpdateController: ObservableObject {
         switch alert.runModal() {
         case .alertFirstButtonReturn: restart = true
         case .alertSecondButtonReturn: restart = false
-        default: return
+        default:
+            isUpdating = false
+            return
         }
-        do {
-            let newState = try manager.rollback { [pluginStore] in
-                pluginStore.load()
+        status = L10n.format("正在回滚到 v%@…", target)
+        let manager = self.manager
+        let pluginStore = self.pluginStore
+        Task { @MainActor [weak self] in
+            defer {
+                self?.isUpdating = false
+                self?.pluginStore.clearNativePluginChange()
             }
-            state = newState
-            refresh()
-            if restart {
-                AppRestart.restartHost()
-            } else {
-                status = L10n.format("已回滚到 v%@，重启后生效", target)
+            do {
+                // C28-10：回滚涉及插件/迁移恢复与重签，放到后台，避免卡住设置窗口。
+                let newState = try await Task.detached(priority: .userInitiated) {
+                    try manager.rollback { pluginStore.load() }
+                }.value
+                guard let self else { return }
+                self.state = newState
+                self.refresh()
+                if restart {
+                    self.status = L10n.format("已回滚到 v%@，正在重启…", target)
+                    if !AppRestart.restartHost() {
+                        // C28-08：与 C27-10 对齐，回滚后重启失败也要给出可行动的状态。
+                        self.status = L10n.format("已回滚到 v%@，重启失败；请手动退出后重新打开", target)
+                    }
+                } else {
+                    self.status = L10n.format("已回滚到 v%@，重启后生效", target)
+                }
+            } catch {
+                self?.status = error.localizedDescription
             }
-        } catch {
-            status = error.localizedDescription
         }
     }
 

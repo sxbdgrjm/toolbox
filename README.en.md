@@ -21,7 +21,7 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 
 > Toolbox keeps templates, launcher entries, timers, alarms and chat history on your Mac. AI conversations and web search are sent only to the provider you configure, and only when you press Send.
 
-- **Current version**: **v4.0.9** (2026-12-20)
+- **Current version**: **v4.1.0** (2026-12-26, stable release)
 - **UI languages**: Simplified Chinese / English (Settings → Language; restart to apply)
 - **Tech stack**: Swift / SwiftUI / AppKit · macOS 14+ · Apple Silicon (arm64) · two processes (settings host + `LSUIElement` Agent)
 - **License**: [MIT](LICENSE) · **Changelog (Chinese)**: [CHANGELOG.md](CHANGELOG.md)
@@ -32,17 +32,26 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 
 ## Download
 
-**[Download the latest v4.0.9 release on GitHub](https://github.com/sxbdgrjm/toolbox/releases/latest)**
+**[Download the latest v4.1.0 release on GitHub](https://github.com/sxbdgrjm/toolbox/releases/latest)**
 
 | File | Purpose |
 |---|---|
-| `Toolbox-4.0.9-macOS-arm64.zip` | First install: unzip and move `Toolbox.app` to Applications |
-| `Toolbox-4.0.9.toolboxupdate.zip` | Update package: Settings → Version Management → Import update package |
+| `Toolbox-4.1.0-macOS-arm64.zip` | First install: unzip and move `Toolbox.app` to Applications |
+| `Toolbox-4.1.0.toolboxupdate.zip` | Update package: Settings → Version Management → Import update package |
 | `SHA256SUMS.txt` | SHA-256 checksums |
 
 **Requirements**: macOS 14 or later, Apple Silicon (arm64). The build is ad-hoc signed and not notarized. If Gatekeeper blocks the first launch, right-click `Toolbox.app` → **Open**, or use System Settings → Privacy & Security → **Open Anyway**.
 
 > Before the first auto-paste, enable **ToolboxAgent.app** (not `Toolbox.app`) in System Settings → Privacy & Security → Accessibility. Since v4.0.4 the helper uses a fixed `identifier "local.toolbox.agent"` designated requirement; if permission was broken, use Settings → Accessibility → **Repair permission…**.
+
+> **Ad-hoc signing boundary**: without an Apple Developer certificate, the main app / helper and XPC listener can only verify `identifier "local.toolbox.main"` / `"local.toolbox.agent"` (C25-06). Any locally ad-hoc-signed program with the same bundle ID can satisfy this requirement; only install releases from this project's GitHub Releases. For stronger isolation, use a fixed signing certificate or add audit-token / PID checks to local IPC.
+
+### What's new in v4.1.0
+
+- Ships the consolidated audit and security fixes: update transactions and rollback, plugin and credential isolation, XPC export/import validation, alarm notification reconciliation, AI response/web-search limits, and build/install hardening;
+- Fixes 134 of the 136 audited issue groups (R2-06 ad-hoc update-signing risk is accepted for this open-source build; C14-02 was rechecked as n/a), plus multi-round C25–C29 review fixes;
+- The update package includes both the main app and embedded helper (with both `en.lproj` resources); SelfTest now covers 35 regression checks;
+- See [CHANGELOG.md](CHANGELOG.md) and [docs/AUDIT-2026-12-26-FIX.md](docs/AUDIT-2026-12-26-FIX.md) for details.
 
 ## In-app updates
 
@@ -50,7 +59,7 @@ Since **v4.0.5**, Settings → Version Management → **Check GitHub Updates** r
 
 - If you are already on the latest version, Toolbox shows **“You’re up to date”** with the current version (since v4.0.6).
 - Requires access to `api.github.com` / `github.com`. Without GitHub login you are subject to the anonymous API rate limit; if it fails, import the update package manually.
-- Versions **4.0.4 and earlier** do not have the update button yet: manually import `Toolbox-4.0.9.toolboxupdate.zip` once. From 4.0.5 onward, updates can be checked inside the app.
+- Versions **4.0.4 and earlier** do not have the update button yet: manually import `Toolbox-4.1.0.toolboxupdate.zip` once. From 4.0.5 onward, updates can be checked inside the app.
 - The release process is documented in [docs/RELEASE.md](docs/RELEASE.md); local build artifacts are removed after upload.
 
 ## Features
@@ -106,7 +115,7 @@ MyPlugin.zip
 3. Settings → **Plugins** → **Import plugin package…**;
 4. Enable/disable, export or remove it; shared zips can be imported by others.
 
-Plugins support 22 action kinds, declarative layouts, scripts/flows, custom home modules, native Swift dylibs and 9 permission categories. New plugins are disabled by default. **Full trust** unlocks arbitrary paths, local network and shell confirmation; trust is cleared when a plugin is re-imported. See [docs/plugins](docs/plugins) for ready-to-import examples.
+Plugins support 22 action kinds, declarative layouts, scripts/flows, custom home modules, native Swift dylibs and 9 permission categories. New plugins are disabled by default; when overwriting an existing plugin, it keeps its enabled state only if it was enabled and no new permissions were added. **Full trust** unlocks arbitrary paths, local network and shell confirmation; trust is cleared when a plugin is re-imported. Plugin exports exclude local user data (`values.json`, `values-*.json`, `output/`) by default. See [docs/plugins](docs/plugins) for ready-to-import examples.
 
 ## Permissions and privacy
 

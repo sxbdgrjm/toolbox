@@ -1,6 +1,111 @@
 import AppKit
 import AVFoundation
+import ImageIO
 import SwiftUI
+
+// MARK: - 图片解码 / 缩略图缓存
+
+/// 编辑器与弹窗共用：后台解码、下采样并缓存闹钟图片。
+/// 限制文件字节数、源图像素、输出缩略图像素；缓存 key 包含路径 + 修改时间 + 文件大小 + 目标像素。
+final class AlarmImageLoader {
+    static let shared = AlarmImageLoader()
+
+    static let maxSourceDimension = 12_000
+    static let maxSourcePixelCount = 60_000_000
+
+    private let cache = NSCache<NSString, NSImage>()
+    private let workQueue = DispatchQueue(
+        label: "local.toolbox.alarm-image",
+        qos: .utility,
+        attributes: .concurrent
+    )
+
+    private init() {
+        cache.countLimit = 48
+        cache.totalCostLimit = 64 * 1024 * 1024
+    }
+
+    private struct FileStamp {
+        var modifiedAt: TimeInterval
+        var size: Int64
+    }
+
+    private func stamp(for path: String) -> FileStamp? {
+        let url = URL(fileURLWithPath: path)
+        guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]),
+              let modified = values.contentModificationDate,
+              let size = values.fileSize
+        else { return nil }
+        return FileStamp(modifiedAt: modified.timeIntervalSince1970, size: Int64(size))
+    }
+
+    private func cacheKey(path: String, maxPixel: Int, stamp: FileStamp) -> String {
+        "\(path)|\(stamp.modifiedAt)|\(stamp.size)|\(maxPixel)"
+    }
+
+    /// 仅同步读取已解码好的缩略图（用于视图初始化时避免占位闪烁）；未命中返回 nil。
+    func cachedImage(path: String?, maxPixel: Int) -> NSImage? {
+        guard let path = AlarmMediaPolicy.sanitizedPath(path, kind: .image),
+              let stamp = stamp(for: path)
+        else { return nil }
+        return cache.object(forKey: cacheKey(path: path, maxPixel: maxPixel, stamp: stamp) as NSString)
+    }
+
+    /// 异步加载并以 `maxPixel` 为最长边下采样；不阻塞主线程。
+    func load(path: String?, maxPixel: Int) async -> NSImage? {
+        guard let path = AlarmMediaPolicy.sanitizedPath(path, kind: .image),
+              let stamp = stamp(for: path)
+        else { return nil }
+        let key = cacheKey(path: path, maxPixel: maxPixel, stamp: stamp)
+        if let cached = cache.object(forKey: key as NSString) { return cached }
+        return await withCheckedContinuation { continuation in
+            workQueue.async { [weak self] in
+                let image = Self.decode(path: path, maxPixel: maxPixel)
+                if let image, let self {
+                    self.cache.setObject(image, forKey: key as NSString, cost: Self.cost(of: image))
+                }
+                continuation.resume(returning: image)
+            }
+        }
+    }
+
+    private static func cost(of image: NSImage) -> Int {
+        let width = Int(max(image.size.width, 1))
+        let height = Int(max(image.size.height, 1))
+        return width * height * 4
+    }
+
+    private static func decode(path: String, maxPixel: Int) -> NSImage? {
+        let url = URL(fileURLWithPath: path).standardizedFileURL
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+              values.isRegularFile == true,
+              let size = values.fileSize,
+              Int64(size) <= AlarmMediaPolicy.maxImageBytes
+        else { return nil }
+
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let width = (properties?[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue ?? 0
+        let height = (properties?[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue ?? 0
+        guard width > 0, height > 0,
+              width <= maxSourceDimension, height <= maxSourceDimension,
+              width * height <= maxSourcePixelCount
+        else { return nil }
+
+        let pixelSize = max(16, min(maxPixel, 2048))
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: pixelSize,
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        guard cgImage.width <= pixelSize, cgImage.height <= pixelSize else { return nil }
+        return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
+    }
+}
 
 // MARK: - 弹窗视图
 
@@ -18,19 +123,29 @@ struct AlarmPopupView: View {
     /// 「稍后提醒」回调（分钟数）；为空时按钮仅展示、不响应（自检 / 预览用）。
     var onSnooze: ((Int) -> Void)? = nil
 
-    private var backgroundImage: NSImage? {
-        guard config.background.kind == .image,
-              let path = config.background.imagePath,
-              let image = NSImage(contentsOfFile: path)
-        else { return nil }
-        return image
+    @State private var backgroundImage: NSImage?
+    @State private var mainImage: NSImage?
+
+    init(
+        config: AlarmPopupConfiguration,
+        onClose: @escaping () -> Void,
+        onSnooze: ((Int) -> Void)? = nil
+    ) {
+        self.config = config
+        self.onClose = onClose
+        self.onSnooze = onSnooze
+        _backgroundImage = State(initialValue: AlarmImageLoader.shared.cachedImage(
+            path: config.background.kind == .image ? config.background.imagePath : nil,
+            maxPixel: 1024
+        ))
+        _mainImage = State(initialValue: AlarmImageLoader.shared.cachedImage(
+            path: config.mainImagePath,
+            maxPixel: 256
+        ))
     }
 
-    private var mainImage: NSImage? {
-        guard let path = config.mainImagePath,
-              let image = NSImage(contentsOfFile: path)
-        else { return nil }
-        return image
+    private var backgroundImagePath: String? {
+        config.background.kind == .image ? config.background.imagePath : nil
     }
 
     private var isLightBackground: Bool {
@@ -94,6 +209,12 @@ struct AlarmPopupView: View {
                 )
         )
         .environment(\.locale, L10n.locale)
+        .task(id: backgroundImagePath) {
+            backgroundImage = await AlarmImageLoader.shared.load(path: backgroundImagePath, maxPixel: 1024)
+        }
+        .task(id: config.mainImagePath) {
+            mainImage = await AlarmImageLoader.shared.load(path: config.mainImagePath, maxPixel: 256)
+        }
     }
 
     private var backdrop: some View {
@@ -218,15 +339,15 @@ final class AlarmSoundPlayer {
 
     /// 自定义音频优先；否则用预设系统音；最后兜底 Glass。
     private func resolvedPath(for alarm: Alarm) -> String? {
-        if let path = alarm.soundPath, FileManager.default.fileExists(atPath: path) {
+        // 运行时再校验一次白名单：soundPath 必须位于允许的根目录内且大小受限，
+        // soundPreset 必须命中内置白名单（防 `../` 路径穿越），不依赖导入层是否清洗过。
+        if let path = AlarmMediaPolicy.sanitizedPath(alarm.soundPath, kind: .audio) {
             return path
         }
-        if let preset = alarm.soundPreset {
-            let path = "/System/Library/Sounds/\(preset).aiff"
-            if FileManager.default.fileExists(atPath: path) { return path }
+        if let path = AlarmMediaPolicy.systemSoundPath(for: alarm.soundPreset) {
+            return path
         }
-        let fallback = "/System/Library/Sounds/Glass.aiff"
-        return FileManager.default.fileExists(atPath: fallback) ? fallback : nil
+        return AlarmMediaPolicy.systemSoundPath(for: "Glass")
     }
 
     func start(for alarm: Alarm) {
@@ -244,15 +365,17 @@ final class AlarmSoundPlayer {
                 audio.play()
             case .periodic:
                 audio.play()
-                let interval = TimeInterval(max(alarm.periodicInterval, 1))
-                periodicTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak audio] _ in
+                let interval = TimeInterval(AlarmLimits.clamped(
+                    alarm.periodicInterval,
+                    to: AlarmLimits.periodicInterval
+                ))
+                let timer = Timer(timeInterval: interval, repeats: true) { [weak audio] _ in
                     guard let audio else { return }
                     audio.currentTime = 0
                     audio.play()
                 }
-                if let timer = periodicTimer {
-                    RunLoop.main.add(timer, forMode: .common)
-                }
+                periodicTimer = timer
+                RunLoop.main.add(timer, forMode: .common)
             }
             return
         }
@@ -268,13 +391,15 @@ final class AlarmSoundPlayer {
             sound?.play()
         case .periodic:
             sound?.play()
-            let interval = TimeInterval(max(alarm.periodicInterval, 1))
-            periodicTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak sound] _ in
+            let interval = TimeInterval(AlarmLimits.clamped(
+                alarm.periodicInterval,
+                to: AlarmLimits.periodicInterval
+            ))
+            let timer = Timer(timeInterval: interval, repeats: true) { [weak sound] _ in
                 sound?.play()
             }
-            if let timer = periodicTimer {
-                RunLoop.main.add(timer, forMode: .common)
-            }
+            periodicTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
         }
     }
 
@@ -306,16 +431,19 @@ final class AlarmPopupController {
     private var slideTimer: Timer?
     private var slideFrom: NSPoint = .zero
     private var slideTo: NSPoint = .zero
-    private var slideStartedAt: Date?
+    /// 滑入 / 滑出动画使用单调时钟（systemUptime），系统时间回拨 / 前拨不会让动画停滞或瞬间完成。
+    private var slideStartedAt: TimeInterval?
     private var slideDuration: TimeInterval = 0.3
     private var slideCompletion: (() -> Void)?
 
     var isShowing: Bool { window != nil }
+    /// 当前展示的是否为「试响」预览（试响可被真实提醒打断，且不能覆盖真实提醒）。
+    private(set) var isShowingTest = false
     var onDismissed: (() -> Void)?
     /// 「稍后提醒」回调：参数为当前弹窗对应的闹钟与分钟数。
     var onSnooze: ((Alarm, Int) -> Void)?
 
-    func show(_ alarm: Alarm) {
+    func show(_ alarm: Alarm, isTest: Bool = false) {
         // 直接丢弃旧弹窗（含正在滑出的），避免旧动画回调把新弹窗置空
         dismissImmediately()
         closing = false
@@ -375,6 +503,7 @@ final class AlarmPopupController {
         panel.orderFrontRegardless()
 
         window = panel
+        isShowingTest = isTest
 
         // NSWindow.animationBehavior == .none 会让 animator() 动画失效，这里改用手动逐帧滑动
         animateWindow(panel, to: target, duration: 0.30)
@@ -396,6 +525,7 @@ final class AlarmPopupController {
             self.stopSlide()
             self.window?.orderOut(nil)
             self.window = nil
+            self.isShowingTest = false
             self.closing = false
             if notify {
                 self.onDismissed?()
@@ -422,7 +552,15 @@ final class AlarmPopupController {
         soundPlayer.stop()
         window?.orderOut(nil)
         window = nil
+        isShowingTest = false
         closing = false
+    }
+
+    /// 收起当前试响预览（仅当它确实是试响时），不给 onDismissed 回调；
+    /// 用于真实提醒到点时立即把弹窗让给真实提醒。
+    func discardTestPopup() {
+        guard isShowingTest else { return }
+        dismissImmediately()
     }
 
     /// 弹窗跟随鼠标所在屏幕，多显示器时不会跑到另一块屏。
@@ -437,7 +575,7 @@ final class AlarmPopupController {
         slideTimer?.invalidate()
         slideFrom = panel.frame.origin
         slideTo = target
-        slideStartedAt = Date()
+        slideStartedAt = ProcessInfo.processInfo.systemUptime
         slideDuration = max(duration, 0.01)
         slideCompletion = completion
 
@@ -454,7 +592,8 @@ final class AlarmPopupController {
 
     private func tickSlide(_ panel: NSPanel) {
         guard let startedAt = slideStartedAt else { return }
-        let raw = min(max(Date().timeIntervalSince(startedAt) / slideDuration, 0), 1)
+        let elapsed = ProcessInfo.processInfo.systemUptime - startedAt
+        let raw = min(max(elapsed / slideDuration, 0), 1)
         let eased = 1 - pow(1 - raw, 3)
         let x = slideFrom.x + (slideTo.x - slideFrom.x) * eased
         let y = slideFrom.y + (slideTo.y - slideFrom.y) * eased
@@ -480,13 +619,13 @@ final class AlarmPopupController {
     private func scheduleAutoDismiss(seconds: Int) {
         dismissTimer?.invalidate()
         let duration = TimeInterval(min(max(seconds, 3), 600))
-        dismissTimer = Timer.scheduledTimer(withTimeInterval: duration, repeats: false) { [weak self] _ in
-            Task { @MainActor in
+        // 只注册到 .common 一种模式，避免 scheduledTimer + add(.common) 让同一 Timer 挂在重叠模式。
+        let timer = Timer(timeInterval: duration, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
                 self?.close()
             }
         }
-        if let timer = dismissTimer {
-            RunLoop.main.add(timer, forMode: .common)
-        }
+        dismissTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
 }

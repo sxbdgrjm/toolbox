@@ -53,7 +53,7 @@ Toolbox-4.0.1.toolboxupdate.zip
 - `files`：覆盖/新增 `Toolbox.app/Contents/` 内文件；`target` 不允许 `..`、绝对路径，禁止 `_CodeSignature`；
 - **只改主 App 的更新不要带 `Contents/Library/Helper/ToolboxAgent.app` 的二进制/Info/资源**：虽然 v4.0.4 起 helper 用固定 identifier designated requirement（授权可跨版本匹配），但仍应只在 Agent 真正变更时携带 helper 二进制与 `Contents/Library/Helper/ToolboxAgent.app/Contents/Info.plist`；`UpdateManager` 只自动写主 App 的版本；
 - `plugins`：升级时安装/更新插件包；升级包内的插件**不能带 `postInstall`**；原生插件可以随包升级，信任只在权限未增加时保留；
-- `removePlugins`：升级时移除插件程序文件；为支持回滚，不删除插件数据和 Keychain，仅在回滚点被覆盖后才成为普通遗留数据；
+- `removePlugins`：升级时移除插件程序文件，用户数据（`values*.json` / `output/`）移到 `.removed/<id>` 保留区（Keychain 保留），重装或回滚时恢复；回滚点被后续更新覆盖后，保留区可能成为普通遗留数据；
 - `minVersion`：低于该版本时拒绝安装；
 - 所有 `files`/`plugins` 源文件必须有 `sha256` 且校验通过；
 - 不支持升级包安装脚本；数据变化请用 `migrations` 声明。
@@ -63,15 +63,16 @@ Toolbox-4.0.1.toolboxupdate.zip
 ## 3. 声明式数据迁移
 
 ```json
-{ "target": "defaults", "op": "set", "key": "some.key", "value": "new" }
-{ "target": "defaults", "op": "remove", "key": "old.key" }
-{ "target": "defaults", "op": "rename", "from": "old", "to": "new" }
+{ "target": "defaults", "op": "set", "key": "update.someKey", "value": "new" }
+{ "target": "defaults", "op": "remove", "key": "update.oldKey" }
+{ "target": "defaults", "op": "rename", "from": "update.old", "to": "update.new" }
 { "target": "json", "file": "modules/com.toolbox.paste/data.json", "op": "set", "path": "a.b", "value": 1 }
 { "target": "json", "file": "modules/com.toolbox.paste/data.json", "op": "remove", "path": "a.b" }
 { "target": "json", "file": "modules/com.toolbox.paste/data.json", "op": "rename", "from": "a.b", "to": "c.d" }
 ```
 
-- `defaults` 写入 `local.toolbox.state` 偏好；
+- `defaults` 写入 `local.toolbox.state` 偏好；为避免升级包越权改安全配置，键名必须以 `update.` / `migration.` / `toolbox.migration.` 开头（`plugin.*`、`ai.*`、`launchAtLogin` 等安全相关键会被拒绝）；
+
 - `json.file` 是 `~/Library/Application Support/Toolbox/` 下的相对 `.json` 路径，必须存在（`set` 可在不存在时创建）；
 - 不支持脚本、表达式、环境变量；不能删除/重命名整个 JSON 根；
 - 升级前会快照被迁移的偏好键和文件；回滚时按快照恢复（升级包创建的新键/文件会恢复成不存在）。

@@ -3,9 +3,9 @@ import Foundation
 
 /// 计时器模块的全局状态：秒表和倒计时可以独立运行，面板收起后继续计时。
 ///
-/// 计时全部基于 `ProcessInfo.processInfo.systemUptime`（单调时钟）：
-/// 用户调整系统时间不会让秒表 / 倒计时跳变；对外展示 API 与之前保持一致。
-/// 倒计时结束时间（wall clock）和秒表累计会写入共享 UserDefaults，App 重启后恢复。
+/// - 秒表基于 `ProcessInfo.processInfo.systemUptime`（单调时钟）：用户调整系统时间 / 系统睡眠不会让秒表跳变。
+/// - 倒计时基于 wall clock 结束时间（`countdownEndDate`）：系统睡眠期间照常流逝，唤醒时立即校正；
+///   结束时间与暂停态剩余秒数、秒表累计 / 计次分段会写入共享 UserDefaults，App 重启后恢复。
 final class TimerCenter: ObservableObject {
     static let shared = TimerCenter()
 
@@ -24,7 +24,7 @@ final class TimerCenter: ObservableObject {
     }
 
     @Published var mode: Mode = .stopwatch
-    /// 只用于驱动 SwiftUI 刷新；真实计时走单调时钟。
+    /// 只用于驱动 SwiftUI 刷新；真实计时走单调时钟 / wall clock。
     @Published private(set) var tick = Date()
 
     // 秒表
@@ -40,20 +40,25 @@ final class TimerCenter: ObservableObject {
     @Published private(set) var countdownRunning = false
     @Published private(set) var countdownConfigured: TimeInterval = 300
     @Published private(set) var countdownRemaining: TimeInterval = 300
-    /// 运行中的单调时钟终点，不受系统时间调整影响。
-    private var countdownEndUptime: TimeInterval?
-    /// 运行中的 wall clock 终点，写入 UserDefaults，用于重启后恢复剩余时间。
+    /// 倒计时运行中的 wall clock 终点（系统睡眠期间照常流逝），也是唯一运行态计时依据。
     private var countdownEndDate: Date?
+    /// 退出期间过期太久，明确标记“已错过提醒”（不再补弹，界面提示）。
+    @Published private(set) var countdownMissed = false
 
     private var ticker: Timer?
     private var tickerInterval: TimeInterval = 0
     private var countdownFinishedHandled = false
     private var lastPersistUptime: TimeInterval = 0
     private var terminateObserver: NSObjectProtocol?
+    private var wakeObserver: NSObjectProtocol?
+    /// 启动时恢复出「刚过期」的倒计时，等初始化完成后补发一次提醒。
+    private var pendingCatchUpNotification = false
 
     /// 秒表需要 0.1s 刷新；倒计时最后 1 分钟也按 0.1s 刷新，更长时 1Hz 即可。
     private static let fastTickInterval: TimeInterval = 0.1
     private static let slowTickInterval: TimeInterval = 1.0
+    /// 退出期间倒计时到期后的补发宽限期；超过则标记为“已错过提醒”。
+    static let countdownCatchUpGrace: TimeInterval = 5 * 60
 
     // MARK: - 持久化
 
@@ -62,9 +67,11 @@ final class TimerCenter: ObservableObject {
         static let stopwatchAccumulated = "timer.stopwatch.accumulated"
         static let stopwatchStartedAt = "timer.stopwatch.startedAt"
         static let stopwatchRunning = "timer.stopwatch.running"
+        static let stopwatchLaps = "timer.stopwatch.laps"
         static let countdownEndDate = "timer.countdown.endDate"
         static let countdownRemaining = "timer.countdown.remaining"
         static let countdownConfigured = "timer.countdown.configured"
+        static let countdownMissed = "timer.countdown.missed"
     }
 
     private static let defaults = UserDefaults(suiteName: SharedKeys.suiteName)
@@ -79,12 +86,29 @@ final class TimerCenter: ObservableObject {
         ) { [weak self] _ in
             self?.persistState()
         }
+        // 系统唤醒后立即校正倒计时（睡眠期间 wall clock 已经流逝）。
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.handleWake()
+        }
         refreshTicker()
+        if pendingCatchUpNotification {
+            pendingCatchUpNotification = false
+            DispatchQueue.main.async { [weak self] in
+                self?.notifyCountdownFinished()
+            }
+        }
     }
 
     deinit {
         if let terminateObserver {
             NotificationCenter.default.removeObserver(terminateObserver)
+        }
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
         }
         ticker?.invalidate()
     }
@@ -104,29 +128,45 @@ final class TimerCenter: ObservableObject {
             countdownRemaining = min(max(remaining, 0), countdownConfigured)
         }
 
-        // 倒计时结束时间：重启后按 wall clock 恢复剩余时间，已过期直接清零进入结束态
+        // 倒计时结束时间：重启后按 wall clock 恢复剩余时间。
+        // 已过期：宽限期内补发一次“计时结束”提醒；超过宽限期明确标记为“已错过提醒”。
         if let endStamp = defaults.number(forKey: DefaultsKey.countdownEndDate), endStamp > 0 {
             let endDate = Date(timeIntervalSince1970: endStamp)
             let remaining = endDate.timeIntervalSinceNow
             if remaining > 0 {
                 countdownEndDate = endDate
-                countdownEndUptime = Self.uptime + remaining
                 countdownRemaining = min(remaining, countdownConfigured)
                 countdownRunning = true
                 countdownFinishedHandled = false
+                countdownMissed = false
             } else {
+                let overdue = -remaining
                 countdownEndDate = nil
-                countdownEndUptime = nil
                 countdownRemaining = 0
                 countdownRunning = false
-                countdownFinishedHandled = true
                 defaults.removeObject(forKey: DefaultsKey.countdownEndDate)
+                if overdue <= Self.countdownCatchUpGrace {
+                    countdownFinishedHandled = false
+                    countdownMissed = false
+                    pendingCatchUpNotification = true
+                } else {
+                    countdownFinishedHandled = true
+                    countdownMissed = true
+                }
             }
+        } else if defaults.bool(forKey: DefaultsKey.countdownMissed) {
+            countdownMissed = true
+            countdownFinishedHandled = true
         }
 
-        // 秒表：恢复累计秒数；重启期间不计入，运行中的状态从启动时刻重新起算
+        // 秒表：恢复累计秒数与计次分段；重启期间不计入，运行中的状态从启动时刻重新起算
         if let accumulated = defaults.number(forKey: DefaultsKey.stopwatchAccumulated), accumulated > 0 {
             stopwatchAccumulated = accumulated
+        }
+        if let rawLaps = defaults.array(forKey: DefaultsKey.stopwatchLaps) {
+            laps = rawLaps
+                .compactMap { ($0 as? NSNumber)?.doubleValue }
+                .filter { $0.isFinite && $0 >= 0 }
         }
         if defaults.boolean(forKey: DefaultsKey.stopwatchRunning) ?? false {
             let now = Self.uptime
@@ -137,7 +177,7 @@ final class TimerCenter: ObservableObject {
         }
     }
 
-    /// 把当前状态写入共享 UserDefaults（倒计时运行态存 wall clock 结束时间，暂停态存剩余秒数）。
+    /// 把当前状态写入共享 UserDefaults。
     private func persistState() {
         guard let defaults = Self.defaults else { return }
 
@@ -148,6 +188,11 @@ final class TimerCenter: ObservableObject {
         } else {
             defaults.removeObject(forKey: DefaultsKey.stopwatchStartedAt)
         }
+        if laps.isEmpty {
+            defaults.removeObject(forKey: DefaultsKey.stopwatchLaps)
+        } else {
+            defaults.set(laps, forKey: DefaultsKey.stopwatchLaps)
+        }
 
         defaults.set(countdownConfigured, forKey: DefaultsKey.countdownConfigured)
         if countdownRunning, let endDate = countdownEndDate {
@@ -156,6 +201,7 @@ final class TimerCenter: ObservableObject {
             defaults.removeObject(forKey: DefaultsKey.countdownEndDate)
             defaults.set(countdownRemaining, forKey: DefaultsKey.countdownRemaining)
         }
+        defaults.set(countdownMissed, forKey: DefaultsKey.countdownMissed)
 
         lastPersistUptime = Self.uptime
     }
@@ -169,15 +215,22 @@ final class TimerCenter: ObservableObject {
         return stopwatchAccumulated + max(0, Self.uptime - startedAt)
     }
 
+    /// 倒计时剩余时间：运行中按 wall clock 结束时间计算，系统睡眠期间也照常流逝。
     var countdownRemainingValue: TimeInterval {
-        guard countdownRunning, let end = countdownEndUptime else {
+        guard countdownRunning, let end = countdownEndDate else {
             return countdownRemaining
         }
-        return max(0, end - Self.uptime)
+        return max(0, end.timeIntervalSinceNow)
     }
 
     var activeRunning: Bool {
         mode == .stopwatch ? stopwatchRunning : countdownRunning
+    }
+
+    /// 倒计时配置是否被锁定：运行中，或已暂停但已有进度时（先重置再改总时长，避免显示与模型矛盾）。
+    var countdownConfigLocked: Bool {
+        if countdownRunning { return true }
+        return countdownRemaining > 0 && countdownRemaining < countdownConfigured
     }
 
     var countdownProgress: Double {
@@ -233,13 +286,16 @@ final class TimerCenter: ObservableObject {
         }
     }
 
+    /// 设置倒计时总时长。运行中 / 已暂停且已有进度时锁定（先重置），避免只改配置导致
+    /// 显示总量、进度与重启恢复值互相矛盾。
     func setCountdown(minutes: Int) {
+        guard !countdownConfigLocked else { return }
         let seconds = TimeInterval(min(max(minutes, 1), 600) * 60)
         countdownConfigured = seconds
-        if !countdownRunning {
-            countdownRemaining = seconds
-            countdownFinishedHandled = false
-        }
+        countdownRemaining = seconds
+        countdownEndDate = nil
+        countdownFinishedHandled = false
+        countdownMissed = false
         persistState()
         refreshTicker()
         tick = Date()
@@ -279,6 +335,7 @@ final class TimerCenter: ObservableObject {
     func recordLap() {
         guard mode == .stopwatch, stopwatchRunning else { return }
         laps.append(stopwatchElapsed)
+        persistState() // 分段记录一并持久化，重启后不丢
         tick = Date()
     }
 
@@ -287,18 +344,16 @@ final class TimerCenter: ObservableObject {
     private func toggleCountdown() {
         if countdownRunning {
             countdownRemaining = countdownRemainingValue
-            countdownEndUptime = nil
             countdownEndDate = nil
             countdownRunning = false
         } else {
             if countdownRemaining <= 0 {
                 countdownRemaining = countdownConfigured
-                countdownFinishedHandled = false
             }
-            let now = Self.uptime
-            countdownEndUptime = now + countdownRemaining
             countdownEndDate = Date().addingTimeInterval(countdownRemaining)
             countdownRunning = true
+            countdownFinishedHandled = false
+            countdownMissed = false
         }
         persistState()
         refreshTicker()
@@ -307,10 +362,10 @@ final class TimerCenter: ObservableObject {
 
     func resetCountdown() {
         countdownRunning = false
-        countdownEndUptime = nil
         countdownEndDate = nil
         countdownRemaining = countdownConfigured
         countdownFinishedHandled = false
+        countdownMissed = false
         persistState()
         refreshTicker()
         tick = Date()
@@ -345,11 +400,21 @@ final class TimerCenter: ObservableObject {
         tickerInterval = interval
     }
 
+    private func handleWake() {
+        guard countdownRunning, let end = countdownEndDate else { return }
+        tick = Date()
+        if Date() >= end {
+            finishCountdown()
+        } else {
+            refreshTicker()
+        }
+    }
+
     private func tickTimer() {
         let now = Self.uptime
         tick = Date()
 
-        if countdownRunning, let end = countdownEndUptime, now >= end {
+        if countdownRunning, let end = countdownEndDate, Date() >= end {
             finishCountdown()
             return
         }
@@ -365,10 +430,10 @@ final class TimerCenter: ObservableObject {
 
     private func finishCountdown() {
         countdownRunning = false
-        countdownEndUptime = nil
         countdownEndDate = nil
         countdownRemaining = 0
         countdownFinishedHandled = false
+        countdownMissed = false
         tick = Date()
         persistState()
         refreshTicker()
@@ -378,12 +443,13 @@ final class TimerCenter: ObservableObject {
     private func notifyCountdownFinished() {
         guard !countdownFinishedHandled else { return }
         countdownFinishedHandled = true
+        persistState()
 
         var alarm = Alarm(
             title: "计时结束",
             content: "\(countdownTotalText) 倒计时完成",
             mode: .countdown,
-            countdownSeconds: 0
+            countdownSeconds: 1
         )
         alarm.background = AlarmBackground(kind: .gradient, topHex: "10B981", bottomHex: "0E7490")
         alarm.soundPreset = "Glass"
@@ -393,8 +459,9 @@ final class TimerCenter: ObservableObject {
         // 系统通知兜底：用户在其他 App / 专注模式时也能收到
         AlarmNotificationScheduler.shared.fireNow(for: alarm)
 
+        // 走 AlarmCenter 的统一弹窗队列：不覆盖正在展示的真实闹钟提醒，也遵循“试响让位真实提醒”的优先级。
         Task { @MainActor in
-            AlarmPopupController.shared.show(alarm)
+            AlarmCenter.shared.presentTimerFinished(alarm)
         }
     }
 }

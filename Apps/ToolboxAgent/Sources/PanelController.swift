@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// 悬浮面板：非激活（点击不抢前台 App 焦点）、置顶、可拖动、可拖边调整大小。
@@ -180,6 +181,7 @@ final class PanelController {
     private var outsideClickMonitor: Any?
     private var permissionTimer: Timer?
     private var searchKeyMonitor: Any?
+    private var cancellables = Set<AnyCancellable>()
 
     init() {
         model.themeKind = ThemeKind.load(from: defaults)
@@ -245,6 +247,7 @@ final class PanelController {
 
         reloadModules()
         wireActions()
+        observePanelHeight()
         MainActor.assumeIsolated { AlarmCenter.shared.activate() }
         restorePosition()
         installSearchKeyMonitor()
@@ -252,21 +255,46 @@ final class PanelController {
         refreshAPIKeyStatus()
     }
 
-    /// 面板为 key 时，⌘F 打开搜索；esc 关闭。
+    deinit {
+        removeSearchKeyMonitor()
+        stopPermissionPolling()
+        removeOutsideClickMonitor()
+    }
+
+    /// 原生插件通过 `NativePluginContext.requestPanelHeight` 更新 `model.panelHeight`（已按 PanelMetrics 360...640 clamp）后，
+    /// 由这里统一把 NSPanel 同步成合法正方形 frame（保持顶部边缘不动）。
+    private func observePanelHeight() {
+        model.$panelHeight
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] height in
+                self?.applyPanelHeight(height)
+            }
+            .store(in: &cancellables)
+    }
+
+    private func applyPanelHeight(_ height: CGFloat?) {
+        guard !model.isCollapsed, !model.isTransitioning, !frameAnimator.isAnimating else { return }
+        let side = PanelMetrics.resolvedHeight(saved: height, customized: height != nil)
+        guard abs(panel.frame.width - side) > 0.5 || abs(panel.frame.height - side) > 0.5 else { return }
+        var frame = panel.frame
+        let topEdge = frame.maxY
+        frame.size = NSSize(width: side, height: side)
+        frame.origin.y = topEdge - side
+        panel.setFrame(frame, display: true)
+        ensureOnScreen()
+    }
+
+    /// 面板为 key 且焦点不在文本输入时，⌘F 打开搜索；搜索态 esc 关闭。
+    /// 计算器 / 插件表单等文本输入里的 ⌘F 必须放行给系统默认查找，不能整进程拦截。
     private func installSearchKeyMonitor() {
         searchKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, self.panel.isVisible, !self.model.isCollapsed else { return event }
-
-            let isCommandF = event.modifierFlags.contains(.command)
-                && event.charactersIgnoringModifiers?.lowercased() == "f"
-            if isCommandF {
-                if !self.model.isSearching {
-                    self.model.searchQuery = ""
-                    self.model.isSearching = true
-                    self.panel.makeKey()
-                }
-                return nil
-            }
+            guard let self,
+                  self.panel.isVisible,
+                  !self.model.isCollapsed,
+                  event.window === self.panel,
+                  self.panel.isKeyWindow
+            else { return event }
 
             if event.keyCode == 53, self.model.isSearching {
                 self.model.isSearching = false
@@ -275,8 +303,31 @@ final class PanelController {
                 self.refreshMonitorsForCurrentForm()
                 return nil
             }
-            return event
+
+            let isCommandF = event.modifierFlags.contains(.command)
+                && event.charactersIgnoringModifiers?.lowercased() == "f"
+            guard isCommandF, !self.isTextInputFocused else { return event }
+
+            if !self.model.isSearching {
+                self.model.searchQuery = ""
+                self.model.isSearching = true
+                self.panel.makeKey()
+            }
+            return nil
         }
+    }
+
+    /// 当前焦点是否在文本输入控件（SwiftUI TextField / NSTextField 的字段编辑器是 NSTextView）。
+    private var isTextInputFocused: Bool {
+        guard let responder = panel.firstResponder else { return false }
+        return responder is NSTextView || responder is NSTextField
+    }
+
+    private func removeSearchKeyMonitor() {
+        if let searchKeyMonitor {
+            NSEvent.removeMonitor(searchKeyMonitor)
+        }
+        searchKeyMonitor = nil
     }
 
     // MARK: - 显示 / 隐藏
@@ -484,7 +535,7 @@ final class PanelController {
     private func presentMissingMainAppAlert() {
         let alert = NSAlert()
         alert.messageText = "未找到主 App"
-        alert.informativeText = "请先运行 build-main.sh，或从 Xcode 启动 ToolboxMain。"
+        alert.informativeText = "请重新安装 Toolbox 后重试，或从「应用程序」文件夹重新打开 Toolbox。"
         alert.addButton(withTitle: "好")
         alert.runModal()
     }
@@ -494,6 +545,9 @@ final class PanelController {
     }
 
     func prepareForTermination() {
+        removeSearchKeyMonitor()
+        stopPermissionPolling()
+        removeOutsideClickMonitor()
         panel.orderOut(nil)
         defaults?.set(false, forKey: SharedKeys.panelVisible)
         DistributedNotificationCenter.default().post(
@@ -502,9 +556,36 @@ final class PanelController {
         )
     }
 
-    func openAISettings() {
+    /// 统一路由到内置模块：清空搜索 / 插件 / 原生模块等互斥状态，隐藏时显示、收起时展开。
+    private func route(toModule module: ModuleKind) {
+        model.isSearching = false
+        model.searchQuery = ""
+        model.activePluginID = nil
+        model.activePluginPageID = nil
+        model.activeNativeModuleID = nil
+        model.isManagingModules = false
+        model.activeModule = module
         show()
-        model.activeModule = .ai
+        if model.isCollapsed {
+            expandWhenReady()
+        }
+    }
+
+    /// 收起球过渡动画期间 `toggleForm` 会直接返回；等动画结束再展开，避免路由指令被吞掉。
+    private func expandWhenReady(_ attempt: Int = 0) {
+        guard model.isCollapsed else { return }
+        if frameAnimator.isAnimating || model.isTransitioning {
+            guard attempt < 40 else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                self?.expandWhenReady(attempt + 1)
+            }
+            return
+        }
+        toggleForm()
+    }
+
+    func openAISettings() {
+        route(toModule: .ai)
     }
 
     // MARK: - 粘贴

@@ -206,6 +206,8 @@ struct AlarmEditorView: View {
     @State private var alarm: Alarm
     @State private var presetsExpanded = false
     @State private var validationMessage: String?
+    @State private var mainImagePreview: NSImage?
+    @State private var backgroundImagePreview: NSImage?
     let isNew: Bool
     let theme: ThemeTokens
     var onHideForPicker: () -> Void
@@ -228,7 +230,16 @@ struct AlarmEditorView: View {
         onDelete: @escaping (Alarm) -> Void,
         onCancel: @escaping () -> Void
     ) {
-        _alarm = State(initialValue: initial)
+        let normalized = initial.normalized()
+        _alarm = State(initialValue: normalized)
+        _mainImagePreview = State(initialValue: AlarmImageLoader.shared.cachedImage(
+            path: normalized.mainImagePath,
+            maxPixel: 256
+        ))
+        _backgroundImagePreview = State(initialValue: AlarmImageLoader.shared.cachedImage(
+            path: normalized.background.kind == .image ? normalized.background.imagePath : nil,
+            maxPixel: 512
+        ))
         self.isNew = isNew
         self.theme = theme
         self.onHideForPicker = onHideForPicker
@@ -281,6 +292,16 @@ struct AlarmEditorView: View {
             }
             .scrollIndicators(.never)
         }
+        .task(id: alarm.mainImagePath) {
+            mainImagePreview = await AlarmImageLoader.shared.load(path: alarm.mainImagePath, maxPixel: 256)
+        }
+        .task(id: activeBackgroundImagePath) {
+            backgroundImagePreview = await AlarmImageLoader.shared.load(path: activeBackgroundImagePath, maxPixel: 512)
+        }
+    }
+
+    private var activeBackgroundImagePath: String? {
+        alarm.background.kind == .image ? alarm.background.imagePath : nil
     }
 
     private var header: some View {
@@ -410,17 +431,23 @@ struct AlarmEditorView: View {
     private var mainImageCard: some View {
         card("主图", symbol: "photo.artframe") {
             HStack(spacing: 8) {
-                if let path = alarm.mainImagePath,
-                   let image = NSImage(contentsOfFile: path) {
-                    Image(nsImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 42, height: 42)
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .overlay(
+                if let path = alarm.mainImagePath {
+                    Group {
+                        if let image = mainImagePreview {
+                            Image(nsImage: image)
+                                .resizable()
+                                .scaledToFill()
+                        } else {
                             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .strokeBorder(theme.cardBorder, lineWidth: 0.5)
-                        )
+                                .fill(theme.chipBackground)
+                        }
+                    }
+                    .frame(width: 42, height: 42)
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(theme.cardBorder, lineWidth: 0.5)
+                    )
                     Text((path as NSString).lastPathComponent)
                         .font(.system(size: 9.5, design: theme.fontDesign))
                         .foregroundStyle(theme.secondaryText)
@@ -778,12 +805,19 @@ struct AlarmEditorView: View {
         onClear: @escaping () -> Void
     ) -> some View {
         HStack(spacing: 8) {
-            if let path, let image = NSImage(contentsOfFile: path) {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 42, height: 30)
-                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            if let path {
+                Group {
+                    if let image = backgroundImagePreview {
+                        Image(nsImage: image)
+                            .resizable()
+                            .scaledToFill()
+                    } else {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(theme.chipBackground)
+                    }
+                }
+                .frame(width: 42, height: 30)
+                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                 Text((path as NSString).lastPathComponent)
                     .font(.system(size: 9.5, design: theme.fontDesign))
                     .foregroundStyle(theme.secondaryText)
@@ -866,54 +900,64 @@ struct AlarmEditorView: View {
 
     private func rollToTomorrow() {
         let calendar = Calendar.current
-        let base = max(alarm.scheduledDate, Date())
-        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: base) {
-            alarm.scheduledDate = tomorrow
+        let now = Date()
+        // 保留用户原本设置的时 / 分 / 秒，只把日期改到明天；
+        // 已经过期的闹钟不能以“当前时刻”为基准顺延（否则会变成明天此刻）。
+        let time = calendar.dateComponents([.hour, .minute, .second], from: alarm.scheduledDate)
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) {
+            var components = calendar.dateComponents([.year, .month, .day], from: tomorrow)
+            components.hour = time.hour
+            components.minute = time.minute
+            components.second = time.second
+            if let date = calendar.date(from: components) {
+                alarm.scheduledDate = date
+            }
         }
         validationMessage = nil
     }
 
     private func preparedAlarm() -> Alarm {
         var value = alarm
-        if value.mode == .countdown {
-            value.countdownSeconds = max(value.countdownSeconds, 1)
-        }
-        if value.popupDuration < 3 { value.popupDuration = 3 }
-        if value.periodicInterval < 1 { value.periodicInterval = 1 }
+        // 模型层统一合法范围（与导入 / 解码 / 存储共用同一套规则），避免界面显示与模型值不一致。
+        value.normalizeInPlace()
         return value
     }
 
     // MARK: 文件选择
 
     private func pickImage(assign: @escaping (String) -> Void) {
-        onHideForPicker()
-        DispatchQueue.main.async {
-            let panel = NSOpenPanel()
-            panel.allowedContentTypes = [.image]
-            panel.canChooseDirectories = false
-            panel.allowsMultipleSelection = false
-            panel.prompt = "选择"
-            NSApp.activate(ignoringOtherApps: true)
-            if panel.runModal() == .OK, let url = panel.url {
-                assign(url.path)
-            }
-            onShow()
-        }
+        pickMedia(kind: .image, assign: assign)
     }
 
     private func pickAudio(assign: @escaping (String) -> Void) {
+        pickMedia(kind: .audio, assign: assign)
+    }
+
+    /// 选择图片 / 音频：先复制到应用自身的 media 目录，再保存路径。
+    /// 这样保存 / 导出的路径一定落在白名单内，运行时读取可以严格校验而不影响正常选文件。
+    private func pickMedia(kind: AlarmMediaKind, assign: @escaping (String) -> Void) {
         onHideForPicker()
         DispatchQueue.main.async {
             let panel = NSOpenPanel()
-            panel.allowedContentTypes = [.audio]
+            panel.allowedContentTypes = kind == .image ? [.image] : [.audio]
             panel.canChooseDirectories = false
             panel.allowsMultipleSelection = false
             panel.prompt = "选择"
             NSApp.activate(ignoringOtherApps: true)
+            var failureMessage: String?
             if panel.runModal() == .OK, let url = panel.url {
-                assign(url.path)
+                do {
+                    let imported = try AlarmMediaPolicy.importUserPickedFile(from: url, kind: kind)
+                    assign(imported.path)
+                } catch {
+                    let detail = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                    failureMessage = kind == .image ? "图片未使用：\(detail)" : "音频未使用：\(detail)"
+                }
             }
             onShow()
+            if let failureMessage {
+                onNotify(failureMessage)
+            }
         }
     }
 }

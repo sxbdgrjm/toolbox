@@ -34,7 +34,7 @@ enum NativePluginError: LocalizedError {
 /// 原生插件上下文：把宿主主题/目录/状态服务暴露给 dylib。
 final class NativePluginContext: NSObject, ToolboxPluginContextProtocol {
     private let installed: PluginStore.InstalledPlugin
-    private let theme: ThemeTokens
+    private var theme: ThemeTokens
     private weak var model: PanelModel?
 
     init(installed: PluginStore.InstalledPlugin, theme: ThemeTokens, model: PanelModel) {
@@ -42,6 +42,9 @@ final class NativePluginContext: NSObject, ToolboxPluginContextProtocol {
         self.theme = theme
         self.model = model
     }
+
+    /// C10-03：主题切换时只更新上下文，不重建原生模块视图。
+    func updateTheme(_ newTheme: ThemeTokens) { theme = newTheme }
 
     var pluginID: String { installed.id }
     var pluginName: String { installed.manifest.name }
@@ -82,7 +85,10 @@ final class NativePluginContext: NSObject, ToolboxPluginContextProtocol {
     }
 
     func requestPanelHeight(_ height: Double) {
-        model?.panelHeight = CGFloat(max(320, min(900, height)))
+        guard height.isFinite else { return }
+        // 与主题/面板尺寸范围统一；PanelController 监听 model.$panelHeight 统一调整 NSPanel。
+        let clamped = min(max(CGFloat(height), PanelMetrics.minHeight), PanelMetrics.maxHeight)
+        model?.panelHeight = clamped
     }
 
     func log(_ message: String) {
@@ -102,6 +108,35 @@ final class NativePluginHost {
     }
 
     private var loaded: [String: Loaded] = [:]
+    private var activeContexts: [String: NativePluginContext] = [:]
+    /// C27-07：dlopen 后加载失败但已持有引用的 handle；不 dlclose，重试直接要求重启。
+    private var failedHandles: [String: UnsafeMutableRawPointer] = [:]
+
+    private init() {
+        // R3-14：卸载 / 升级移除后清理宿主侧引用（不强行 dlclose 已注册的 ObjC 类，C08-05）。
+        PluginStore.onPluginRemoved = { id in
+            Task { @MainActor in NativePluginHost.shared.releasePlugin(id) }
+        }
+    }
+
+    /// 关闭某个原生模块时释放上下文（幂等）。稳定视图 id 下切主题/收起/停用/撤销信任都会走到这里。
+    @MainActor
+    static func didCloseModule(pluginID: String, moduleID: String) {
+        shared.activeContexts.removeValue(forKey: "\(pluginID)/\(moduleID)")
+    }
+
+    @MainActor
+    func updateTheme(pluginID: String, moduleID: String, theme: ThemeTokens) {
+        activeContexts["\(pluginID)/\(moduleID)"]?.updateTheme(theme)
+    }
+
+    /// 插件被卸载或撤销信任后清理宿主侧引用；已注册的 Objective-C 类不强行 dlclose（避免已卸代码残留）。
+    @MainActor
+    func releasePlugin(_ pluginID: String) {
+        activeContexts = activeContexts.filter { !$0.key.hasPrefix(pluginID + "/") }
+        loaded.removeValue(forKey: pluginID)
+        failedHandles.removeValue(forKey: pluginID)
+    }
 
     func makeViewController(
         installed: PluginStore.InstalledPlugin,
@@ -116,8 +151,8 @@ final class NativePluginHost {
             return .failure(.viewMissing(moduleID))
         }
 
-        let dylib = installed.directory.appendingPathComponent(spec.dylib).standardizedFileURL
-        let root = installed.directory.standardizedFileURL.path
+        let dylib = installed.directory.appendingPathComponent(spec.dylib).resolvingSymlinksInPath().standardizedFileURL
+        let root = installed.directory.resolvingSymlinksInPath().standardizedFileURL.path
         guard dylib.path.hasPrefix(root + "/") else { return .failure(.unsafePath) }
         guard FileManager.default.fileExists(atPath: dylib.path) else {
             return .failure(.loadFailed("dylib 不存在：\(spec.dylib)"))
@@ -126,7 +161,8 @@ final class NativePluginHost {
         let attrs = try? FileManager.default.attributesOfItem(atPath: dylib.path)
         let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
         let modified = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
-        let signature = "\(dylib.path)|\(size)|\(modified)"
+        let inode = (attrs?[.systemFileNumber] as? NSNumber)?.int64Value ?? 0
+        let signature = "\(dylib.path)|\(size)|\(modified)|\(inode)"
 
         let entry: NSObject
         if let existing = loaded[installed.id] {
@@ -136,38 +172,52 @@ final class NativePluginHost {
             }
             entry = existing.entry
         } else {
+            // C27-07：区分“本插件旧 dylib 已注册（需重启热更新）”与“其它类同名冲突（应提示改名）”。
+            if let existingClass = NSClassFromString(spec.entryClass) {
+                if let image = class_getImageName(existingClass) {
+                    let existingPath = URL(fileURLWithPath: String(cString: image))
+                        .resolvingSymlinksInPath().standardizedFileURL.path
+                    if existingPath == dylib.path { return .failure(.restartRequired) }
+                }
+                return .failure(.entryClassConflict(spec.entryClass))
+            }
+            if failedHandles[installed.id] != nil {
+                return .failure(.restartRequired)
+            }
             guard let handle = dlopen(dylib.path, RTLD_NOW | RTLD_LOCAL) else {
                 let message = String(cString: dlerror())
                 return .failure(.loadFailed(message))
             }
             guard let cls = NSClassFromString(spec.entryClass) else {
-                dlclose(handle)
+                // C26-11/C27-07：dlopen 成功后的 handle 不再 dlclose；保存以避免重试重复 dlopen。
+                failedHandles[installed.id] = handle
                 return .failure(.entryClassMissing(spec.entryClass))
             }
             // ObjC 类名是进程全局的；必须确认这个类来自当前 dylib，避免串插件。
             guard let imageName = class_getImageName(cls) else {
-                dlclose(handle)
+                // 不再 dlclose：ObjC 类可能已注册，卸载代码有崩溃风险（C08-05）。
+                failedHandles[installed.id] = handle
                 return .failure(.entryInvalid(spec.entryClass))
             }
             let imagePath = URL(fileURLWithPath: String(cString: imageName))
                 .resolvingSymlinksInPath().standardizedFileURL.path
             let expectedPath = dylib.resolvingSymlinksInPath().standardizedFileURL.path
             guard imagePath == expectedPath else {
-                dlclose(handle)
+                failedHandles[installed.id] = handle
                 return .failure(.entryClassConflict(spec.entryClass))
             }
             guard let objectClass = cls as? NSObject.Type else {
-                dlclose(handle)
+                failedHandles[installed.id] = handle
                 return .failure(.entryInvalid(spec.entryClass))
             }
             let object = objectClass.init()
             guard let nsObject = object as? NSObject else {
-                dlclose(handle)
+                failedHandles[installed.id] = handle
                 return .failure(.entryInvalid(spec.entryClass))
             }
             let selector = NSSelectorFromString("makeViewControllerWithModuleID:context:")
             guard nsObject.responds(to: selector) else {
-                dlclose(handle)
+                failedHandles[installed.id] = handle
                 return .failure(.methodMissing(spec.entryClass))
             }
             loaded[installed.id] = Loaded(signature: signature, handle: handle, entry: nsObject)
@@ -175,6 +225,7 @@ final class NativePluginHost {
         }
 
         let context = NativePluginContext(installed: installed, theme: theme, model: model)
+        activeContexts["\(installed.id)/\(module.id)"] = context
         let selector = NSSelectorFromString("makeViewControllerWithModuleID:context:")
         guard entry.responds(to: selector) else {
             return .failure(.methodMissing(spec.entryClass))
@@ -211,7 +262,10 @@ struct NativePluginContainer: NSViewControllerRepresentable {
         }
     }
 
-    func updateNSViewController(_ nsViewController: NSViewController, context: Context) {}
+    func updateNSViewController(_ nsViewController: NSViewController, context: Context) {
+        // 主题更新只刷新宿主上下文；稳定视图 id 保持原生模块状态与运行任务。
+        NativePluginHost.shared.updateTheme(pluginID: installed.id, moduleID: module.id, theme: theme)
+    }
 }
 
 private struct NativePluginErrorView: View {

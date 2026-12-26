@@ -17,12 +17,19 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import re
 import shutil
 import sys
 import tempfile
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
+
+# 只接受 ASCII 数字的 x.y.z（Python 的 str.isdigit() 会接受全角数字 / 上标，Swift SemVer 解析不了）。
+VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+# 与 UpdatePackage.validate 中 removePlugins 的规则保持一致。
+PLUGIN_ID_RE = re.compile(r"^[a-z0-9]+(\.[a-z0-9_-]+)+$")
 
 
 def sha256(path: Path) -> str:
@@ -31,6 +38,22 @@ def sha256(path: Path) -> str:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def validate_version(raw: str, label: str) -> str:
+    if not VERSION_RE.fullmatch(raw):
+        print(f"{label} 必须是 ASCII 的 x.y.z：{raw!r}", file=sys.stderr)
+        raise SystemExit(2)
+    return raw
+
+
+def is_ignored_payload_entry(path: Path) -> bool:
+    """忽略 Finder / 归档工具产生的元数据（不把 __MACOSX 当 payload 文件）。"""
+    if path.name == ".DS_Store":
+        return True
+    if "__MACOSX" in path.parts:
+        return True
+    return False
 
 
 def main() -> int:
@@ -44,14 +67,25 @@ def main() -> int:
     parser.add_argument("--migration", action="append", default=[], help="数据迁移 JSON（可重复）")
     parser.add_argument("--migrations-file", help="包含迁移数组的 JSON 文件")
     parser.add_argument("--min-version", default=None)
-    parser.add_argument("--build", type=int, default=None)
+    parser.add_argument(
+        "--build",
+        type=int,
+        default=None,
+        help="历史元数据（可选，正整数）；写入 update.json，但不决定 CFBundleVersion（构建号统一取 VERSION 的点分版本）",
+    )
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
 
-    parts = args.version.split(".")
-    if len(parts) != 3 or not all(p.isdigit() for p in parts):
-        print("version 必须是 x.y.z", file=sys.stderr)
+    validate_version(args.version, "version")
+    if args.min_version is not None:
+        validate_version(args.min_version, "min-version")
+    if args.build is not None and args.build <= 0:
+        print(f"build 必须为正整数：{args.build}", file=sys.stderr)
         return 2
+    for plugin_id in args.remove_plugin:
+        if not PLUGIN_ID_RE.fullmatch(plugin_id):
+            print(f"remove-plugin id 无效：{plugin_id}", file=sys.stderr)
+            return 2
 
     migrations = []
     for raw in args.migration:
@@ -67,6 +101,7 @@ def main() -> int:
         root = Path(tmp) / "update"
         root.mkdir(parents=True)
         files = []
+        seen_targets: dict[str, str] = {}
 
         for payload_arg in args.payload:
             payload = Path(payload_arg).expanduser().resolve()
@@ -74,12 +109,35 @@ def main() -> int:
                 print(f"payload 不是目录：{payload}", file=sys.stderr)
                 return 2
             for source in sorted(payload.rglob("*")):
-                if not source.is_file() or source.name == ".DS_Store":
+                # 符号链接会跟随到目录外（例如把私钥复制进升级包）；直接拒绝。
+                if source.is_symlink():
+                    print(f"payload 不允许符号链接：{source}", file=sys.stderr)
+                    return 2
+                if is_ignored_payload_entry(source):
                     continue
+                if not source.is_file():
+                    continue
+                try:
+                    resolved = source.resolve()
+                except OSError as error:
+                    print(f"payload 路径无法解析：{source}（{error}）", file=sys.stderr)
+                    return 2
+                if not resolved.is_relative_to(payload):
+                    print(f"payload 路径越界：{source}", file=sys.stderr)
+                    return 2
                 relative = source.relative_to(payload).as_posix()
                 if not relative.startswith("Contents/"):
                     print(f"payload 路径必须位于 Contents/ 下：{relative}", file=sys.stderr)
                     return 2
+                # 多个 --payload 出现同一 target 时明确报错，不再静默覆盖并生成重复条目（UpdatePackage 会拒绝这种包）。
+                if relative in seen_targets:
+                    print(
+                        f"重复的 payload 目标：{relative}（已由 {seen_targets[relative]} 提供，"
+                        f"又出现在 {payload}）",
+                        file=sys.stderr,
+                    )
+                    return 2
+                seen_targets[relative] = str(payload)
                 destination = root / "payload" / relative
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, destination)
@@ -127,12 +185,22 @@ def main() -> int:
 
         out = Path(args.out).expanduser().resolve()
         out.parent.mkdir(parents=True, exist_ok=True)
-        if out.exists():
-            out.unlink()
-        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-            for path in sorted(root.rglob("*")):
-                if path.is_file():
-                    z.write(path, path.relative_to(root).as_posix())
+        # 先写到同目录临时文件，成功后再 os.replace 原子覆盖；写失败不会破坏已存在的旧包。
+        fd, temp_name = tempfile.mkstemp(dir=str(out.parent), prefix=f".{out.name}.", suffix=".tmp")
+        os.close(fd)
+        temp_out = Path(temp_name)
+        try:
+            with zipfile.ZipFile(temp_out, "w", zipfile.ZIP_DEFLATED) as z:
+                for path in sorted(root.rglob("*")):
+                    if path.is_file() and not path.is_symlink():
+                        z.write(path, path.relative_to(root).as_posix())
+            os.replace(temp_out, out)
+        except BaseException:
+            try:
+                temp_out.unlink()
+            except OSError:
+                pass
+            raise
         print(f"written {out} ({out.stat().st_size} bytes)")
         print(f"version={args.version} files={len(files)} plugins={len(plugins)} migrations={len(migrations)}")
         return 0

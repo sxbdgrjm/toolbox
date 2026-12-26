@@ -4,18 +4,22 @@ import SwiftUI
 // MARK: - 颜色工具
 
 extension Color {
-    init(hexValue: String) {
-        let cleaned = hexValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "#", with: "")
-        var value: UInt64 = 0
-        Scanner(string: cleaned).scanHexInt64(&value)
-        self.init(
-            .sRGB,
-            red: Double((value >> 16) & 0xFF) / 255,
-            green: Double((value >> 8) & 0xFF) / 255,
-            blue: Double(value & 0xFF) / 255,
-            opacity: 1
-        )
+    /// 严格解析 6 位 RGB 十六进制色值：允许首尾空白与一个前导 `#`，其余必须是 6 位十六进制。
+    /// 8 位 RGBA / 3 位简写 / 非法字符一律返回 nil，不再把 8 位值截断成低 24 位（C08-08）。
+    /// 所有颜色入口（`Color(hexValue:)`、`ThemeTokens.resolved`）都应复用它，保证校验与渲染一致。
+    static func parseHexRGB(_ raw: String) -> Color? {
+        var body = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if body.hasPrefix("#") { body.removeFirst() }
+        guard body.count == 6,
+              body.allSatisfy({ $0.isASCII && $0.isHexDigit }),
+              let value = UInt32(body, radix: 16)
+        else { return nil }
+        return Color(hex: value)
+    }
+
+    /// 兼容入口：使用与 `ThemeTokens.resolved` 相同的严格规则；非法色值回退到 `fallback`。
+    init(hexValue: String, fallback: UInt32 = 0x000000) {
+        self = Color.parseHexRGB(hexValue) ?? Color(hex: fallback)
     }
 
     init(hex: UInt32, opacity: Double = 1) {
@@ -546,10 +550,8 @@ struct ThemeTokens {
     // MARK: 工具
 
     static func resolved(_ hex: String?) -> Color? {
-        guard let hex = hex?.trimmingCharacters(in: CharacterSet(charactersIn: "#")),
-              let value = UInt32(hex, radix: 16)
-        else { return nil }
-        return Color(hex: value)
+        guard let hex else { return nil }
+        return Color.parseHexRGB(hex)
     }
 
     static func isLight(_ color: Color) -> Bool {

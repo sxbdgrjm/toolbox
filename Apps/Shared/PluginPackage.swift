@@ -68,8 +68,9 @@ enum PluginPackage {
                 throw PluginPackageError.unsafePath(entry)
             }
         }
-        let compressedTotal = try unzipTotalBytes(url)
-        guard compressedTotal <= maxExtractedBytes else { throw PluginPackageError.tooLarge }
+        // 解压前按 `unzip -l` 的条目 Length 累加校验解压后体积，避免先写满磁盘再报错。
+        let extractedTotal = try extractedTotalBytes(of: url)
+        guard extractedTotal <= maxExtractedBytes else { throw PluginPackageError.tooLarge }
 
         let staging = FileManager.default.temporaryDirectory
             .appendingPathComponent("toolbox-package-\(UUID().uuidString)", isDirectory: true)
@@ -112,8 +113,13 @@ enum PluginPackage {
         try? FileManager.default.removeItem(at: prepared.stagingRoot)
     }
 
-    /// 把插件目录打成可分享的 zip 包；排除用户数据（values.json / output / 备份）。
-    static func exportArchive(from pluginDirectory: URL, manifest: PluginManifest) throws -> Data {
+    /// 把插件目录打成可分享的 zip 包；默认排除用户数据（values.json / values-*.json / output / 备份）。
+    /// `includeUserData: true` 时才显式带上本机用户数据（调用方需提示风险）。
+    static func exportArchive(
+        from pluginDirectory: URL,
+        manifest: PluginManifest,
+        includeUserData: Bool = false
+    ) throws -> Data {
         let staging = FileManager.default.temporaryDirectory
             .appendingPathComponent("toolbox-export-\(UUID().uuidString)", isDirectory: true)
         let archive = staging.deletingLastPathComponent()
@@ -135,24 +141,25 @@ enum PluginPackage {
 
         let children = (try? FileManager.default.contentsOfDirectory(
             at: pluginDirectory,
-            includingPropertiesForKeys: nil,
+            includingPropertiesForKeys: [.isSymbolicLinkKey],
             options: [.skipsHiddenFiles]
         )) ?? []
+        // C27-04：不对整个插件目录拒绝符号链接（output/ 等不导出的用户数据里允许有链接）；
+        // 只对真正复制进 staging 的条目做检查（下面 rejectSymlinks(in: staging)）。
         for child in children {
             let name = child.lastPathComponent
-            if name == "plugin.json" || name == "values.json" || name == "output"
-                || name.hasPrefix("plugin.json.bak-") {
-                continue
-            }
+            guard shouldExportEntry(name, includeUserData: includeUserData) else { continue }
             try FileManager.default.copyItem(
                 at: child,
                 to: staging.appendingPathComponent(name)
             )
         }
+        try rejectSymlinks(in: staging)
 
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
-        process.arguments = ["-qr", archive.path, "."]
+        // -y：即使有漏网链接也只存链接本身，不跟随目标（纵深防御）。
+        process.arguments = ["-qry", archive.path, "."]
         process.currentDirectoryURL = staging
         process.standardInput = FileHandle.nullDevice
         let pipe = Pipe()
@@ -167,6 +174,78 @@ enum PluginPackage {
             )
         }
         return try Data(contentsOf: archive)
+    }
+
+    /// 递归拒绝任何符号链接（包括隐藏目录内的链接）；不跟随链接目标。
+    private static func rejectSymlinks(in directory: URL) throws {
+        let fm = FileManager.default
+        guard let enumerator = fm.enumerator(
+            at: directory,
+            includingPropertiesForKeys: [.isSymbolicLinkKey],
+            options: []
+        ) else { return }
+        for case let url as URL in enumerator {
+            if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
+                throw PluginPackageError.symlinkFound(url.path)
+            }
+        }
+    }
+
+    /// 导出前可列出的「将被打包的文件」清单（相对插件目录）；默认不含任何本机用户数据。
+    static func exportFileList(
+        from pluginDirectory: URL,
+        manifest: PluginManifest,
+        includeUserData: Bool = false
+    ) -> [String] {
+        let fm = FileManager.default
+        var files: [String] = ["plugin.json"]
+        let children = (try? fm.contentsOfDirectory(
+            at: pluginDirectory,
+            includingPropertiesForKeys: [.isSymbolicLinkKey],
+            options: [.skipsHiddenFiles]
+        )) ?? []
+        for child in children {
+            let name = child.lastPathComponent
+            guard shouldExportEntry(name, includeUserData: includeUserData) else { continue }
+            if (try? child.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true { continue }
+            var isDirectory: ObjCBool = false
+            if fm.fileExists(atPath: child.path, isDirectory: &isDirectory), isDirectory.boolValue {
+                guard let enumerator = fm.enumerator(
+                    at: child,
+                    includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+                    options: [.skipsHiddenFiles]
+                ) else { continue }
+                for case let url as URL in enumerator {
+                    if (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true { continue }
+                    let isFile = (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) ?? false
+                    guard isFile else { continue }
+                    let relative = String(url.path.dropFirst(child.path.count + 1))
+                    files.append(name + "/" + relative)
+                }
+            } else {
+                files.append(name)
+            }
+        }
+        return files.sorted()
+    }
+
+    /// 模块页面数据文件名：`values-<module-id>.json`（module id 只允许小写字母/数字/-/_）。
+    static func isModuleValuesFileName(_ name: String) -> Bool {
+        guard name.hasPrefix("values-"), name.hasSuffix(".json") else { return false }
+        let moduleID = String(name.dropFirst("values-".count).dropLast(".json".count))
+        return !moduleID.isEmpty
+            && moduleID.range(of: #"^[a-z0-9_-]+$"#, options: .regularExpression) != nil
+    }
+
+    /// 本机用户数据：主页面 / 模块页面字段值与 output 目录。
+    static func isUserDataEntry(_ name: String) -> Bool {
+        name == "values.json" || name == "output" || isModuleValuesFileName(name)
+    }
+
+    private static func shouldExportEntry(_ name: String, includeUserData: Bool) -> Bool {
+        if name == "plugin.json" || name.hasPrefix("plugin.json.bak-") { return false }
+        if !includeUserData, isUserDataEntry(name) { return false }
+        return true
     }
 
     static func shellQuote(_ value: String) -> String {
@@ -220,12 +299,24 @@ enum PluginPackage {
         return output.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
     }
 
-    private static func unzipTotalBytes(_ url: URL) throws -> Int {
+    /// 解压后总字节数：逐条累加 `unzip -l` 的 Length 列（不要取末行的文件数）。
+    /// 兜底才读末行第一个字段，因为末行格式是 `<解压总字节>  <文件数> files`。
+    static func extractedTotalBytes(of url: URL) throws -> Int {
         let output = try runUnzip(["-l", url.path])
+        var sum: Int64 = 0
+        var parsedEntries = 0
+        for line in output.split(separator: "\n") {
+            let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
+            guard parts.count >= 4, let length = Int64(parts[0]), length >= 0 else { continue }
+            if sum > Int64.max - length { return Int.max }
+            sum += length
+            parsedEntries += 1
+        }
+        if parsedEntries > 0 { return Int(sum) }
         for line in output.split(separator: "\n").reversed() {
             let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
-            if parts.count >= 2, parts.last == "files" || parts.last == "file",
-               let total = Int(parts[parts.count - 2]) {
+            if parts.count >= 3, parts.last == "files" || parts.last == "file",
+               let total = Int(parts[0]) {
                 return total
             }
         }

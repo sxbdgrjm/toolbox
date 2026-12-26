@@ -39,8 +39,7 @@ enum MarkdownBlock {
     case table(header: [String], rows: [[String]], alignments: [MarkdownTableAlignment])
 }
 
-/// 按文本内容缓存解析结果：流式刷新时 SwiftUI 会反复重算 body，
-/// 命中缓存后只做一次真正的全量解析。NSCache 自身线程安全。
+/// 按文本内容缓存解析结果：NSCache 自身线程安全。
 private final class MarkdownBlockCacheEntry {
     let blocks: [MarkdownBlock]
 
@@ -49,28 +48,87 @@ private final class MarkdownBlockCacheEntry {
     }
 }
 
-private enum MarkdownParseCache {
+/// 块级解析缓存（R3-09 / C21-02）：
+/// - 非流式文本以完整文本为 key，重复渲染直接命中；
+/// - 流式文本拆成「已完成块前缀 + 当前尾部」，前缀按块缓存、尾部只解析新增部分，
+///   不再把每个增量文本都当成新 key 留存；
+/// - 成本按文本长度计并用 totalCostLimit 限制总占用，避免几十份长回答全文叠加。
+enum MarkdownParseCache {
+    /// 缓存总成本上限（约 512KB 源文本；解析结果还会再占一份）。
+    static let totalCostLimit = 512 * 1024
+    static let countLimit = 16
+
     private static let cache: NSCache<NSString, MarkdownBlockCacheEntry> = {
         let cache = NSCache<NSString, MarkdownBlockCacheEntry>()
-        cache.countLimit = 64
+        cache.countLimit = countLimit
+        cache.totalCostLimit = totalCostLimit
         return cache
     }()
 
-    static func blocks(for text: String) -> [MarkdownBlock] {
-        let key = text as NSString
-        if let cached = cache.object(forKey: key) {
-            return cached.blocks
+    /// 源文本按 UTF-16 长度 × 2 计成本（近似字节数）。
+    static func cost(for text: String) -> Int {
+        max(text.utf16.count * 2, 1)
+    }
+
+    static func blocks(for text: String, streaming: Bool) -> [MarkdownBlock] {
+        // 非流式（最终回复 / 普通 Markdown）：完整文本做 key，重复渲染直接命中。
+        if !streaming {
+            if let cached = cache.object(forKey: text as NSString) { return cached.blocks }
+            let blocks = MarkdownParser.parseBlocks(text)
+            cache.setObject(MarkdownBlockCacheEntry(blocks), forKey: text as NSString, cost: cost(for: text))
+            return blocks
         }
-        let blocks = MarkdownParser.parseBlocks(text)
-        cache.setObject(MarkdownBlockCacheEntry(blocks), forKey: key)
-        return blocks
+
+        // 流式输出：完整文本每个增量都不同，完整文本做 key 永不命中。
+        // 只缓存「已完成的块前缀」，当前未闭合的尾部每次重新解析（只解析新增部分）。
+        let parts = stableParts(of: text)
+        guard !parts.prefix.isEmpty, !parts.tail.isEmpty else {
+            return MarkdownParser.parseBlocks(text)
+        }
+        let prefixBlocks: [MarkdownBlock]
+        if let cached = cache.object(forKey: parts.prefix as NSString) {
+            prefixBlocks = cached.blocks
+        } else {
+            prefixBlocks = MarkdownParser.parseBlocks(parts.prefix)
+            cache.setObject(
+                MarkdownBlockCacheEntry(prefixBlocks),
+                forKey: parts.prefix as NSString,
+                cost: cost(for: parts.prefix)
+            )
+        }
+        return prefixBlocks + MarkdownParser.parseBlocks(parts.tail)
+    }
+
+    /// 在代码围栏之外找最后一个空行，把文本切成稳定前缀与当前尾部（R3-09）。
+    /// 空前缀 / 空尾时返回 `("", text)`，调用方回退到全量解析。
+    /// 保证 `parseBlocks(prefix) + parseBlocks(tail) == parseBlocks(text)`。
+    static func stableParts(of text: String) -> (prefix: String, tail: String) {
+        let lines = text.components(separatedBy: "\n")
+        guard lines.count > 2 else { return ("", text) }
+        var inFence = false
+        var boundary = 0
+        for (index, rawLine) in lines.enumerated() {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            if line.hasPrefix("```") {
+                inFence.toggle()
+                continue
+            }
+            if !inFence, line.isEmpty, index + 1 < lines.count {
+                boundary = index + 1
+            }
+        }
+        guard boundary > 0, boundary < lines.count else { return ("", text) }
+        let prefix = lines[0..<boundary].joined(separator: "\n")
+        let tail = lines[boundary...].joined(separator: "\n")
+        guard !prefix.isEmpty, !tail.isEmpty else { return ("", text) }
+        return (prefix, tail)
     }
 }
 
 enum MarkdownParser {
-    /// 带内容缓存（上限 64 条）的入口；主线程调用。
-    static func parse(_ text: String) -> [MarkdownBlock] {
-        MarkdownParseCache.blocks(for: text)
+    /// 带内容缓存的入口；主线程调用。`streaming` 为 true 时走增量前缀解析（R3-09）。
+    static func parse(_ text: String, streaming: Bool = false) -> [MarkdownBlock] {
+        MarkdownParseCache.blocks(for: text, streaming: streaming)
     }
 
     /// 不做缓存的解析实现。
@@ -319,13 +377,44 @@ enum MarkdownParser {
 
 // MARK: - 行内样式
 
+private final class MarkdownInlineCacheEntry {
+    let attributed: AttributedString
+
+    init(_ attributed: AttributedString) {
+        self.attributed = attributed
+    }
+}
+
 enum MarkdownInline {
+    /// 行内解析缓存（R3-09）：key 只含源文本——解析结果与字号 / 主题无关，样式在每次调用时应用，
+    /// 多主题与多字号共用同一份解析结果。流式段落文本变化时旧 key 按成本上限自然淘汰（C21-02）。
+    private static let totalCostLimit = 256 * 1024
+    private static let countLimit = 256
+    private static let cache: NSCache<NSString, MarkdownInlineCacheEntry> = {
+        let cache = NSCache<NSString, MarkdownInlineCacheEntry>()
+        cache.countLimit = countLimit
+        cache.totalCostLimit = totalCostLimit
+        return cache
+    }()
+
+    /// 仅放行 http / https 链接（R3-08）；file、javascript、自定义 App scheme 等
+    /// 在渲染时降级为纯文本。
+    static func isAllowedLink(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased() else { return false }
+        return scheme == "http" || scheme == "https"
+    }
+
     static func attributed(_ source: String, theme: ThemeTokens, size: CGFloat) -> AttributedString {
-        let options = AttributedString.MarkdownParsingOptions(
-            interpretedSyntax: .inlineOnlyPreservingWhitespace,
-            failurePolicy: .returnPartiallyParsedIfPossible
-        )
-        var attributed = (try? AttributedString(markdown: source, options: options)) ?? AttributedString(source)
+        var attributed = parsed(source)
+
+        // R3-08：先收集非 http/https 链接的 range，统一去掉 .link 降级为纯文本。
+        let disallowedLinks = attributed.runs.compactMap { run -> Range<AttributedString.Index>? in
+            guard let link = run.link, !isAllowedLink(link) else { return nil }
+            return run.range
+        }
+        for range in disallowedLinks {
+            attributed[range].link = nil
+        }
 
         for run in attributed.runs {
             guard let intent = run.inlinePresentationIntent else { continue }
@@ -336,6 +425,24 @@ enum MarkdownInline {
         }
         return attributed
     }
+
+    /// 解析并缓存 Markdown 行内结构（不含主题样式）；返回的是值类型副本。
+    private static func parsed(_ source: String) -> AttributedString {
+        if let cached = cache.object(forKey: source as NSString) {
+            return cached.attributed
+        }
+        let options = AttributedString.MarkdownParsingOptions(
+            interpretedSyntax: .inlineOnlyPreservingWhitespace,
+            failurePolicy: .returnPartiallyParsedIfPossible
+        )
+        let attributed = (try? AttributedString(markdown: source, options: options)) ?? AttributedString(source)
+        cache.setObject(
+            MarkdownInlineCacheEntry(attributed),
+            forKey: source as NSString,
+            cost: max(source.utf16.count * 2, 1)
+        )
+        return attributed
+    }
 }
 
 // MARK: - Markdown 视图
@@ -344,14 +451,20 @@ struct MarkdownView: View {
     let text: String
     let theme: ThemeTokens
     var fontSize: CGFloat = 11.5
+    /// 流式输出中：走增量前缀解析，不把每个中间文本都缓存（R3-09 / C21-02）。
+    var isStreaming: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(Array(MarkdownParser.parse(text).enumerated()), id: \.offset) { _, block in
+            ForEach(Array(MarkdownParser.parse(text, streaming: isStreaming).enumerated()), id: \.offset) { _, block in
                 blockView(block)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // R3-08 第二道防线：只允许 http/https；其余链接即使漏过解析过滤也不会被打开。
+        .environment(\.openURL, OpenURLAction { url in
+            MarkdownInline.isAllowedLink(url) ? .systemAction : .discarded
+        })
     }
 
     @ViewBuilder

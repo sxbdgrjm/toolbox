@@ -20,7 +20,7 @@ final class HotKeyManager {
         )
         let context = Unmanaged.passUnretained(self).toOpaque()
 
-        InstallEventHandler(
+        let handlerStatus = InstallEventHandler(
             GetApplicationEventTarget(),
             { _, _, userData -> OSStatus in
                 guard let userData else { return OSStatus(eventNotHandledErr) }
@@ -35,6 +35,11 @@ final class HotKeyManager {
             context,
             &handlerRef
         )
+        guard handlerStatus == noErr, handlerRef != nil else {
+            // 事件处理器没装上就不要继续注册热键，否则会“显示注册成功但热键无效”。
+            handlerRef = nil
+            return handlerStatus == noErr ? OSStatus(paramErr) : handlerStatus
+        }
 
         let hotKeyID = EventHotKeyID(signature: OSType(0x5442_4F58), id: 1) // 'TBOX'
         let status = RegisterEventHotKey(
@@ -45,7 +50,19 @@ final class HotKeyManager {
             OptionBits(kEventHotKeyNoOptions),
             &hotKeyRef
         )
-        return status
+        guard status == noErr, hotKeyRef != nil else {
+            // 注册热键失败：回滚已安装的事件处理器，避免留下悬空回调。
+            if let hotKeyRef {
+                UnregisterEventHotKey(hotKeyRef)
+            }
+            if let handlerRef {
+                RemoveEventHandler(handlerRef)
+            }
+            hotKeyRef = nil
+            handlerRef = nil
+            return status == noErr ? OSStatus(paramErr) : status
+        }
+        return noErr
     }
 
     func unregister() {
@@ -57,5 +74,9 @@ final class HotKeyManager {
         }
         hotKeyRef = nil
         handlerRef = nil
+    }
+
+    deinit {
+        unregister()
     }
 }

@@ -63,7 +63,7 @@
 | `shortcuts` | `run_shortcut` |
 | `native` | 加载包内 dylib（不映射普通动作；必须完全信任） |
 
-导入时设置页会显示权限摘要并弹出确认（递归列出 id、权限、动作、将访问的域名与快捷指令名；高危权限单独标注；含变量的 URL 会提示实际域名由运行时决定）；新插件导入后默认停用。`shell` 动作执行前宿主还会显示完整命令并二次确认。
+导入时设置页会显示权限摘要并弹出确认（递归列出 id、权限、动作、将访问的域名与快捷指令名；高危权限单独标注；含变量的 URL 会提示实际域名由运行时决定）；新插件导入后默认停用；覆盖已有插件时，只有原本已启用且本次没有任何新增权限才会保留启用。`shell` 动作执行前宿主还会显示完整命令并二次确认。
 
 ---
 
@@ -78,7 +78,7 @@
 | `defaultValue` | String | 否 | 默认值；toggle 用 `"true"` / `"false"` |
 | `options` | [String] | select 必填 | 下拉选项 |
 
-`secret` 字段的值只存 Keychain（不写 `values.json`），插件卸载时一并删除。ad-hoc 构建本地重签后，系统可能弹一次钥匙串授权；拒绝后 secret 读取为空，需要重新输入。字段 `id` 不能使用保留字：`output` / `date` / `time` / `datetime` / `clipboard` / `uuid` / `home` / `username` / `os` / `app_version`。
+`secret` 字段的值只存 Keychain（按主页面 / 模块页面隔离，不写 `values.json`），清空输入会真正删除旧 secret，插件卸载时一并删除全部页面 secret。ad-hoc 构建本地重签后，系统可能弹一次钥匙串授权；拒绝后 secret 读取为空，需要重新输入。字段 `id` 不能使用保留字：`output` / `date` / `time` / `datetime` / `clipboard` / `uuid` / `home` / `username` / `os` / `app_version`。
 
 ---
 
@@ -391,7 +391,7 @@
 5. 安装位置：`~/Library/Application Support/Toolbox/plugins/<id>/`，目录名必须等于 `manifest.id`，否则会作为加载失败处理；
 6. zip ≤ 50MB（解压 100MB / 2000 文件）；新导入的插件**默认停用**，需在设置页手动开启；**没有旧格式兼容**，加载与导入都走同一套严格校验。
 
-同名 `id` 再次导入会覆盖，旧版本备份为 `plugin.json.bak-<时间戳>`。若新版本新增了 `shell` / `files` / `network` / `shortcuts` 中的权限，会强制停用，需要用户重新确认。导入确认页会递归列出嵌套动作里的域名与快捷指令。
+同名 `id` 再次导入会覆盖，旧版本备份为 `plugin.json.bak-<时间戳>`。若新版本新增了任何权限（不再只限 `shell` / `files` / `network` / `shortcuts`），会强制停用，需要用户重新确认。导入确认页会递归列出嵌套动作里的域名与快捷指令。
 
 ---
 
@@ -497,11 +497,11 @@ swiftc -emit-library -o native/MyPlugin.dylib \
 - `secret` 字段只存 Keychain，卸载时删除；
 - 加载失败的插件目录可在设置页直接删除；
 
-- 插件不能加载动态库、不能执行 Swift 代码，只能组合声明式动作；
+- 标准声明式插件不能加载动态库、不能执行 Swift 代码，只能组合声明式动作；**完全信任后的原生插件（预编译 dylib）与 `run_script` 是明确例外**；
 - 网络请求由宿主发起，目标由插件声明；
 - `shell` 有显式权限 + 每次确认；`write_file` / `read_file` 只能访问用户有权限的路径；
 - 通知、朗读、打开应用都需要对应权限声明；
-- 插件文件随导出/导入原样传输，不含本机数据；**API Key 永远不会写进插件**。
+- 插件包默认导出排除 `values.json`、`values-*.json`、`output/` 等本机数据（显式勾选包含用户数据时除外）；**API Key 永远不会写进插件**。
 
 ---
 

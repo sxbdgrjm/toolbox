@@ -11,7 +11,7 @@ struct SemVer: Equatable, Comparable, Hashable, CustomStringConvertible {
     init?(_ raw: String) {
         let parts = raw.split(separator: ".", omittingEmptySubsequences: false)
         guard parts.count == 3,
-              parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) }),
+              parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy({ $0.isASCII && $0.isNumber }) }),
               let major = Int(parts[0]), let minor = Int(parts[1]), let patch = Int(parts[2]),
               major >= 0, minor >= 0, patch >= 0 else { return nil }
         self.major = major
@@ -175,12 +175,13 @@ enum UpdatePackage {
     /// 根据压缩包根目录（或唯一顶层目录）是否有 update.json 区分升级包与插件包。
     static func looksLikeUpdate(_ url: URL) -> Bool {
         guard let entries = try? unzipEntries(url) else { return false }
-        let hasUpdate = entries.contains { entry in
-            let parts = entry.split(separator: "/")
+        let meaningful = entries.filter { !isMetadataEntry($0) }
+        let hasUpdate = meaningful.contains { entry in
+            let parts = entry.replacingOccurrences(of: "\\", with: "/").split(separator: "/")
             return parts.count <= 2 && parts.last == "update.json"
         }
-        let hasPlugin = entries.contains { entry in
-            let parts = entry.split(separator: "/")
+        let hasPlugin = meaningful.contains { entry in
+            let parts = entry.replacingOccurrences(of: "\\", with: "/").split(separator: "/")
             return parts.count <= 2 && parts.last == "plugin.json"
         }
         return hasUpdate && !hasPlugin
@@ -194,7 +195,9 @@ enum UpdatePackage {
         }
 
         let entries = try unzipEntries(url)
-        guard entries.count <= maxEntries else { throw UpdateError.package("文件数超过 \(maxEntries)") }
+        // __MACOSX / .DS_Store 是 Finder 压缩产生的元数据，不计入条目上限；但路径安全检查仍覆盖它们。
+        let countedEntries = entries.filter { !isMetadataEntry($0) }
+        guard countedEntries.count <= maxEntries else { throw UpdateError.package("文件数超过 \(maxEntries)") }
         for entry in entries {
             let normalized = entry.replacingOccurrences(of: "\\", with: "/")
             let components = (normalized as NSString).pathComponents
@@ -204,6 +207,7 @@ enum UpdatePackage {
                 throw UpdateError.package("包含不安全路径：\(entry)")
             }
         }
+        // 先按 unzip -l 的汇总校验解压后总字节，再解压，避免先写满磁盘才发现超限。
         let total = try unzipTotalBytes(url)
         guard total <= maxExtractedBytes else {
             throw UpdateError.package("解压后超过 \(maxExtractedBytes / 1024 / 1024)MB")
@@ -268,6 +272,7 @@ enum UpdatePackage {
             throw UpdateError.invalidManifest("build 必须为正整数")
         }
 
+        // 同一目标可能因大小写 / Unicode 规范化 / 冗余分隔符而在 APFS 上指向同一文件，按规范化键验重。
         var targets = Set<String>()
         for file in manifest.files ?? [] {
             guard isSafeRelative(file.source), isSafeRelative(file.target) else {
@@ -279,7 +284,10 @@ enum UpdatePackage {
             guard !file.target.hasPrefix("Contents/_CodeSignature/") else {
                 throw UpdateError.invalidManifest("不能更新代码签名目录")
             }
-            guard targets.insert(file.target).inserted else {
+            guard let targetKey = normalizedTargetKey(file.target) else {
+                throw UpdateError.invalidManifest("target 路径无效：\(file.target)")
+            }
+            guard targets.insert(targetKey).inserted else {
                 throw UpdateError.invalidManifest("重复的 target：\(file.target)")
             }
             try requireFile(source: file.source, contentRoot: contentRoot, sha256: file.sha256)
@@ -326,16 +334,15 @@ enum UpdatePackage {
     }
 
     static func validate(_ migration: UpdateMigration) throws {
-        func validPath(_ path: String) -> Bool {
-            !path.isEmpty && !path.hasPrefix(".") && !path.contains("..")
-                && !path.contains("//") && !path.contains("\\")
-        }
         switch migration.target {
         case .defaults:
             switch migration.op {
             case .set:
                 guard let key = migration.key, !key.isEmpty, migration.value != nil else {
                     throw UpdateError.invalidManifest("defaults set 需要 key 和 value")
+                }
+                guard isAllowedDefaultsKey(key) else {
+                    throw UpdateError.invalidManifest("defaults 迁移不允许修改键：\(key)（仅允许 update.* 与 module.*）")
                 }
                 if case .null? = migration.value {
                     throw UpdateError.invalidManifest("defaults set 的 value 不能为 null")
@@ -344,9 +351,15 @@ enum UpdatePackage {
                 guard let key = migration.key, !key.isEmpty else {
                     throw UpdateError.invalidManifest("defaults remove 需要 key")
                 }
+                guard isAllowedDefaultsKey(key) else {
+                    throw UpdateError.invalidManifest("defaults 迁移不允许修改键：\(key)（仅允许 update.* 与 module.*）")
+                }
             case .rename:
                 guard let from = migration.from, let to = migration.to, !from.isEmpty, !to.isEmpty else {
                     throw UpdateError.invalidManifest("defaults rename 需要 from 和 to")
+                }
+                guard isAllowedDefaultsKey(from), isAllowedDefaultsKey(to) else {
+                    throw UpdateError.invalidManifest("defaults 迁移不允许修改键：\(from) → \(to)（仅允许 update.* 与 module.*）")
                 }
             }
         case .json:
@@ -355,18 +368,21 @@ enum UpdatePackage {
             }
             switch migration.op {
             case .set:
-                guard let path = migration.path, validPath(path), migration.value != nil else {
+                guard let path = migration.path, migration.value != nil else {
                     throw UpdateError.invalidManifest("json set 需要 path 和 value")
                 }
+                _ = try jsonPathComponents(path)
             case .remove:
-                guard let path = migration.path, validPath(path) else {
+                guard let path = migration.path else {
                     throw UpdateError.invalidManifest("json remove 需要 path")
                 }
+                _ = try jsonPathComponents(path)
             case .rename:
-                guard let from = migration.from, let to = migration.to,
-                      validPath(from), validPath(to) else {
+                guard let from = migration.from, let to = migration.to else {
                     throw UpdateError.invalidManifest("json rename 需要 from 和 to 路径")
                 }
+                _ = try jsonPathComponents(from)
+                _ = try jsonPathComponents(to)
             }
         }
     }
@@ -374,9 +390,61 @@ enum UpdatePackage {
     // MARK: helpers
 
     static func isSafeRelative(_ path: String) -> Bool {
-        guard !path.isEmpty, !path.hasPrefix("/"), !path.contains("\\") else { return false }
-        let components = (path as NSString).pathComponents
-        return !components.contains("..") && !components.contains(".")
+        guard !path.isEmpty, !path.hasPrefix("/"), !path.contains("\\"), !path.hasSuffix("/") else { return false }
+        let components = path.split(separator: "/", omittingEmptySubsequences: false)
+        return components.allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
+    }
+
+    /// 目标路径的规范化键：折叠冗余分隔符、Unicode NFC、大小写不敏感，用于 APFS 上的目标去重。
+    static func normalizedTargetKey(_ raw: String) -> String? {
+        let unified = raw.replacingOccurrences(of: "\\", with: "/")
+        guard !unified.isEmpty, !unified.hasPrefix("/") else { return nil }
+        var parts: [String] = []
+        for piece in unified.split(separator: "/", omittingEmptySubsequences: false) {
+            let component = String(piece)
+            if component == "." { continue }
+            if component.isEmpty || component == ".." { return nil }
+            parts.append(component)
+        }
+        guard !parts.isEmpty else { return nil }
+        return parts.joined(separator: "/")
+            .precomposedStringWithCanonicalMapping
+            .lowercased()
+    }
+
+    /// defaults 迁移可写键白名单：只允许更新器自有命名空间与模块开关键。
+    /// 明确拒绝安全 / 凭据相关键（plugin.*.trusted、ai.*、launchAtLogin 等）。
+    static func isAllowedDefaultsKey(_ key: String) -> Bool {
+        guard key.hasPrefix("update.") || key.hasPrefix("module.") else { return false }
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
+        return key.unicodeScalars.allSatisfy { allowed.contains($0) }
+    }
+
+    /// JSON 迁移 path 的分隔规则：以 "." 分隔对象键，禁止空段、前导/尾随点、`..`、反斜杠与 `//`。
+    /// 键名本身含 "." 无法表达（不支持转义 / 数组下标）。
+    static func jsonPathComponents(_ raw: String) throws -> [String] {
+        guard !raw.isEmpty else {
+            throw UpdateError.invalidManifest("json path 不能为空")
+        }
+        guard !raw.hasPrefix("."), !raw.hasSuffix("."), !raw.contains(".."),
+              !raw.contains("\\"), !raw.contains("//") else {
+            throw UpdateError.invalidManifest("json path 无效：\(raw)")
+        }
+        let parts = raw.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
+        guard parts.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
+            throw UpdateError.invalidManifest("json path 含空段：\(raw)")
+        }
+        return parts
+    }
+
+    /// zip 内由 Finder / 归档工具产生的元数据：`__MACOSX/` 子树与 `.DS_Store`。
+    static func isMetadataEntry(_ entry: String) -> Bool {
+        let parts = entry.replacingOccurrences(of: "\\", with: "/")
+            .split(separator: "/", omittingEmptySubsequences: true)
+            .map(String.init)
+        if parts.contains("__MACOSX") { return true }
+        if parts.last == ".DS_Store" { return true }
+        return false
     }
 
     @discardableResult
@@ -410,11 +478,15 @@ enum UpdatePackage {
     private static func inspectExtractedTree(_ raw: URL) throws -> (URL, Int, Int) {
         var content = raw
         if !raw.appendingPathComponent("update.json").exists {
-            let children = (try? FileManager.default.contentsOfDirectory(
+            let allChildren = (try? FileManager.default.contentsOfDirectory(
                 at: raw,
                 includingPropertiesForKeys: [.isDirectoryKey],
                 options: [.skipsHiddenFiles]
             )) ?? []
+            // Finder 压缩会在顶层附带 __MACOSX；忽略它和 .DS_Store 后再判断唯一内容目录。
+            let children = allChildren.filter {
+                $0.lastPathComponent != "__MACOSX" && $0.lastPathComponent != ".DS_Store"
+            }
             if children.count == 1,
                let only = children.first,
                (try? only.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
@@ -435,6 +507,10 @@ enum UpdatePackage {
             if values.isSymbolicLink == true {
                 throw UpdateError.package("包含符号链接：\(fileURL.lastPathComponent)")
             }
+            // __MACOSX / .DS_Store 不计入文件数与解压字节；其余所有安全检查照常执行。
+            let relative = fileURL.standardizedFileURL.pathComponents
+                .dropFirst(content.standardizedFileURL.pathComponents.count)
+            if relative.contains("__MACOSX") || fileURL.lastPathComponent == ".DS_Store" { continue }
             if values.isDirectory == true { continue }
             guard values.isRegularFile == true else { throw UpdateError.package("包含特殊文件") }
             fileCount += 1
@@ -449,12 +525,15 @@ enum UpdatePackage {
         return output.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
     }
 
-    private static func unzipTotalBytes(_ url: URL) throws -> Int {
+    /// 读取 `unzip -l` 末行汇总：格式是 `<解压总字节> <文件数> files`，字节数在第一个字段，
+    /// 倒数第二个字段只是文件数（不能用来做体积上限）。
+    static func unzipTotalBytes(_ url: URL) throws -> Int {
         let output = try runUnzip(["-l", url.path])
         for line in output.split(separator: "\n").reversed() {
             let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
-            if parts.count >= 2, parts.last == "files" || parts.last == "file",
-               let total = Int(parts[parts.count - 2]) {
+            if parts.count >= 3,
+               (parts.last == "files" || parts.last == "file"),
+               let total = Int(parts[parts.count - 3]) {
                 return total
             }
         }

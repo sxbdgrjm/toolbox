@@ -267,13 +267,14 @@ enum PluginValidationError: LocalizedError {
     case invalidLayout(String)
     case invalidCondition(String)
     case reservedFieldID(String)
+    case resourceLimit(String)
 
     var errorDescription: String? {
         switch self {
         case .unreadable:
             return "插件文件无法读取或不是合法 JSON。"
         case .unsupportedSchema(let version):
-            return "插件 schemaVersion \(version) 高于当前支持的 \(PluginManifest.currentSchemaVersion)。"
+            return "插件 schemaVersion \(version) 不受支持；当前仅支持 \(PluginManifest.currentSchemaVersion)。"
         case .invalidID:
             return "插件 id 必须是小写反向域名，例如 com.example.hello。"
         case .emptyName:
@@ -303,9 +304,17 @@ enum PluginValidationError: LocalizedError {
         case .invalidCondition(let message):
             return "条件无效：\(message)"
         case .reservedFieldID(let id):
-            return "字段 id「\(id)」是保留字，请换一个名字（output / date / time / datetime / clipboard / uuid / home / username / os / app_version）。"
+            return "字段 id「\(id)」是保留字，请换一个名字（output / date / time / datetime / clipboard / uuid / home / username / os / app_version / plugin_dir / plugin_output / __output__）。"
+        case .resourceLimit(let message):
+            return "插件清单超过资源上限：\(message)。"
         }
     }
+}
+
+private struct PluginValidationBudget {
+    var fieldCount = 0
+    var actionCount = 0
+    var layoutNodeCount = 0
 }
 
 extension PluginManifest {
@@ -317,7 +326,8 @@ extension PluginManifest {
 
     static let reservedFieldIDs: Set<String> = [
         "output", "date", "time", "datetime", "clipboard", "uuid",
-        "home", "username", "os", "app_version",
+        "home", "username", "os", "app_version", "__output__",
+        "plugin_dir", "plugin_output",
     ]
 
     static let scriptInterpreters: Set<String> = [
@@ -329,8 +339,20 @@ extension PluginManifest {
         "text", "divider", "spacer", "output", "image",
     ]
 
+    // 清单资源上限：防止合法但超大的清单拖垮校验与 UI 构建。
+    static let maxModules = 24
+    static let maxFieldsPerPage = 64
+    static let maxTotalFields = 128
+    static let maxActionsPerPage = 100
+    static let maxTotalActions = 200
+    static let maxLayoutNodes = 300
+    static let maxScriptOps = 100
+    static let maxStringLength = 20_000
+    static let maxTotalStringLength = 200_000
+    static let maxGridColumns = 12
+
     func validate() throws {
-        guard schemaVersion <= Self.currentSchemaVersion else {
+        guard schemaVersion >= 1, schemaVersion <= Self.currentSchemaVersion else {
             throw PluginValidationError.unsupportedSchema(schemaVersion)
         }
         let pattern = #"^[a-z0-9]+(\.[a-z0-9_-]+)+$"#
@@ -340,13 +362,150 @@ extension PluginManifest {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw PluginValidationError.emptyName
         }
-        if native == nil {
-            guard !actions.isEmpty else {
-                throw PluginValidationError.emptyActions
+
+        try validateStringLimits()
+
+        var budget = PluginValidationBudget()
+        try validatePage(
+            fields: fields,
+            actions: actions,
+            layout: layout,
+            allowEmptyActions: native != nil,
+            budget: &budget
+        )
+
+        if let postInstall {
+            try Self.validateRelativeScriptPath(postInstall)
+            guard permissions.contains(.shell) else {
+                throw PluginValidationError.missingPermission(.shell, "postInstall")
             }
         }
-        guard actions.count <= 100 else {
-            throw PluginValidationError.invalidLayout("动作数量超过 100 个")
+
+        if let native {
+            guard native.apiVersion == 1 else {
+                throw PluginValidationError.invalidLayout("原生插件 apiVersion 只支持 1")
+            }
+            try Self.validateRelativeScriptPath(native.dylib)
+            guard native.dylib.hasSuffix(".dylib") else {
+                throw PluginValidationError.invalidLayout("原生插件 dylib 必须是 .dylib")
+            }
+            guard native.entryClass.range(of: #"^[A-Za-z_][A-Za-z0-9_]*$"#, options: .regularExpression) != nil else {
+                throw PluginValidationError.invalidLayout("原生插件 entryClass 必须是合法的 Objective-C 类名")
+            }
+            guard permissions.contains(.native) else {
+                throw PluginValidationError.missingPermission(.native, "native")
+            }
+            guard !native.modules.isEmpty else {
+                throw PluginValidationError.invalidLayout("原生插件至少需要一个 module")
+            }
+            guard native.modules.count <= Self.maxModules else {
+                throw PluginValidationError.resourceLimit("原生模块数量超过 \(Self.maxModules) 个")
+            }
+            var nativeIDs = Set<String>()
+            for module in native.modules {
+                guard module.id.range(of: #"^[a-z0-9_-]+$"#, options: .regularExpression) != nil else {
+                    throw PluginValidationError.invalidLayout("原生模块 id 必须是小写字母/数字/-/_：\(module.id)")
+                }
+                guard nativeIDs.insert(module.id).inserted else {
+                    throw PluginValidationError.invalidLayout("原生模块 id 重复：\(module.id)")
+                }
+                guard !module.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    throw PluginValidationError.invalidLayout("原生模块 title 不能为空")
+                }
+            }
+        }
+
+        let moduleList = modules ?? []
+        guard moduleList.count <= Self.maxModules else {
+            throw PluginValidationError.resourceLimit("模块数量超过 \(Self.maxModules) 个")
+        }
+        var moduleIDs = Set<String>()
+        for module in moduleList {
+            guard module.id.range(of: #"^[a-z0-9_-]+$"#, options: .regularExpression) != nil else {
+                throw PluginValidationError.invalidLayout("模块 id 必须是小写字母/数字/-/_：\(module.id)")
+            }
+            guard moduleIDs.insert(module.id).inserted else {
+                throw PluginValidationError.duplicateModuleID(module.id)
+            }
+            guard !module.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw PluginValidationError.invalidLayout("模块 title 不能为空")
+            }
+            // 每个模块的字段、动作、布局按主页面同样的规则校验（权限沿用 manifest 级声明）。
+            try validatePage(
+                fields: module.fields,
+                actions: module.actions,
+                layout: module.layout,
+                allowEmptyActions: native != nil,
+                budget: &budget
+            )
+        }
+    }
+
+    // MARK: 校验辅助
+
+    private static func validateRelativeScriptPath(_ path: String) throws {
+        let components = (path as NSString).pathComponents
+        guard !path.hasPrefix("/"),
+              !path.contains("\\"),
+              !components.contains(".."),
+              !path.trimmingCharacters(in: .whitespaces).isEmpty else {
+            throw PluginValidationError.invalidScriptPath(path)
+        }
+    }
+
+    /// 遍历整份清单的所有字符串，限制单串长度与总字符数（含嵌套动作、模块、布局）。
+    private func validateStringLimits() throws {
+        var total = 0
+        func walk(_ value: Any, depth: Int) throws {
+            guard depth < 16 else { return }
+            if let string = value as? String {
+                guard string.count <= Self.maxStringLength else {
+                    throw PluginValidationError.resourceLimit("单个字符串长度超过 \(Self.maxStringLength) 字符")
+                }
+                total += string.count
+                guard total <= Self.maxTotalStringLength else {
+                    throw PluginValidationError.resourceLimit("清单字符串总长度超过 \(Self.maxTotalStringLength) 字符")
+                }
+                return
+            }
+            let mirror = Mirror(reflecting: value)
+            if mirror.displayStyle == .optional {
+                if let child = mirror.children.first {
+                    try walk(child.value, depth: depth + 1)
+                }
+                return
+            }
+            switch mirror.displayStyle {
+            case .collection, .set, .dictionary, .struct, .class, .enum, .tuple:
+                for child in mirror.children {
+                    try walk(child.value, depth: depth + 1)
+                }
+            default:
+                break
+            }
+        }
+        try walk(self, depth: 0)
+    }
+
+    private func validatePage(
+        fields: [PluginField],
+        actions: [PluginAction],
+        layout: PluginLayout?,
+        allowEmptyActions: Bool,
+        budget: inout PluginValidationBudget
+    ) throws {
+        if !allowEmptyActions, actions.isEmpty {
+            throw PluginValidationError.emptyActions
+        }
+        guard actions.count <= Self.maxActionsPerPage else {
+            throw PluginValidationError.resourceLimit("单页顶层动作数量超过 \(Self.maxActionsPerPage) 个")
+        }
+        guard fields.count <= Self.maxFieldsPerPage else {
+            throw PluginValidationError.resourceLimit("单页字段数量超过 \(Self.maxFieldsPerPage) 个")
+        }
+        budget.fieldCount += fields.count
+        guard budget.fieldCount <= Self.maxTotalFields else {
+            throw PluginValidationError.resourceLimit("字段总数超过 \(Self.maxTotalFields) 个")
         }
 
         var fieldIDs = Set<String>()
@@ -360,26 +519,14 @@ extension PluginManifest {
             if field.resolvedKind == .select, (field.options ?? []).isEmpty {
                 throw PluginValidationError.invalidFieldOptions(field.id)
             }
+            if field.resolvedKind == .slider, let raw = field.defaultValue, !raw.isEmpty {
+                guard let value = Double(raw), value.isFinite else {
+                    throw PluginValidationError.invalidLayout("滑杆字段「\(field.id)」的 defaultValue 必须是有限数值")
+                }
+            }
         }
 
         var actionIDs = Set<String>()
-
-        func validateRelativeScriptPath(_ path: String) throws {
-            let components = (path as NSString).pathComponents
-            guard !path.hasPrefix("/"),
-                  !path.contains("\\"),
-                  !components.contains(".."),
-                  !path.trimmingCharacters(in: .whitespaces).isEmpty else {
-                throw PluginValidationError.invalidScriptPath(path)
-            }
-        }
-
-        if let postInstall {
-            try validateRelativeScriptPath(postInstall)
-            guard permissions.contains(.shell) else {
-                throw PluginValidationError.missingPermission(.shell, "postInstall")
-            }
-        }
 
         func validateCondition(_ condition: PluginCondition) throws {
             if condition.field == "__output__" { return }
@@ -391,6 +538,10 @@ extension PluginManifest {
         func validateAction(_ action: PluginAction, depth: Int = 0) throws {
             guard depth <= 5 else {
                 throw PluginValidationError.invalidLayout("动作嵌套超过 5 层")
+            }
+            budget.actionCount += 1
+            guard budget.actionCount <= Self.maxTotalActions else {
+                throw PluginValidationError.resourceLimit("动作总数超过 \(Self.maxTotalActions) 个")
             }
             guard actionIDs.insert(action.id).inserted else {
                 throw PluginValidationError.duplicateActionID(action.id)
@@ -435,6 +586,9 @@ extension PluginManifest {
                 guard let ops = action.ops, !ops.isEmpty else {
                     throw PluginValidationError.missingField(action.title, "ops")
                 }
+                guard ops.count <= Self.maxScriptOps else {
+                    throw PluginValidationError.resourceLimit("script op 数量超过 \(Self.maxScriptOps) 个")
+                }
             case .sequence:
                 guard let steps = action.steps, !steps.isEmpty else {
                     throw PluginValidationError.missingField(action.title, "steps")
@@ -456,7 +610,7 @@ extension PluginManifest {
                 guard let script = action.script, !script.isEmpty else {
                     throw PluginValidationError.missingField(action.title, "script")
                 }
-                try validateRelativeScriptPath(script)
+                try Self.validateRelativeScriptPath(script)
                 if let interpreter = action.interpreter {
                     guard Self.scriptInterpreters.contains(interpreter) else {
                         throw PluginValidationError.unsupportedInterpreter(interpreter)
@@ -478,6 +632,19 @@ extension PluginManifest {
         func validateLayout(_ layout: PluginLayout, depth: Int) throws {
             guard depth < 8 else {
                 throw PluginValidationError.invalidLayout("嵌套层数超过 8 层")
+            }
+            budget.layoutNodeCount += 1
+            guard budget.layoutNodeCount <= Self.maxLayoutNodes else {
+                throw PluginValidationError.resourceLimit("布局节点总数超过 \(Self.maxLayoutNodes) 个")
+            }
+            if let columns = layout.columns, !(1...Self.maxGridColumns).contains(columns) {
+                throw PluginValidationError.invalidLayout("grid columns 必须在 1...\(Self.maxGridColumns) 之间")
+            }
+            if let spacing = layout.spacing, !spacing.isFinite || spacing < 0 {
+                throw PluginValidationError.invalidLayout("spacing 必须是有限非负数")
+            }
+            if let padding = layout.padding, !padding.isFinite || padding < 0 {
+                throw PluginValidationError.invalidLayout("padding 必须是有限非负数")
             }
             switch layout.type {
             case .field:
@@ -507,74 +674,25 @@ extension PluginManifest {
                 )
             }
         }
-
-        if let native {
-            guard native.apiVersion == 1 else {
-                throw PluginValidationError.invalidLayout("原生插件 apiVersion 只支持 1")
-            }
-            try validateRelativeScriptPath(native.dylib)
-            guard native.dylib.hasSuffix(".dylib") else {
-                throw PluginValidationError.invalidLayout("原生插件 dylib 必须是 .dylib")
-            }
-            guard native.entryClass.range(of: #"^[A-Za-z_][A-Za-z0-9_]*$"#, options: .regularExpression) != nil else {
-                throw PluginValidationError.invalidLayout("原生插件 entryClass 必须是合法的 Objective-C 类名")
-            }
-            guard permissions.contains(.native) else {
-                throw PluginValidationError.missingPermission(.native, "native")
-            }
-            guard !native.modules.isEmpty else {
-                throw PluginValidationError.invalidLayout("原生插件至少需要一个 module")
-            }
-            var nativeIDs = Set<String>()
-            for module in native.modules {
-                guard module.id.range(of: #"^[a-z0-9_-]+$"#, options: .regularExpression) != nil else {
-                    throw PluginValidationError.invalidLayout("原生模块 id 必须是小写字母/数字/-/_：\(module.id)")
-                }
-                guard nativeIDs.insert(module.id).inserted else {
-                    throw PluginValidationError.invalidLayout("原生模块 id 重复：\(module.id)")
-                }
-                guard !module.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    throw PluginValidationError.invalidLayout("原生模块 title 不能为空")
-                }
-            }
-        }
-
-        var moduleIDs = Set<String>()
-        for module in modules ?? [] {
-            guard module.id.range(of: #"^[a-z0-9_-]+$"#, options: .regularExpression) != nil else {
-                throw PluginValidationError.invalidLayout("模块 id 必须是小写字母/数字/-/_：\(module.id)")
-            }
-            guard moduleIDs.insert(module.id).inserted else {
-                throw PluginValidationError.duplicateModuleID(module.id)
-            }
-            guard !module.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                throw PluginValidationError.invalidLayout("模块 title 不能为空")
-            }
-            // 用模块自己的字段/动作/布局复用整套页面校验（不递归 modules）
-            var page = self
-            page.modules = nil
-            page.fields = module.fields
-            page.actions = module.actions
-            page.layout = module.layout
-            try page.validate()
-        }
     }
 }
+
 
 
 extension PluginManifest {
     /// 展平所有嵌套动作（sequence / branch），深度与校验一致（<=5）。
     var allActions: [PluginAction] {
-        Self.flatten(actions)
+        Self.flattenActions(actions)
     }
 
-    private static func flatten(_ actions: [PluginAction], depth: Int = 0) -> [PluginAction] {
+    /// 递归展平任意一页的动作树（主页面或模块页面）；布局按钮可按 id 在整棵树中查找。
+    static func flattenActions(_ actions: [PluginAction], depth: Int = 0) -> [PluginAction] {
         guard depth <= 5 else { return [] }
         return actions.flatMap { action in
             [action]
-                + flatten(action.steps ?? [], depth: depth + 1)
-                + flatten(action.thenActions ?? [], depth: depth + 1)
-                + flatten(action.elseActions ?? [], depth: depth + 1)
+                + flattenActions(action.steps ?? [], depth: depth + 1)
+                + flattenActions(action.thenActions ?? [], depth: depth + 1)
+                + flattenActions(action.elseActions ?? [], depth: depth + 1)
         }
     }
 }

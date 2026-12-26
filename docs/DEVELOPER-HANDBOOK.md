@@ -86,8 +86,8 @@ toolbox/
 |---|---|---|
 | 配置 | `UserDefaults(local.toolbox.state)` | 标量/布尔 |
 | 模板 / 启动项 / 闹钟 / AI 对话 | `~/Library/Application Support/Toolbox/modules/<module>/*.json` | `{"schemaVersion":1,"data":[...]}` |
-| 插件 | `~/Library/Application Support/Toolbox/plugins/<id>/` | `plugin.json` + `values.json` + `output/` |
-| 插件 secret | Keychain（account：`plugin.<id>.<field>`） | 字符串；`values.json` 不落盘 |
+| 插件 | `~/Library/Application Support/Toolbox/plugins/<id>/` | `plugin.json` + `values.json` + `values-<module-id>.json` + `output/` |
+| 插件 secret | Keychain（account：`plugin.<id>.<scope>.<field>`，scope = `main` / `module.<page>`） | 字符串；`values*.json` 不落盘 |
 | 完全信任 | defaults `plugin.<id>.trusted` | 布尔；用户本地授权，重新导入/卸载清除 |
 | API Key | Keychain（`local.toolbox.ai` / `apiKey`） | 字符串 |
 | 备份 | `~/Library/Application Support/Toolbox/backups/` | 安装前旧 App |
@@ -156,10 +156,10 @@ PanelView 点击插件卡片
 - **Shell**：`PluginShellRunner` 用 `posix_spawn + POSIX_SPAWN_SETPGROUP`，30s 对组 SIGTERM、35s SIGKILL，1MB 截断，cwd 固定插件 `output/`；
 - 本机 HTTP：Toolbox.app 与内嵌 helper 的 Info.plist 已加 `NSAllowsLocalNetworking`，信任模式可访问 `localhost` / `.local`；
 - **文件**：`read_file` 弹用户选择器 + 5MB；`write_file` 只允许 `output/` 相对路径，并解析 symlink 防越界；
-- **secret**：Keychain `plugin.<id>.<field>`；defaults 里存存在标记，避免每次打开插件读 Keychain；
+- **secret**：Keychain `plugin.<id>.<scope>.<field>`（主页面 / 模块页面隔离，兼容迁移旧键）；defaults 存存在标记；清空输入会删除 Keychain 旧值并回读确认；
 - **完全信任**：`PluginStore.isTrusted/setTrusted`，只由用户在导入勾选或设置页按钮授予；Runner 用它放开文件任意路径、本机/内网 HTTP、重定向、Shell 确认和任意 URL scheme，标准模式边界不变；
 - **校验**：`validate()` 严格（layout 必须覆盖字段、动作 id 全树唯一、数量/深度/权限）；导入与加载同一套规则，不兼容旧格式；
-- **导入**：确认页列权限/动作/域名/快捷指令，默认停用；新增高危权限强制停用；2MB 上限；备份保留 3 份；
+- **导入**：确认页列权限/动作/域名/快捷指令；新插件默认停用；覆盖已有插件仅当原本启用且本次没有任何新增权限才保留启用；2MB 上限；备份保留 3 份；
 - **加载**：目录名必须等于 `manifest.id`，否则进 `loadFailures`；设置页可直接删除失败目录。
 
 ### 6.2.1 自定义模块
@@ -177,7 +177,7 @@ PanelView 点击插件卡片
 
 ### 6.2.3 zip 插件包与脚本
 
-- zip 包由 `PluginPackage.prepare` 安全解压（拒绝 `..`/绝对路径/符号链接，≤50MB、解压 ≤100MB、≤2000 文件），`PluginStore.installPreparedPackage` 保留旧 `values.json` / `output/`；
+- zip 包由 `PluginPackage.prepare` 安全解压（拒绝 `..`/绝对路径/符号链接，≤50MB、解压 ≤100MB、≤2000 文件），`PluginStore.installPreparedPackage` 保留旧 `values.json`、全部 `values-<module-id>.json` / `output/`；
 - 包内任意资源解压到插件目录，模板变量 `{{plugin_dir}}` / `{{plugin_output}}` 可访问；
 - `run_script` 动作在完全信任下运行包内 `sh/bash/zsh/python3/node/swift/ruby/osascript` 脚本，环境变量 `TOOLBOX_PLUGIN_DIR` / `TOOLBOX_PLUGIN_OUTPUT` / `TOOLBOX_APP_BUNDLE`；
 - `postInstall` 只在 zip 导入且勾选完全信任时由主 App 执行，可修改宿主；修改 App bundle 会破坏 ad-hoc 签名，需重新签名。

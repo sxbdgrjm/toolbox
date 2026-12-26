@@ -60,8 +60,17 @@ enum L10n {
     }
 
     /// 进程启动时调用：让 AppKit/SwiftUI 的系统控件也使用生效语言。
+    /// 只在明确选了简体中文 / English 时写入 `AppleLanguages`；
+    /// “跟随系统”必须移除该覆盖，否则系统语言之后再变化，App 仍会被上次写入的具体语言钉住。
     static func applyAtLaunch() {
-        UserDefaults.standard.set([effectiveLanguage == .en ? "en" : "zh-Hans"], forKey: "AppleLanguages")
+        switch selectedLanguage {
+        case .zhHans:
+            UserDefaults.standard.set(["zh-Hans"], forKey: "AppleLanguages")
+        case .en:
+            UserDefaults.standard.set(["en"], forKey: "AppleLanguages")
+        case .system:
+            UserDefaults.standard.removeObject(forKey: "AppleLanguages")
+        }
         installAlertLocalization()
     }
 
@@ -80,15 +89,33 @@ enum L10n {
         }
     }
 
-    private static var englishBundle: Bundle? {
-        guard let path = Bundle.main.path(forResource: "en", ofType: "lproj") else { return nil }
-        return Bundle(path: path)
+    private static let bundleCacheLock = NSLock()
+    private static var cachedEnglishBundle: Bundle?
+    private static var cachedEnglishLanguage: AppLanguage?
+
+    /// 按当前生效语言缓存英文 bundle：避免大量 `Text` 重建时反复做文件系统查找（C08-07）。
+    private static func englishBundle(for language: AppLanguage) -> Bundle? {
+        bundleCacheLock.lock()
+        defer { bundleCacheLock.unlock() }
+        if cachedEnglishLanguage == language {
+            return cachedEnglishBundle
+        }
+        let bundle: Bundle?
+        if language == .en, let path = Bundle.main.path(forResource: "en", ofType: "lproj") {
+            bundle = Bundle(path: path)
+        } else {
+            bundle = nil
+        }
+        cachedEnglishLanguage = language
+        cachedEnglishBundle = bundle
+        return bundle
     }
 
     /// 翻译任意中文 UI 文案；中文模式或未收录时原样返回。
     static func translate(_ zh: String) -> String {
-        guard effectiveLanguage == .en, !zh.isEmpty else { return zh }
-        guard let bundle = englishBundle else { return zh }
+        guard !zh.isEmpty else { return zh }
+        let language = effectiveLanguage
+        guard language == .en, let bundle = englishBundle(for: language) else { return zh }
         let value = bundle.localizedString(forKey: zh, value: nil, table: nil)
         return value == zh ? zh : value
     }

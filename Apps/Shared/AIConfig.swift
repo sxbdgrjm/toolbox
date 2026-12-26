@@ -12,12 +12,32 @@ struct AIProviderPreset: Identifiable, Hashable {
 }
 
 enum AIConfig {
-    private static let defaults = UserDefaults(suiteName: SharedKeys.suiteName)
+    private static let sharedDefaults = UserDefaults(suiteName: SharedKeys.suiteName)
+    /// 自检/单测可临时注入独立 suite（见 `withDefaults`），正常路径为 nil。
+    private static var defaultsOverride: UserDefaults?
+    private static var defaults: UserDefaults? {
+        defaultsOverride ?? sharedDefaults
+    }
+
     private static let baseURLKey = "ai.baseURL"
     private static let modelKey = "ai.model"
     private static let reasoningKey = "ai.reasoning"
     private static let providerKey = "ai.provider"
     private static let keyAccount = "apiKey"
+
+    /// 自检/单测 seam：在指定 defaults suite 下同步执行 body，结束后恢复原 suite 与 Key 存在性缓存，
+    /// 避免读写真实共享 defaults 污染其他进程（C13-03）。
+    static func withDefaults<T>(suiteName: String, _ body: () throws -> T) rethrows -> T {
+        let previousDefaults = defaultsOverride
+        let previousCache = cachedKeyPresence
+        defaultsOverride = UserDefaults(suiteName: suiteName)
+        cachedKeyPresence = nil
+        defer {
+            defaultsOverride = previousDefaults
+            cachedKeyPresence = previousCache
+        }
+        return try body()
+    }
 
     static let providers: [AIProviderPreset] = [
         AIProviderPreset(
@@ -66,6 +86,10 @@ enum AIConfig {
         set {
             defaults?.set(newValue, forKey: baseURLKey)
             cachedKeyPresence = nil
+            // 非 DeepSeek 地址不支持联网搜索：切换地址后立即清掉旧开关，避免残留不受支持的状态。
+            if !isDeepSeekHost(newValue) {
+                defaults?.set(false, forKey: webSearchKey)
+            }
         }
     }
 
@@ -77,16 +101,21 @@ enum AIConfig {
         return true
     }
 
-    /// 从当前地址推导服务商，避免用户改了地址但 provider 仍停在旧值。
-    static var detectedProviderID: String {
+    /// 从给定地址推导服务商（纯函数，不读写 defaults；便于自检/单测）。
+    static func detectedProviderID(forBaseURL raw: String) -> String {
         // 用 host 判断，兼容 /v1、大小写、尾斜杠
-        if isDeepSeekHost(baseURL) { return "deepseek" }
-        guard let host = URL(string: normalizedBaseURL(baseURL) ?? "")?.host?.lowercased() else {
+        if isDeepSeekHost(raw) { return "deepseek" }
+        guard let host = URL(string: normalizedBaseURL(raw) ?? "")?.host?.lowercased() else {
             return "custom"
         }
         if host == "api.openai.com" { return "openai" }
-        if isLocalEndpoint { return "ollama" }
+        if isLocalHost(host) { return "ollama" }
         return "custom"
+    }
+
+    /// 从当前地址推导服务商，避免用户改了地址但 provider 仍停在旧值。
+    static var detectedProviderID: String {
+        detectedProviderID(forBaseURL: baseURL)
     }
 
     /// 跨进程配置变更后清 Key 存在性缓存。
@@ -108,8 +137,11 @@ enum AIConfig {
     private static let webSearchKey = "ai.webSearch"
 
     static var webSearch: Bool {
-        get { defaults?.object(forKey: webSearchKey) as? Bool ?? false }
-        set { defaults?.set(newValue, forKey: webSearchKey) }
+        get { (defaults?.object(forKey: webSearchKey) as? Bool ?? false) && isDeepSeek }
+        set {
+            // 仅 DeepSeek 官方地址支持联网搜索；非 DeepSeek 时永不接受 true（P2-08）。
+            defaults?.set(newValue && isDeepSeek, forKey: webSearchKey)
+        }
     }
 
     static func isDeepSeekHost(_ raw: String) -> Bool {
@@ -153,7 +185,11 @@ enum AIConfig {
         guard let host = URL(string: normalizedBaseURL(baseURL) ?? "")?.host?.lowercased() else {
             return false
         }
-        return host == "localhost" || host == "127.0.0.1" || host == "0.0.0.0" || host == "::1"
+        return isLocalHost(host)
+    }
+
+    private static func isLocalHost(_ host: String) -> Bool {
+        host == "localhost" || host == "127.0.0.1" || host == "0.0.0.0" || host == "::1"
     }
 
     static var requiresKey: Bool {
@@ -173,6 +209,35 @@ enum AIConfig {
 
     static var apiKey: String? {
         Keychain.get(account: keyAccount)
+    }
+
+    private static let historyTokenBudgetKey = "ai.historyTokenBudget"
+
+    /// 发送历史消息的粗略 token 预算（默认 8000）。可在 defaults 写入 `ai.historyTokenBudget`
+    /// 覆盖，用于适配不同上下文窗口的模型（R3-12）。
+    static var historyTokenBudget: Int {
+        if let stored = defaults?.object(forKey: historyTokenBudgetKey) as? Int, stored > 0 {
+            return stored
+        }
+        return 8_000
+    }
+
+    private static let configRevisionKey = "ai.configRevision"
+
+    /// 配置版本号：每次 AI 配置保存 / 快捷切换后递增，供主设置页做冲突检测（P2-07）。
+    static var configRevision: Int {
+        get { defaults?.integer(forKey: configRevisionKey) ?? 0 }
+        set { defaults?.set(max(0, newValue), forKey: configRevisionKey) }
+    }
+
+    /// 写完所有 AIConfig 字段后调用：递增版本并广播 `aiConfigChanged`，
+    /// 让主设置页 / 其他进程刷新或检测冲突（P2-07）。
+    static func commitConfigChange() {
+        configRevision += 1
+        DistributedNotificationCenter.default().post(
+            name: Notification.Name(SharedKeys.aiConfigChangedNotification),
+            object: nil
+        )
     }
 
     private static var cachedKeyPresence: Bool?
@@ -215,14 +280,17 @@ enum AIConfig {
         return true
     }
 
-    static func clearAPIKey() {
-        Keychain.delete(account: keyAccount)
+    /// 清除 Key。只有 Keychain 确认删除成功（或本就无条目）才更新状态并广播；
+    /// 删除失败时保留真实状态并返回 false（P2-12）。
+    @discardableResult
+    static func clearAPIKey() -> Bool {
+        guard Keychain.delete(account: keyAccount) else { return false }
         cachedKeyPresence = false
         defaults?.set(false, forKey: SharedKeys.aiHasKey)
         DistributedNotificationCenter.default().post(
             name: Notification.Name(SharedKeys.aiKeySavedNotification),
             object: nil
         )
+        return true
     }
 }
-

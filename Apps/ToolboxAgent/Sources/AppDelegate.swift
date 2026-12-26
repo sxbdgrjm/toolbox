@@ -14,6 +14,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 与主 App 设置页一致：共享 defaults 键 / 分布式通知名。
     private static let launchAtLoginKey = "launchAtLogin"
     private static let launchAtLoginChangedNotification = "local.toolbox.launchAtLoginChanged"
+    /// C07-08：回读 SMAppService 真实状态并写回共享 defaults，设置页据此显示“已生效 / 等待批准 / 失败”。
+    private static let launchAtLoginActualKey = "launchAtLogin.actual"
+    private static let launchAtLoginErrorKey = "launchAtLogin.error"
+    private static let launchAtLoginStatusNotification = "local.toolbox.launchAtLoginStatusChanged"
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         backgroundActivity = ProcessInfo.processInfo.beginActivity(
@@ -136,21 +140,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func applyLaunchAtLogin(_ enabled: Bool) {
         let service = SMAppService.mainApp
+        var failure: String?
         do {
             if enabled {
-                guard service.status != .enabled else { return }
-                try service.register()
-                NSLog("ToolboxAgent: 已注册开机自动启动（登录项）")
+                // 已注册（含等待用户在系统设置里批准）时无需重复注册。
+                if service.status != .enabled && service.status != .requiresApproval {
+                    try service.register()
+                    NSLog("ToolboxAgent: 已注册开机自动启动（登录项）")
+                }
             } else {
                 // .requiresApproval 表示已在系统设置里注册但等待用户批准，同样需要注销。
-                guard service.status == .enabled || service.status == .requiresApproval else { return }
-                try service.unregister()
-                NSLog("ToolboxAgent: 已关闭开机自动启动（登录项）")
+                if service.status == .enabled || service.status == .requiresApproval {
+                    try service.unregister()
+                    NSLog("ToolboxAgent: 已关闭开机自动启动（登录项）")
+                }
             }
         } catch {
-            NSLog(
-                "ToolboxAgent: 登录项\(enabled ? "注册" : "注销")失败（status=\(service.status.rawValue)）：\(error.localizedDescription)"
-            )
+            failure = error.localizedDescription
+            NSLog("ToolboxAgent: 登录项\(enabled ? "注册" : "注销")失败（status=\(service.status.rawValue)）")
+        }
+        // 回读系统真实状态（而不是把期望开关当结果）。
+        publishLaunchAtLoginStatus(error: failure)
+    }
+
+    /// 把 SMAppService 的真实状态与最近一次失败原因写回共享 defaults 并通知设置页（C07-08）。
+    private func publishLaunchAtLoginStatus(error: String?) {
+        let defaults = UserDefaults(suiteName: SharedKeys.suiteName)
+        defaults?.set(Self.statusString(SMAppService.mainApp.status), forKey: Self.launchAtLoginActualKey)
+        defaults?.set(error, forKey: Self.launchAtLoginErrorKey)
+        DistributedNotificationCenter.default().postNotificationName(
+            Notification.Name(Self.launchAtLoginStatusNotification),
+            object: nil,
+            userInfo: nil,
+            deliverImmediately: true
+        )
+    }
+
+    private static func statusString(_ status: SMAppService.Status) -> String {
+        switch status {
+        case .enabled: return "enabled"
+        case .requiresApproval: return "requiresApproval"
+        case .notRegistered: return "notRegistered"
+        case .notFound: return "notFound"
+        @unknown default: return "unknown"
         }
     }
 
@@ -252,7 +284,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openAccessibility() {
-        Permissions.openAccessibilitySettings()
+        // C23-02：两个候选 URL 都打不开时，明确提示用户手动前往系统设置。
+        if !Permissions.openAccessibilitySettings() {
+            NSApp.activate(ignoringOtherApps: true)
+            Permissions.presentAccessibilitySettingsFallbackAlert()
+        }
     }
 
     @objc private func quit() {

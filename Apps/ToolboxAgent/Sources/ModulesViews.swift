@@ -9,7 +9,8 @@ struct CalculatorView: View {
 
     @State private var expression = ""
     @State private var result = ""
-    @State private var history: [String] = []
+    @State private var history: [CalcHistoryEntry] = []
+    @State private var evaluationToken = 0
     @FocusState private var focused: Bool
 
     private let maxHistory = 6
@@ -88,9 +89,9 @@ struct CalculatorView: View {
             if !history.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 5) {
-                        ForEach(history.suffix(5), id: \.self) { entry in
-                            Button(entry) {
-                                expression = entry.components(separatedBy: " = ").first ?? entry
+                        ForEach(history.suffix(5)) { entry in
+                            Button(entry.text) {
+                                expression = entry.expression
                                 focused = true
                             }
                             .buttonStyle(.plain)
@@ -124,6 +125,7 @@ struct CalculatorView: View {
         case "C":
             expression = ""
             result = ""
+            evaluationToken &+= 1
         case "⌫":
             if !expression.isEmpty { expression.removeLast() }
         case "=":
@@ -137,11 +139,22 @@ struct CalculatorView: View {
     }
 
     private func evaluate() {
-        switch Calc.evaluate(expression) {
+        let snapshot = expression
+        evaluationToken &+= 1
+        let token = evaluationToken
+        // 求值放到后台：超长输入 / 深括号不会卡住主线程，也不会在 UI 线程上栈溢出。
+        Task { @MainActor in
+            let outcome = await Calc.evaluateAsync(snapshot)
+            guard token == evaluationToken else { return }
+            apply(outcome, expression: snapshot)
+        }
+    }
+
+    private func apply(_ outcome: Calc.Result, expression: String) {
+        switch outcome {
         case .value(let value):
             result = Calc.format(value)
-            let entry = "\(expression) = \(result)"
-            history.append(entry)
+            history.append(CalcHistoryEntry(expression: expression, result: result))
             if history.count > maxHistory {
                 history.removeFirst(history.count - maxHistory)
             }
@@ -149,6 +162,15 @@ struct CalculatorView: View {
             result = message
         }
     }
+}
+
+/// 计算器历史项：用独立 UUID 作为 `ForEach` 身份，重复计算同一算式也不会产生重复 ID。
+private struct CalcHistoryEntry: Identifiable, Equatable {
+    let id = UUID()
+    let expression: String
+    let result: String
+
+    var text: String { "\(expression) = \(result)" }
 }
 
 private struct CalcKey: View {
@@ -233,9 +255,26 @@ enum Calc {
     private enum CalcError: Error {
         case invalid
         case divideByZero
+        case tooDeep
+    }
+
+    /// 输入长度上限：超长算式直接拒绝，避免无意义的递归与 CPU 消耗。
+    static let maxInputLength = 4096
+    /// 括号 / 一元运算嵌套上限：避免递归下降耗尽调用栈。
+    static let maxNestingDepth = 64
+
+    /// 后台求值入口（UI 调用）；同步 `evaluate` 保留给测试与轻量复用。
+    static func evaluateAsync(_ input: String) async -> Result {
+        await Task.detached(priority: .userInitiated) {
+            evaluate(input)
+        }.value
     }
 
     static func evaluate(_ input: String) -> Result {
+        guard input.count <= maxInputLength else {
+            return .error("算式过长（最多 \(maxInputLength) 个字符）")
+        }
+
         let source = input
             .replacingOccurrences(of: "×", with: "*")
             .replacingOccurrences(of: "÷", with: "/")
@@ -273,7 +312,12 @@ enum Calc {
         }
 
         // 百分比采用后缀语义：50% = 0.5；200 + 10% = 220（相对当前值），200 × 10% = 20。
+        var nestingDepth = 0
+
         func primary() throws -> (value: Double, isPercent: Bool) {
+            nestingDepth += 1
+            defer { nestingDepth -= 1 }
+            guard nestingDepth <= maxNestingDepth else { throw CalcError.tooDeep }
             skipWhitespace()
             guard let char = peek() else { throw CalcError.invalid }
             if char == "(" {
@@ -353,6 +397,8 @@ enum Calc {
             return .value(value)
         } catch CalcError.divideByZero {
             return .error("除数不能为 0")
+        } catch CalcError.tooDeep {
+            return .error("括号嵌套过深（最多 \(maxNestingDepth) 层）")
         } catch {
             return .error("无法解析")
         }
@@ -367,6 +413,50 @@ enum Calc {
 }
 
 // MARK: - 快速启动（可增删 + 文件选择）
+
+/// 启动项目标解析 / 打开的唯一实现：LauncherView 与 SearchView 共用。
+/// - 先展开 `~`，`~/Documents` 与绝对路径走同一套打开逻辑；
+/// - 文件/目录存在 → 按路径打开；否则带 scheme 的 URL → 直接打开；否则补 `https://`；
+/// - 只在系统接受打开请求时返回 `.opened`，调用方据此更新最近使用 / 提示，失败不会误标最近使用。
+enum LauncherTarget {
+    enum OpenResult {
+        case opened
+        case empty
+        case unrecognized
+        case rejected
+
+        var failureMessage: String? {
+            switch self {
+            case .opened: return nil
+            case .empty: return "请输入地址或路径"
+            case .unrecognized: return "无法识别该地址"
+            case .rejected: return "打开失败：地址或文件不可用"
+            }
+        }
+    }
+
+    static func resolve(_ raw: String) -> URL? {
+        let expanded = (raw as NSString).expandingTildeInPath
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !expanded.isEmpty else { return nil }
+        if FileManager.default.fileExists(atPath: expanded) {
+            return URL(fileURLWithPath: expanded)
+        }
+        if let candidate = URL(string: expanded), candidate.scheme != nil {
+            return candidate
+        }
+        return URL(string: "https://" + expanded)
+    }
+
+    @discardableResult
+    static func open(_ raw: String) -> OpenResult {
+        let expanded = (raw as NSString).expandingTildeInPath
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !expanded.isEmpty else { return .empty }
+        guard let url = resolve(raw) else { return .unrecognized }
+        return NSWorkspace.shared.open(url) ? .opened : .rejected
+    }
+}
 
 struct LauncherView: View {
     @ObservedObject var store: LauncherStore
@@ -385,6 +475,12 @@ struct LauncherView: View {
     @FocusState private var fieldFocused: Bool
 
     private let launcherTint = Color(hex: 0x2BB3D6)
+
+    /// 优先显示本次操作反馈；没有反馈时显示 Store 的数据加载告警（损坏已备份 / 版本过高）。
+    private var displayedMessage: String {
+        if !message.isEmpty { return message }
+        return store.loadWarning ?? ""
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -411,8 +507,8 @@ struct LauncherView: View {
 
             entryList
 
-            if !message.isEmpty {
-                Text(message)
+            if !displayedMessage.isEmpty {
+                Text(displayedMessage)
                     .font(.system(size: 9.5, design: theme.fontDesign))
                     .foregroundStyle(theme.tertiaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -582,8 +678,7 @@ struct LauncherView: View {
                                 theme: theme,
                                 tint: launcherTint,
                                 onOpen: {
-                                    store.touch(id: entry.id)
-                                    open(entry.target)
+                                    open(entry.target, entryID: entry.id)
                                 },
                                 onEdit: {
                                     startEdit(entry)
@@ -711,32 +806,17 @@ struct LauncherView: View {
         }
     }
 
-    private func open(_ raw: String) {
-        let expanded = (raw as NSString).expandingTildeInPath
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !expanded.isEmpty else {
-            message = "请输入地址或路径"
-            return
+    private func open(_ raw: String, entryID: UUID? = nil) {
+        let outcome = LauncherTarget.open(raw)
+        switch outcome {
+        case .opened:
+            // 只有系统接受打开请求后才更新“最近使用”。
+            if let entryID { store.touch(id: entryID) }
+            message = "已打开"
+            onCollapse()
+        case .empty, .unrecognized, .rejected:
+            message = outcome.failureMessage ?? "无法识别该地址"
         }
-
-        let url: URL
-        if FileManager.default.fileExists(atPath: expanded) {
-            url = URL(fileURLWithPath: expanded)
-        } else if let candidate = URL(string: expanded), candidate.scheme != nil {
-            url = candidate
-        } else if let candidate = URL(string: "https://" + expanded) {
-            url = candidate
-        } else {
-            message = "无法识别该地址"
-            return
-        }
-
-        guard NSWorkspace.shared.open(url) else {
-            message = "打开失败：地址或文件不可用"
-            return
-        }
-        message = "已打开"
-        onCollapse()
     }
 }
 

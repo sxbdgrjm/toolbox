@@ -24,7 +24,7 @@
 
 > **AI 生成声明**：本项目代码、文档、脚本与预览图主要由 AI 编程助手（DeepSeek）生成/辅助编写，经作者审阅、测试与修改。详见 [AI-DISCLOSURE.md](AI-DISCLOSURE.md)；第三方组件与素材见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-- **当前版本**：**v4.0.9**（2026-12-20）
+- **当前版本**：**v4.1.0**（2026-12-26 正式版）
 - **技术栈**：Swift / SwiftUI / AppKit · 部署目标 macOS 14+ · 双进程（设置主 App + LSUIElement Agent）
 - **主题**：扁平化 / 毛玻璃 / 自定义；展开态为**正方形**，边长 360–640（默认 428），不透明度、圆角可调
 - **界面语言**：简体中文 / English（设置 → 语言，重启后生效）
@@ -34,16 +34,26 @@
 
 ## 下载
 
-**[→ 下载最新版 v4.0.9（GitHub Releases）](https://github.com/sxbdgrjm/toolbox/releases/latest)**
+**[→ 下载最新版 v4.1.0（GitHub Releases）](https://github.com/sxbdgrjm/toolbox/releases/latest)**
 
 | 文件 | 用途 |
 |---|---|
-| `Toolbox-4.0.9-macOS-arm64.zip` | 首次安装：解压后把 `Toolbox.app` 拖进「应用程序」 |
-| `Toolbox-4.0.9.toolboxupdate.zip` | 旧版升级：设置 → 版本管理 → 导入升级包 |
+| `Toolbox-4.1.0-macOS-arm64.zip` | 首次安装：解压后把 `Toolbox.app` 拖进「应用程序」 |
+| `Toolbox-4.1.0.toolboxupdate.zip` | 旧版升级：设置 → 版本管理 → 导入升级包 |
+| `SHA256SUMS.txt` | 两个 zip 的 SHA-256 校验值 |
 
 **系统要求**：macOS 14 或更高 · Apple Silicon（arm64）。当前为 ad-hoc 签名、未公证；从互联网下载后首次打开如被 Gatekeeper 拦截，请右键 `Toolbox.app` →「打开」，或到「系统设置 → 隐私与安全性」点「仍要打开」。
 
 > 首次使用自动粘贴前，请在「系统设置 → 隐私与安全性 → 辅助功能」中开启 **ToolboxAgent.app**（不是 Toolbox.app）。v4.0.4 起 helper 使用固定 `identifier "local.toolbox.agent"` 签名规则；如授权曾经失效，请用 设置 → 辅助功能 →「修复授权…」。
+
+> **ad-hoc 签名边界**：当前没有 Apple Developer 证书，主 App / helper 和 XPC 监听端只能校验 `identifier "local.toolbox.main"` / `"local.toolbox.agent"`（C25-06）。本机任何 ad-hoc 签名且 bundle id 相同的程序都可能满足该要求；请只从本项目 GitHub Release 获取 App。需要更强隔离时，应使用固定签名证书，或在本地 IPC 叠加 audit token / PID 校验。
+
+### v4.1.0 更新亮点
+
+- 正式发布全部审计修复与安全加固：更新事务/回滚、插件与凭据隔离、导出导入 XPC 校验、闹钟通知对账、AI 响应/联网搜索限制与构建安装加固；
+- 修复 136 组审计问题中的 134 项（R2-06 ad-hoc 更新签名风险按开源决定保留；C14-02 复核为 n/a），并完成 C25～C29 多轮复核修复；
+- 升级包同时包含主 App 与内嵌 helper（含两份 `en.lproj` 语言资源）；SelfTest 扩展至 35 项回归检查；
+- 逐项记录见 [CHANGELOG.md](CHANGELOG.md) 与仓库内 [docs/AUDIT-2026-12-26-FIX.md](docs/AUDIT-2026-12-26-FIX.md)。
 
 ### 应用内更新（v4.0.5+）
 
@@ -166,7 +176,7 @@ MyPlugin.zip
 
 **被看见的方式**：首页插件卡片按「置顶 → 最近使用 → 名称」排序，右键卡片可置顶；全局搜索能搜到每个插件动作，回车直接进入插件页。
 
-共 22 种动作，完整列表见 [docs/PLUGIN-SPEC.md](docs/PLUGIN-SPEC.md)（这是能力表，不代表插件能复刻内置模块）。变量 `{{字段}}`、`{{date}}`、`{{clipboard}}`、`{{output}}` 等会展开。网络、剪贴板、文件、应用、通知、朗读、快捷指令、Shell 都需要在 `permissions` 里声明；`open_url` 只允许 http/https/mailto，`shell` 执行前二次确认，`read_file` 由用户选文件，`write_file` 只能写插件自己的 output 目录。新插件导入后默认停用；`secret` 字段只存 Keychain。默认是标准安全模式；`network` 只允许公网 http(s)，`read_file` 需用户选文件、`write_file` 限插件 `output/`、`shell` 每次确认。导入时勾选「完全信任」或在设置页给单个插件授权后，才会放开任意文件路径、本机/内网 HTTP 与 Shell 确认；信任会在重新导入时清除。
+共 22 种动作，完整列表见 [docs/PLUGIN-SPEC.md](docs/PLUGIN-SPEC.md)（这是能力表，不代表插件能复刻内置模块）。变量 `{{字段}}`、`{{date}}`、`{{clipboard}}`、`{{output}}` 等会展开。网络、剪贴板、文件、应用、通知、朗读、快捷指令、Shell 都需要在 `permissions` 里声明；`open_url` 只允许 http/https/mailto，`shell` 执行前二次确认，`read_file` 由用户选文件，`write_file` 只能写插件自己的 output 目录。新插件导入后默认停用；覆盖已有插件时，只有原本已启用且本次没有任何新增权限才会保留启用；`secret` 字段只存 Keychain（按页面作用域隔离）。默认是标准安全模式；`network` 只允许公网 http(s)，`read_file` 需用户选文件、`write_file` 限插件 `output/`、`shell` 每次确认。导入时勾选「完全信任」或在设置页给单个插件授权后，才会放开任意文件路径、本机/内网 HTTP 与 Shell 确认；信任会在重新导入时清除；导出插件包默认排除 `values.json` / `values-*.json` / `output/` 等本机数据。
 
 ## 权限与隐私
 
@@ -201,7 +211,8 @@ MyPlugin.zip
 | v4.0.6 | 「当前已经是最新版」提示文案；latest Release 缓存绕过 | 已发布 |
 | v4.0.7 | 界面中英双语（设置 → 语言）；英文 GitHub 介绍页 README.en.md | 已发布 |
 | v4.0.8 | 修复应用内升级后主设置页英文、悬浮面板仍中文；升级包补齐 helper 的 en.lproj | 已发布 |
-| v4.0.9 | 加快悬浮球展开/收起动画（展开 0.42s → 0.24s） | **当前版本** |
+| v4.0.9 | 加快悬浮球展开/收起动画（展开 0.42s → 0.24s） | 已发布 |
+| v4.1.0 | 正式版：审计修复与安全加固（更新事务/回滚、插件隔离、闹钟/AI/导出、构建安装与 35 项自检） | **当前版本·已发布** |
 | v4.x | 后续小更新（同 major，可回滚） | 规划中 |
 | v5.0.0 | 下一个大版本（安装后不可回滚） | 规划中 |
 

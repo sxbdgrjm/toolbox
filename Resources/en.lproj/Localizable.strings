@@ -322,7 +322,9 @@
 "扁平化 / 毛玻璃 / 自定义" = "Flat / Glass / Custom";
 "打开" = "Open";
 "打开失败：地址或文件不可用" = "Couldn't open: address or file unavailable";
+"打开插件（不会自动执行）" = "Open plugin (action won't run automatically)";
 "打开插件后执行" = "Runs after opening the plugin";
+"打开插件页面（不会自动执行）" = "Open plugin page (action won't run automatically)";
 "打开目录" = "Open Folder";
 "打开系统设置" = "Open System Settings";
 "打开设置" = "Open Settings";
@@ -383,6 +385,7 @@
 "新建闹钟" = "New alarm";
 "无敏感权限" = "No sensitive permissions";
 "无法打开链接" = "Couldn't open link";
+"无法自动打开系统设置" = "Couldn't open System Settings automatically";
 "无法解析" = "Couldn't parse";
 "无法识别该地址" = "Unrecognized address";
 "无法读取解压大小" = "Unable to read extracted size";
@@ -542,7 +545,8 @@
 "试试模块名、模板内容、插件动作或网址" = "Try a module name, template text, plugin action, or URL";
 "该更新属于大版本变更，不能回滚" = "This update is a major version change and cannot be rolled back";
 "语言" = "Language";
-"请先运行 build-main.sh，或从 Xcode 启动 ToolboxMain。" = "Run build-main.sh first, or launch ToolboxMain from Xcode.";
+"请手动打开 系统设置 → 隐私与安全性 → 辅助功能" = "Open System Settings → Privacy & Security → Accessibility manually";
+"请重新安装 Toolbox 后重试，或从「应用程序」文件夹重新打开 Toolbox。" = "Reinstall Toolbox and try again, or reopen Toolbox from the Applications folder.";
 "请填写地址或路径" = "Enter an address or path";
 "请填写模型名" = "Enter a model name";
 "请填写模型名。" = "Enter a model name.";
@@ -589,6 +593,8 @@
 "重置并打开设置" = "Reset & Open Settings";
 "重试" = "Retry";
 "错误（如 0÷0）" = "Error (e.g. 0÷0)";
+"括号嵌套过深（最多 64 层）" = "Parentheses are nested too deeply (up to 64 levels)";
+"算式过长（最多 4096 个字符）" = "Expression is too long (up to 4096 characters)";
 "间隔" = "Every";
 "闹钟" = "Alarm";
 "闹钟已关闭" = "Alarm off";

@@ -26,6 +26,8 @@ enum Permissions {
             process.standardError = pipe
             do {
                 try process.run()
+                // 顺序很重要：必须先持续读取管道直到 EOF，再 waitUntilExit；
+                // 反过来（先等退出再读）在子进程输出超过管道缓冲时才会真的互相等待。
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
                 guard process.terminationStatus == 0 else {
@@ -40,9 +42,14 @@ enum Permissions {
         return .success(())
     }
 
+    /// 自动打开系统设置失败时给用户的手动指引（英文翻译见 en.lproj/Localizable.strings）。
+    static let accessibilitySettingsManualHint = "请手动打开 系统设置 → 隐私与安全性 → 辅助功能"
+
     /// 打开「系统设置 → 隐私与安全性 → 辅助功能 / 设备控制和数据访问」。
     /// macOS 27 起旧 Privacy_Accessibility URL 已不能稳定直达，优先新 URL，再回退旧 URL。
-    static func openAccessibilitySettings() {
+    /// 返回两个候选 URL 是否至少有一个被系统接受；都失败时由调用方提示用户手动前往。
+    @discardableResult
+    static func openAccessibilitySettings() -> Bool {
         let newString = "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility"
         let oldString = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
         let macOS27 = ProcessInfo.processInfo.isOperatingSystemAtLeast(
@@ -51,8 +58,18 @@ enum Permissions {
         let candidates = macOS27 ? [newString, oldString] : [oldString, newString]
         for string in candidates {
             if let url = URL(string: string), NSWorkspace.shared.open(url) {
-                return
+                return true
             }
         }
+        return false
+    }
+
+    /// 自动打开系统设置失败时的标准提示：明确告诉用户手动前往的位置。
+    static func presentAccessibilitySettingsFallbackAlert() {
+        let alert = NSAlert()
+        alert.messageText = "无法自动打开系统设置"
+        alert.informativeText = accessibilitySettingsManualHint
+        alert.addButton(withTitle: "好")
+        alert.runModal()
     }
 }

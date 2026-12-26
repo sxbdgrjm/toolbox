@@ -7,6 +7,13 @@ BUILD="$ROOT/.build"
 APP="$ROOT/build/Toolbox.app"
 PB=/usr/libexec/PlistBuddy
 
+# 版本 / 构建号的唯一来源：VERSION（x.y.z，去除空白后必须匹配 ASCII 点分三段）。
+VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION")"
+if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "!! VERSION 非法：${VERSION:-<empty>}（需要 x.y.z 且不能含空白）" >&2
+  exit 1
+fi
+
 "$ROOT/build-agent.sh"
 "$ROOT/build-main.sh"
 
@@ -22,12 +29,11 @@ ditto "$ROOT/build/ToolboxAgent.app" "$HELPER_DIR/ToolboxAgent.app"
 "$PB" -c "Set :CFBundleName Toolbox" "$APP/Contents/Info.plist"
 "$PB" -c "Set :CFBundleDisplayName 工具箱" "$APP/Contents/Info.plist"
 
-VERSION="$(tr -d '\n' < "$ROOT/VERSION")"
+# 主 App 与 helper 的 Info.plist 由 build-main.sh / build-agent.sh 从 VERSION 统一生成
+# （CFBundleShortVersionString 与 CFBundleVersion 都写点分版本，如 4.0.9）；
+# 这里再兜底写一次，保证最终统一 App 的两个值一致。
 "$PB" -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
-# 不要因为主 App 发版就改 helper 的 Info.plist：
-# ad-hoc 签名下 helper 的 cdhash 会被 Info 重新封签而改变，系统辅助功能 TCC 授权随即静默失效。
-# 只有 Agent 代码真正变更时才更新 helper Info，并把它和 helper 二进制一起放进升级包 payload。
-
+"$PB" -c "Set :CFBundleVersion $VERSION" "$APP/Contents/Info.plist"
 
 # 只保留单一输出；两个中间 App 产物清理掉
 rm -rf "$ROOT/build/ToolboxAgent.app" "$ROOT/build/ToolboxMain.app"
@@ -59,7 +65,7 @@ if ! codesign -d -r- "$HELPER_APP" 2>&1 | grep -q 'identifier "local.toolbox.age
 fi
 
 echo ""
-echo "构建完成：$APP"
+echo "构建完成：${APP}（v${VERSION}）"
 echo "启动：open \"$APP\""
 echo "设置自检：$APP/Contents/MacOS/Toolbox --self-test"
 echo "Agent 自检：$HELPER_DIR/ToolboxAgent.app/Contents/MacOS/ToolboxAgent --self-test"

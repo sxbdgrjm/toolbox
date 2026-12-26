@@ -6,6 +6,14 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 BUILD="$ROOT/.build"
 APP="$ROOT/build/ToolboxMain.app"
 ARCH="$(uname -m)"
+PB=/usr/libexec/PlistBuddy
+
+# 版本与构建号统一来源：VERSION（x.y.z）。CFBundleShortVersionString 与 CFBundleVersion 都写点分版本。
+VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION")"
+if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "!! VERSION 非法：${VERSION:-<empty>}（需要 x.y.z 且不能含空白）" >&2
+  exit 1
+fi
 
 if xcrun --show-sdk-path >/dev/null 2>&1; then
   SDK="$(xcrun --show-sdk-path)"
@@ -16,6 +24,8 @@ else
   SWIFTC="/Library/Developer/CommandLineTools/usr/bin/swiftc"
 fi
 
+# 先清空中间产物，避免已删除/改名的资源残留在旧 bundle 里被 build-app.sh 一并打包。
+rm -rf "$APP"
 mkdir -p "$BUILD/tmp" "$BUILD/main" "$BUILD/modulecache" \
          "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
@@ -37,6 +47,9 @@ CLANG_MODULE_CACHE_PATH="$BUILD/modulecache" \
   "$ROOT"/Apps/Shared/*.swift
 
 cp "$ROOT/Apps/ToolboxMain/Info.plist" "$APP/Contents/Info.plist"
+# 两份 Info.plist 的版本号 / 构建号都从 VERSION 生成（CFBundleVersion 写点分版本，避免 4.1.100 与 4.2.0 碰撞）。
+"$PB" -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
+"$PB" -c "Set :CFBundleVersion $VERSION" "$APP/Contents/Info.plist"
 cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 cp -R "$ROOT/Resources/en.lproj" "$APP/Contents/Resources/"
 
@@ -59,5 +72,5 @@ sign_app "$APP" || {
 }
 
 echo ""
-echo "构建完成：$APP"
+echo "构建完成：${APP}（v${VERSION}）"
 echo "统一 App：./build-app.sh && ./run-app.sh"

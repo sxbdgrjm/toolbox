@@ -1,5 +1,71 @@
 import Foundation
 
+// MARK: - 网络会话（C18-01）
+
+/// 统一的 AI 网络会话：显式请求 / 资源超时，避免流式 bytes 或普通 data 遇到半开连接无限挂起。
+/// 使用 ephemeral 配置（不落缓存、不带 Cookie）；URLSession 的 async API 会随 Task 取消而中止请求。
+enum AIHTTPSession {
+    /// 流式 / 非流式对话：无数据间隔 90 秒超时，单次请求总时长 10 分钟上限。
+    static let chat = make(requestTimeout: 90, resourceTimeout: 600)
+    /// 连接测试（GET /models）。
+    static let connectionTest = make(requestTimeout: 15, resourceTimeout: 30)
+    /// 联网搜索（POST /v1/tools/search）。
+    static let webSearch = make(requestTimeout: 30, resourceTimeout: 60)
+
+    static func make(requestTimeout: TimeInterval, resourceTimeout: TimeInterval) -> URLSession {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = requestTimeout
+        configuration.timeoutIntervalForResource = resourceTimeout
+        configuration.waitsForConnectivity = false
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.httpShouldSetCookies = false
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration)
+    }
+}
+
+// MARK: - 有上限的普通 HTTP 响应（C06-01）
+
+enum AIHTTPError: Error {
+    case notHTTP
+    case tooLarge
+}
+
+struct AIHTTPResponse {
+    let data: Data
+    let http: HTTPURLResponse
+}
+
+enum AIHTTP {
+    /// 有上限地读取普通（非流式）响应：边收边计数，超限立即停止（C26-07：不再先写满临时文件再判断）。
+    /// 非 200 响应只保留前 4KB 用于错误提示。网络错误以 URLError 抛出。
+    static func loadBounded(_ request: URLRequest, session: URLSession, limit: Int) async throws -> AIHTTPResponse {
+        let (bytes, response) = try await session.bytes(for: request)
+        guard let http = response as? HTTPURLResponse else { throw AIHTTPError.notHTTP }
+        let isSuccess = http.statusCode == 200
+        let cap = isSuccess ? limit : 4096
+        if let length = http.value(forHTTPHeaderField: "Content-Length").flatMap({ Int64($0) }),
+           length > Int64(cap), isSuccess {
+            throw AIHTTPError.tooLarge
+        }
+        var data = Data()
+        data.reserveCapacity(min(cap, 64 * 1024))
+        do {
+            for try await byte in bytes {
+                if data.count >= cap {
+                    if isSuccess { throw AIHTTPError.tooLarge }
+                    break
+                }
+                data.append(byte)
+            }
+        } catch let error as AIHTTPError {
+            throw error
+        }
+        return AIHTTPResponse(data: data, http: http)
+    }
+}
+
 // MARK: - 网络
 
 struct AIMessagePayload: Codable {
@@ -13,6 +79,8 @@ enum AIError: LocalizedError {
     case badResponse
     case http(Int, String)
     case emptyReply
+    case responseTooLarge
+    case outputTooLong
 
     var errorDescription: String? {
         switch self {
@@ -26,6 +94,10 @@ enum AIError: LocalizedError {
             return "请求失败（HTTP \(code)）：\(message)"
         case .emptyReply:
             return "模型没有返回内容。"
+        case .responseTooLarge:
+            return "服务端返回内容过大，已中止接收。"
+        case .outputTooLong:
+            return "模型回复过长，已停止接收（已保留已生成内容）。"
         }
     }
 }
@@ -36,6 +108,20 @@ enum AIConnectionResult {
 }
 
 enum AIService {
+    // MARK: 响应上限（C06-01）
+
+    /// 非流式 chat 响应上限（1 MB）。
+    static let maxNonStreamResponseBytes = 1 * 1024 * 1024
+    /// `/models` 响应上限（2 MB）。
+    static let maxModelsResponseBytes = 2 * 1024 * 1024
+    /// 流式原始响应总字节上限（4 MB）。
+    static let maxStreamResponseBytes = 4 * 1024 * 1024
+    /// 单条 SSE 事件（一行）上限（64 KB）。
+    static let maxStreamLineBytes = 64 * 1024
+    /// 累计正文 / 推理字符上限：超限停止接收，已收到的内容保留。
+    static let maxStreamOutputCharacters = 200_000
+    static let maxStreamReasoningCharacters = 200_000
+
     private struct RequestBody: Encodable {
         let model: String
         let messages: [AIMessagePayload]
@@ -144,16 +230,25 @@ enum AIService {
         let url = try endpoint("/chat/completions")
         let request = try makeRequest(url: url, stream: false, messages: messages)
 
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse else {
+        let response: AIHTTPResponse
+        do {
+            response = try await AIHTTP.loadBounded(
+                request,
+                session: AIHTTPSession.chat,
+                limit: maxNonStreamResponseBytes
+            )
+        } catch AIHTTPError.tooLarge {
+            throw AIError.responseTooLarge
+        } catch AIHTTPError.notHTTP {
             throw AIError.badResponse
         }
+        let http = response.http
         guard http.statusCode == 200 else {
-            let text = String(data: data, encoding: .utf8) ?? ""
+            let text = String(data: response.data, encoding: .utf8) ?? ""
             throw AIError.http(http.statusCode, String(text.prefix(200)))
         }
 
-        let decoded = try JSONDecoder().decode(ResponseBody.self, from: data)
+        let decoded = try JSONDecoder().decode(ResponseBody.self, from: response.data)
         guard let content = decoded.choices.first?.message.content, !content.isEmpty else {
             throw AIError.emptyReply
         }
@@ -164,7 +259,7 @@ enum AIService {
 
     /// 逐 token 回调：(正文增量, 推理增量)；返回完整正文。
     /// 推理模型可能只返回 reasoning_content，此时返回空字符串（不抛 emptyReply）。
-    /// 取消任务即可中止请求。
+    /// 取消任务即可中止请求；单条事件、总字节、累计正文 / 推理长度均有上限（C06-01）。
     static func streamChat(
         _ messages: [AIMessagePayload],
         onDelta: @escaping @MainActor (String, String) -> Void
@@ -172,7 +267,7 @@ enum AIService {
         let url = try endpoint("/chat/completions")
         let request = try makeRequest(url: url, stream: true, messages: messages)
 
-        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        let (bytes, response) = try await AIHTTPSession.chat.bytes(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw AIError.badResponse
         }
@@ -188,23 +283,60 @@ enum AIService {
 
         var full = ""
         var fullReasoning = ""
-        for try await line in bytes.lines {
-            try Task.checkCancellation()
-            guard line.hasPrefix("data:") else { continue }
+        var lineBuffer: [UInt8] = []
+        lineBuffer.reserveCapacity(4096)
+        var totalBytes = 0
+        var sawDone = false
+
+        /// 处理一行 SSE；返回 true 表示收到 `[DONE]`。
+        func handleLine(_ line: String) async throws -> Bool {
+            guard line.hasPrefix("data:") else { return false }
             let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
-            if payload == "[DONE]" { break }
+            if payload == "[DONE]" { return true }
             guard let data = payload.data(using: .utf8),
                   let chunk = try? JSONDecoder().decode(StreamChunk.self, from: data),
                   let delta = chunk.choices.first?.delta
-            else { continue }
+            else { return false }
 
             let contentDelta = delta.content ?? ""
             let reasoningDelta = delta.reasoningContent ?? ""
-            guard !contentDelta.isEmpty || !reasoningDelta.isEmpty else { continue }
+            guard !contentDelta.isEmpty || !reasoningDelta.isEmpty else { return false }
+
+            // 超限：不再追加、不再回调；已收到的正文 / 推理由界面保留。
+            guard full.count + contentDelta.count <= maxStreamOutputCharacters,
+                  fullReasoning.count + reasoningDelta.count <= maxStreamReasoningCharacters
+            else { throw AIError.outputTooLong }
 
             full += contentDelta
             fullReasoning += reasoningDelta
             await MainActor.run { onDelta(contentDelta, reasoningDelta) }
+            return false
+        }
+
+        // 自己按行缓冲（不用 bytes.lines）：单行长度可提前限制，避免一条超大事件先占满内存。
+        for try await byte in bytes {
+            try Task.checkCancellation()
+            totalBytes += 1
+            guard totalBytes <= maxStreamResponseBytes else { throw AIError.responseTooLarge }
+            if byte == 0x0A { // \n
+                if lineBuffer.last == 0x0D { lineBuffer.removeLast() } // 兼容 \r\n
+                let line = String(decoding: lineBuffer, as: UTF8.self)
+                lineBuffer.removeAll(keepingCapacity: true)
+                if try await handleLine(line) {
+                    sawDone = true
+                    break
+                }
+            } else {
+                guard lineBuffer.count < maxStreamLineBytes else { throw AIError.responseTooLarge }
+                lineBuffer.append(byte)
+            }
+        }
+
+        // 最后一行可能没有换行结尾。
+        if !sawDone, !lineBuffer.isEmpty {
+            if lineBuffer.last == 0x0D { lineBuffer.removeLast() }
+            let line = String(decoding: lineBuffer, as: UTF8.self)
+            _ = try await handleLine(line)
         }
 
         // 只有思考过程、没有正文时不算失败，交给界面展示推理内容
@@ -215,6 +347,9 @@ enum AIService {
     // MARK: 连接测试
 
     /// 用草稿参数测试连接，全程不读写全局 AIConfig（「测试连接」不应保存配置）。
+    ///
+    /// 只 GET `/models` 校验所选模型是否在服务端列表中：不再回退到 chat ping，
+    /// 因此不会发送聊天内容、不会产生聊天计费（C06-04）。该请求会联网，由用户显式点击触发。
     static func testConnection(
         baseURL: String,
         model: String,
@@ -234,53 +369,63 @@ enum AIService {
             return .failure("未配置 API Key")
         }
 
-        // 先试 /models（OpenAI 兼容服务大多支持）
-        if let url = URL(string: base + "/models") {
-            var request = URLRequest(url: url)
-            request.httpMethod = "GET"
-            request.timeoutInterval = 15
-            if !key.isEmpty {
-                request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-            }
-            if let (data, response) = try? await URLSession.shared.data(for: request),
-               let http = response as? HTTPURLResponse {
-                if http.statusCode == 200 {
-                    if let decoded = try? JSONDecoder().decode(ModelsResponse.self, from: data) {
-                        return .ok("连接成功 · 可用模型 \(decoded.data.count) 个")
-                    }
-                    return .ok("连接成功")
-                }
-                if http.statusCode == 401 || http.statusCode == 403 {
-                    return .failure("Key 无效或没有权限（HTTP \(http.statusCode)）")
-                }
-            }
-        }
-
-        // 回退：发一条最小消息验证 chat 接口
-        guard let chatURL = URL(string: base + "/chat/completions") else {
+        guard let url = URL(string: base + "/models") else {
             return .failure("API 地址无效")
         }
-        var request = URLRequest(url: chatURL)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 30
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
         if !key.isEmpty {
             request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         }
-        let payload: [String: Any] = [
-            "model": trimmedModel,
-            "messages": [["role": "user", "content": "ping"]],
-            "stream": false,
-        ]
-        request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              let http = response as? HTTPURLResponse else {
+
+        let response: AIHTTPResponse
+        do {
+            response = try await AIHTTP.loadBounded(
+                request,
+                session: AIHTTPSession.connectionTest,
+                limit: maxModelsResponseBytes
+            )
+        } catch AIHTTPError.tooLarge {
+            return .failure("模型列表响应过大，无法验证连接")
+        } catch {
             return .failure("无法连接，请检查地址与网络")
         }
-        if http.statusCode == 200 {
-            return .ok("连接成功（chat 接口可用）")
+
+        let http = response.http
+        if http.statusCode == 401 || http.statusCode == 403 {
+            return .failure("Key 无效或没有权限（HTTP \(http.statusCode)）")
         }
-        let text = String(data: data, encoding: .utf8) ?? ""
-        return .failure("连接失败（HTTP \(http.statusCode)）：\(String(text.prefix(120)))")
+        guard http.statusCode == 200 else {
+            if http.statusCode == 404 || http.statusCode == 405 {
+                return .failure("该服务不支持 GET /models（HTTP \(http.statusCode)），无法验证连接")
+            }
+            let text = String(data: response.data, encoding: .utf8) ?? ""
+            let detail = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let suffix = detail.isEmpty ? "" : "：\(String(detail.prefix(120)))"
+            return .failure("连接失败（HTTP \(http.statusCode)）\(suffix)")
+        }
+
+        guard let decoded = try? JSONDecoder().decode(ModelsResponse.self, from: response.data) else {
+            return .failure("服务返回的模型列表无法解析，无法验证连接")
+        }
+        guard !decoded.data.isEmpty else {
+            return .failure("服务返回的模型列表为空，无法确认模型「\(trimmedModel)」存在")
+        }
+
+        // 校验所选模型确实存在于服务端列表（兼容 "models/xxx" 前缀写法与大小写）。
+        let target = trimmedModel.lowercased()
+        let matched = decoded.data.contains { item in
+            let id = item.id.lowercased()
+            return id == target || id.hasSuffix("/" + target)
+        }
+        guard matched else {
+            let names = decoded.data.prefix(5).map(\.id).joined(separator: "、")
+            let more = decoded.data.count > 5 ? " 等" : ""
+            return .failure("连接成功，但模型列表中没有「\(trimmedModel)」。可用模型：\(names)\(more)")
+        }
+
+        return .ok("连接成功 · 模型「\(trimmedModel)」可用（共 \(decoded.data.count) 个模型）")
     }
 }

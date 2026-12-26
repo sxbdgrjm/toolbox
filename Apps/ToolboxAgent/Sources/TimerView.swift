@@ -81,7 +81,12 @@ struct TimerView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onAppear { onBecomeKey() }
         .onChange(of: customMinutes) { _, value in
-            timer.setCountdown(minutes: value)
+            let clamped = min(max(value, 1), 600)
+            if clamped != value {
+                customMinutes = clamped
+                return
+            }
+            timer.setCountdown(minutes: clamped)
         }
     }
 
@@ -135,6 +140,9 @@ struct TimerView: View {
             if timer.countdownRunning {
                 return "共 \(timer.countdownTotalText) · 到点弹窗提醒"
             }
+            if timer.countdownMissed {
+                return "已错过提醒 · 共 \(timer.countdownTotalText)"
+            }
             if timer.countdownRemaining <= 0 {
                 return "已结束 · 共 \(timer.countdownTotalText)"
             }
@@ -150,6 +158,7 @@ struct TimerView: View {
         if timer.mode == .stopwatch {
             return timer.stopwatchElapsed > 0 ? "已暂停" : "未开始"
         }
+        if timer.countdownMissed { return "已错过提醒" }
         if timer.countdownRemaining <= 0 { return "已结束" }
         return timer.countdownRemaining < timer.countdownConfigured ? "已暂停" : "待开始"
     }
@@ -252,7 +261,9 @@ struct TimerView: View {
     }
 
     private var presetsCard: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        let configLocked = timer.countdownConfigLocked
+        let lockHint = configLocked ? "运行或暂停中不能改总时长，先重置" : ""
+        return VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Text("快捷时长")
                     .font(.system(size: 10, weight: .semibold, design: theme.fontDesign))
@@ -287,8 +298,8 @@ struct TimerView: View {
                             )
                     }
                     .buttonStyle(.plain)
-                    .disabled(timer.countdownRunning)
-                    .help(timer.countdownRunning ? "运行中不能改总时长，先暂停或重置" : "")
+                    .disabled(configLocked)
+                    .help(lockHint)
                 }
             }
 
@@ -309,6 +320,8 @@ struct TimerView: View {
                     )
                     .focused($minutesFocused)
                     .onTapGesture { onBecomeKey() }
+                    .disabled(configLocked)
+                    .help(lockHint)
 
                 Text("分钟")
                     .font(.system(size: 9.5, design: theme.fontDesign))
@@ -317,6 +330,8 @@ struct TimerView: View {
                 Stepper("", value: $customMinutes, in: 1...600)
                     .labelsHidden()
                     .controlSize(.mini)
+                    .disabled(configLocked)
+                    .help(lockHint)
 
                 Spacer(minLength: 0)
             }
