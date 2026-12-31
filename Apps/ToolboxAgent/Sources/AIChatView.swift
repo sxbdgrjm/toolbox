@@ -98,6 +98,41 @@ final class AIChatStore: ObservableObject {
     @Published var activeID: UUID?
     /// 流式任务归属 store，而不是视图；收起面板/切模块不中断。
     @Published var streamingConversationID: UUID?
+
+    // 重试按钮只对应产生横幅的那一次请求，切换会话或导入备份后不能误删其它回答。
+    struct StreamFailure: Equatable {
+        let conversationID: UUID
+        let questionID: UUID
+        let partialID: UUID?
+        let message: String
+    }
+    @Published private(set) var streamFailure: StreamFailure?
+
+    func recordFailure(in id: UUID, questionID: UUID, partialID: UUID?, message: String) {
+        streamFailure = StreamFailure(conversationID: id, questionID: questionID, partialID: partialID, message: message)
+    }
+
+    var retryableFailure: StreamFailure? {
+        guard streamingConversationID == nil, let failure = streamFailure,
+              activeID == failure.conversationID, let messages = active?.messages else { return nil }
+        var tail = messages[...]
+        if let partial = failure.partialID {
+            guard let last = tail.last, last.id == partial, last.role == .assistant,
+                  last.status == .failed else { return nil }
+            tail = tail.dropLast()
+        }
+        guard tail.last?.role == .user, tail.last?.id == failure.questionID else { return nil }
+        return failure
+    }
+
+    func prepareRetry(_ failure: StreamFailure) -> Bool {
+        guard retryableFailure == failure else { return false }
+        streamFailure = nil
+        if let partial = failure.partialID {
+            removeMessage(in: failure.conversationID, id: partial)
+        }
+        return true
+    }
     /// 加载失败提示（损坏且备份失败 / 数据版本过高）；非 nil 时不会覆盖原文件。
     @Published private(set) var loadError: String?
     var streamTask: Task<Void, Never>?
@@ -218,6 +253,7 @@ final class AIChatStore: ObservableObject {
         if streamingConversationID == id {
             cancelStreaming()
         }
+        if streamFailure?.conversationID == id { streamFailure = nil }
         conversations.removeAll { $0.id == id }
         if conversations.isEmpty {
             newConversation()
@@ -312,6 +348,7 @@ final class AIChatStore: ObservableObject {
     func beginStreaming(in conversationID: UUID) -> Int {
         streamTask?.cancel()
         streamGeneration &+= 1
+        streamFailure = nil
         streamingConversationID = conversationID
         return streamGeneration
     }
@@ -356,6 +393,7 @@ final class AIChatStore: ObservableObject {
     /// 导入 / 整体替换：先取消流式任务，保留仍存在的原 activeID（否则退回第一条），再落盘（C15-02）。
     func replaceAll(with imported: [Conversation]) {
         cancelStreaming()
+        streamFailure = nil
         let previousActive = activeID
         conversations = imported
         if let previousActive, imported.contains(where: { $0.id == previousActive }) {
@@ -466,7 +504,6 @@ struct AIChatView: View {
 
     @State private var input = ""
     @State private var errorText: String?
-    @State private var lastPrompt: String?
     @State private var showSettings = false
     @State private var confirmDelete = false
     @StateObject private var configTracker = AIConfigChangeTracker()
@@ -511,6 +548,8 @@ struct AIChatView: View {
                 messages
                 if let errorText {
                     errorBanner(errorText)
+                } else if let failure = store.retryableFailure {
+                    errorBanner(failure.message, retry: failure)
                 }
                 inputBar
             }
@@ -1081,7 +1120,7 @@ struct AIChatView: View {
         }
     }
 
-    private func errorBanner(_ text: String) -> some View {
+    private func errorBanner(_ text: String, retry failure: AIChatStore.StreamFailure? = nil) -> some View {
         HStack(spacing: 6) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 9))
@@ -1089,9 +1128,10 @@ struct AIChatView: View {
                 .font(.system(size: 9.5, design: theme.fontDesign))
                 .lineLimit(2)
             Spacer(minLength: 0)
-            if lastPrompt != nil {
+            if let failure {
                 Button("重试") {
-                    retry()
+                    guard store.prepareRetry(failure) else { return }
+                    startStreaming(in: failure.conversationID)
                 }
                 .buttonStyle(.plain)
                 .font(.system(size: 9.5, weight: .semibold))
@@ -1188,30 +1228,21 @@ struct AIChatView: View {
         startStreaming(in: conversationID)
     }
 
-    private func retry() {
-        guard !isSending, let conversationID = store.activeID else { return }
-        errorText = nil
-        // 丢掉上一轮的半截回复，重新生成
-        if let last = store.conversation(conversationID)?.messages.last, last.role == .assistant {
-            store.removeMessage(in: conversationID, id: last.id)
-        }
-        startStreaming(in: conversationID)
-    }
-
-    /// 最后一条 assistant 回复可重新生成：删掉它并重发上一条 user 内容（复用 retry 逻辑）。
+    /// 重新生成由用户显式点击，与失败横幅的重试分开处理。
     private var regenerableAssistantID: UUID? {
         guard !isSending,
               let messages = store.active?.messages,
               let last = messages.last,
               last.role == .assistant,
-              messages.contains(where: { $0.role == .user })
+              messages.dropLast().last?.role == .user
         else { return nil }
         return last.id
     }
 
     private func regenerate() {
-        guard regenerableAssistantID != nil else { return }
-        retry()
+        guard let id = store.activeID, let answerID = regenerableAssistantID else { return }
+        store.removeMessage(in: id, id: answerID)
+        startStreaming(in: id)
     }
 
     private func stopStreaming() {
@@ -1220,12 +1251,9 @@ struct AIChatView: View {
     }
 
     private func startStreaming(in conversationID: UUID) {
-        guard store.streamingConversationID == nil else { return }
+        guard store.streamingConversationID == nil,
+              let question = store.conversation(conversationID)?.messages.last, question.role == .user else { return }
         errorText = nil
-        lastPrompt = store.conversation(conversationID)?
-            .messages
-            .last(where: { $0.role == .user })?
-            .text
 
         // P2-08：发送前再次约束，只有 DeepSeek 官方地址才能进入联网搜索阶段。
         let useWebSearch = AIConfig.webSearch && AIConfig.isDeepSeek
@@ -1240,12 +1268,13 @@ struct AIChatView: View {
             if useWebSearch {
                 guard let key = AIConfig.apiKey, !key.isEmpty else {
                     if store.isCurrentStream(generation) {
-                        errorText = "联网搜索需要 API Key，请先到设置里填写。"
+                        store.recordFailure(in: conversationID, questionID: question.id, partialID: nil,
+                                            message: "联网搜索需要 API Key，请先到设置里填写。")
                     }
                     return
                 }
                 do {
-                    let query = lastPrompt ?? ""
+                    let query = question.text
                     sources = try await WebSearchService.search(
                         query,
                         apiKey: key,
@@ -1261,7 +1290,8 @@ struct AIChatView: View {
                     guard store.isCurrentStream(generation) else { return }
                     // R3-11：用户主动停止 / 会话被删除导致的取消，不写“联网搜索失败”。
                     if isCancellation(error) || Task.isCancelled { return }
-                    errorText = "联网搜索失败：\(error.localizedDescription)"
+                    store.recordFailure(in: conversationID, questionID: question.id, partialID: nil,
+                                        message: "联网搜索失败：\(error.localizedDescription)")
                     return
                 }
             }
@@ -1335,7 +1365,9 @@ struct AIChatView: View {
                     store.finishMessage(in: conversationID, id: assistantID, status: .failed)
                 }
                 if !isCancellation(error) && !Task.isCancelled {
-                    errorText = error.localizedDescription
+                    let partial = accumulated.isEmpty && accumulatedReasoning.isEmpty ? nil : assistantID
+                    store.recordFailure(in: conversationID, questionID: question.id, partialID: partial,
+                                        message: error.localizedDescription)
                 }
                 store.persistNow()
             }

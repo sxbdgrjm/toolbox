@@ -81,6 +81,7 @@ enum AIError: LocalizedError {
     case emptyReply
     case responseTooLarge
     case outputTooLong
+    case incompleteStream
 
     var errorDescription: String? {
         switch self {
@@ -96,6 +97,8 @@ enum AIError: LocalizedError {
             return "模型没有返回内容。"
         case .responseTooLarge:
             return "服务端返回内容过大，已中止接收。"
+        case .incompleteStream:
+            return L10n.t("回复中途结束，已保留收到的内容。")
         case .outputTooLong:
             return "模型回复过长，已停止接收（已保留已生成内容）。"
         }
@@ -257,6 +260,27 @@ enum AIService {
 
     // MARK: 流式
 
+    /// 部分兼容服务只发送 finish_reason，另一些只发送 [DONE]。普通 EOF 不能证明回答已完成。
+    struct StreamProgress {
+        private(set) var sawDone = false
+        private var sawFinish = false
+
+        mutating func consume(_ line: String) -> (String, String)? {
+            guard line.hasPrefix("data:") else { return nil }
+            let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+            if payload == "[DONE]" { sawDone = true; return nil }
+            guard let choice = (try? JSONDecoder().decode(StreamChunk.self, from: Data(payload.utf8)))?.choices.first
+            else { return nil }
+            if let reason = choice.finishReason, !reason.isEmpty { sawFinish = true }
+            guard let delta = choice.delta else { return nil }
+            return (delta.content ?? "", delta.reasoningContent ?? "")
+        }
+
+        func validateEnd() throws {
+            guard sawDone || sawFinish else { throw AIError.incompleteStream }
+        }
+    }
+
     /// 逐 token 回调：(正文增量, 推理增量)；返回完整正文。
     /// 推理模型可能只返回 reasoning_content，此时返回空字符串（不抛 emptyReply）。
     /// 取消任务即可中止请求；单条事件、总字节、累计正文 / 推理长度均有上限（C06-01）。
@@ -286,21 +310,11 @@ enum AIService {
         var lineBuffer: [UInt8] = []
         lineBuffer.reserveCapacity(4096)
         var totalBytes = 0
-        var sawDone = false
+        var progress = StreamProgress()
 
-        /// 处理一行 SSE；返回 true 表示收到 `[DONE]`。
-        func handleLine(_ line: String) async throws -> Bool {
-            guard line.hasPrefix("data:") else { return false }
-            let payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
-            if payload == "[DONE]" { return true }
-            guard let data = payload.data(using: .utf8),
-                  let chunk = try? JSONDecoder().decode(StreamChunk.self, from: data),
-                  let delta = chunk.choices.first?.delta
-            else { return false }
-
-            let contentDelta = delta.content ?? ""
-            let reasoningDelta = delta.reasoningContent ?? ""
-            guard !contentDelta.isEmpty || !reasoningDelta.isEmpty else { return false }
+        func handleLine(_ line: String) async throws {
+            guard let (contentDelta, reasoningDelta) = progress.consume(line) else { return }
+            guard !contentDelta.isEmpty || !reasoningDelta.isEmpty else { return }
 
             // 超限：不再追加、不再回调；已收到的正文 / 推理由界面保留。
             guard full.count + contentDelta.count <= maxStreamOutputCharacters,
@@ -310,7 +324,6 @@ enum AIService {
             full += contentDelta
             fullReasoning += reasoningDelta
             await MainActor.run { onDelta(contentDelta, reasoningDelta) }
-            return false
         }
 
         // 自己按行缓冲（不用 bytes.lines）：单行长度可提前限制，避免一条超大事件先占满内存。
@@ -322,10 +335,8 @@ enum AIService {
                 if lineBuffer.last == 0x0D { lineBuffer.removeLast() } // 兼容 \r\n
                 let line = String(decoding: lineBuffer, as: UTF8.self)
                 lineBuffer.removeAll(keepingCapacity: true)
-                if try await handleLine(line) {
-                    sawDone = true
-                    break
-                }
+                try await handleLine(line)
+                if progress.sawDone { break }
             } else {
                 guard lineBuffer.count < maxStreamLineBytes else { throw AIError.responseTooLarge }
                 lineBuffer.append(byte)
@@ -333,14 +344,16 @@ enum AIService {
         }
 
         // 最后一行可能没有换行结尾。
-        if !sawDone, !lineBuffer.isEmpty {
+        if !progress.sawDone, !lineBuffer.isEmpty {
             if lineBuffer.last == 0x0D { lineBuffer.removeLast() }
             let line = String(decoding: lineBuffer, as: UTF8.self)
-            _ = try await handleLine(line)
+            try await handleLine(line)
         }
 
         // 只有思考过程、没有正文时不算失败，交给界面展示推理内容
+        try Task.checkCancellation()
         guard !full.isEmpty || !fullReasoning.isEmpty else { throw AIError.emptyReply }
+        try progress.validateEnd()
         return full
     }
 

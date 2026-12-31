@@ -376,14 +376,14 @@ enum UpdatePackage {
         case .defaults:
             switch migration.op {
             case .set:
-                guard let key = migration.key, !key.isEmpty, migration.value != nil else {
+                guard let key = migration.key, !key.isEmpty, let value = migration.value else {
                     throw UpdateError.invalidManifest("defaults set 需要 key 和 value")
                 }
                 guard isAllowedDefaultsKey(key) else {
                     throw UpdateError.invalidManifest("defaults 迁移不允许修改键：\(key)（仅允许 update.* 与 module.*）")
                 }
-                if case .null? = migration.value {
-                    throw UpdateError.invalidManifest("defaults set 的 value 不能为 null")
+                guard PropertyListSerialization.propertyList(value.anyValue, isValidFor: .binary) else {
+                    throw UpdateError.invalidManifest("defaults set 只支持属性列表值，数组或对象中也不能含 null")
                 }
             case .remove:
                 guard let key = migration.key, !key.isEmpty else {
@@ -398,6 +398,10 @@ enum UpdatePackage {
                 }
                 guard isAllowedDefaultsKey(from), isAllowedDefaultsKey(to) else {
                     throw UpdateError.invalidManifest("defaults 迁移不允许修改键：\(from) → \(to)（仅允许 update.* 与 module.*）")
+                }
+                // 04：defaults 按完整键名比较；同名 rename 会先写后删，直接拒绝。
+                guard from != to else {
+                    throw UpdateError.invalidManifest("defaults rename 的源与目标不能相同：\(from)")
                 }
             }
         case .json:
@@ -419,13 +423,24 @@ enum UpdatePackage {
                 guard let from = migration.from, let to = migration.to else {
                     throw UpdateError.invalidManifest("json rename 需要 from 和 to 路径")
                 }
-                _ = try jsonPathComponents(from)
-                _ = try jsonPathComponents(to)
+                let fromParts = try jsonPathComponents(from)
+                let toParts = try jsonPathComponents(to)
+                // 04：按路径段检查同名、祖先、后代重叠；`a` 与 `ab` 等仅字符串前缀相同的独立键仍可迁移。
+                guard !jsonPathsOverlap(fromParts, toParts) else {
+                    throw UpdateError.invalidManifest("json rename 的源与目标路径重叠：\(from) → \(to)")
+                }
             }
         }
     }
 
     // MARK: helpers
+
+    /// 04：两条 JSON 路径段是否相同或存在祖先/后代关系。
+    static func jsonPathsOverlap(_ a: [String], _ b: [String]) -> Bool {
+        let shared = min(a.count, b.count)
+        guard shared > 0 else { return false }
+        return Array(a.prefix(shared)) == Array(b.prefix(shared))
+    }
 
     static func isSafeRelative(_ path: String) -> Bool {
         guard !path.isEmpty, !path.hasPrefix("/"), !path.contains("\\"), !path.hasSuffix("/") else { return false }

@@ -429,8 +429,8 @@ struct SettingsView: View {
 
     @StateObject private var visibility = VisibilityTracker()
     @StateObject private var keyStatus = AIKeyStatusTracker()
-    @StateObject private var pluginStore = PluginStore.shared
-    @StateObject private var update = UpdateController()
+    @StateObject private var pluginStore = MainPreview.isRendering ? MainPreview.pluginStore : PluginStore.shared
+    @StateObject private var update = MainPreview.isRendering ? MainPreview.makeUpdateController() : UpdateController()
     @State private var pluginStatus = ""
     @State private var isImportingPlugin = false
     @State private var accessibilityRepairStatus = ""

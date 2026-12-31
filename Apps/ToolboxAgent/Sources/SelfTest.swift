@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Security
 import SwiftUI
 
@@ -134,6 +135,8 @@ enum SelfTest {
         check("hosting size", hosting.frame.size == size)
 
         check("ai conversation isolation", testAIConversationIsolation())
+        check("ai retry isolation", testRetryIsolation())
+        check("ai stream completion", testStreamCompletion())
         check("chat message migration", testChatMessageMigration())
         check("alarm past time", testAlarmPastTime())
         check("alarm update reschedule", testAlarmUpdateRescheduling())
@@ -162,6 +165,11 @@ enum SelfTest {
         check("update system", testUpdateSystem())
         check("update plugins/trust", testUpdatePlugins())
         check("update rollback missing snapshot", testUpdateRollbackMissingSnapshot())
+        check("update rollback transaction", testUpdateRollbackTransaction())
+        check("update rollback undo stages", testUpdateRollbackUndoStages())
+        check("migration path conflicts", testMigrationPathConflicts())
+        check("migration value safety", testMigrationValues())
+        check("update transaction isolation", testTransactionIsolation())
         check("update signed bundle", testUpdateSignedBundle())
         check("github update parsing", testGitHubUpdateParsing())
         check("github update hardening", testGitHubUpdateHardening())
@@ -190,6 +198,52 @@ enum SelfTest {
         print("[selftest] summary: passed=\(passedCount) failed=\(failedChecks.count) skipped=\(skipped.count) previewsFailed=\(previewFailures) allowSkip=\(allowSkip)")
         return passed
     }
+    @MainActor
+    private static func testRetryIsolation() -> Bool {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let store = AIChatStore(fileURL: file)
+        guard let b = store.activeID else { return false }
+        store.append(role: .user, text: "B?", in: b)
+        store.append(role: .assistant, text: "B!", in: b)
+        let saved = store.active?.messages
+        store.newConversation()
+        guard let a = store.activeID else { return false }
+        store.append(role: .user, text: "A?", in: a)
+        guard let question = store.active?.messages.last,
+              let partial = store.beginAssistantMessage(in: a) else { return false }
+        store.updateMessage(in: a, id: partial, text: "half")
+        store.finishMessage(in: a, id: partial, status: .failed)
+        store.recordFailure(in: a, questionID: question.id, partialID: partial, message: "EOF")
+        guard let retry = store.retryableFailure else { return false }
+        store.select(b)
+        guard store.retryableFailure == nil, !store.prepareRetry(retry),
+              store.active?.messages == saved else { return false }
+        store.select(a)
+        guard store.prepareRetry(retry), !store.prepareRetry(retry),
+              store.active?.messages == [question] else { return false }
+        store.recordFailure(in: a, questionID: question.id, partialID: nil, message: "503")
+        guard let noReply = store.retryableFailure else { return false }
+        store.append(role: .user, text: "next", in: a)
+        return !store.prepareRetry(noReply) && AIChatStore(fileURL: file).conversation(b)?.messages == saved
+    }
+
+    private static func testStreamCompletion() -> Bool {
+        var progress = AIService.StreamProgress()
+        let delta = progress.consume(#"data: {"choices":[{"delta":{"content":"partial"}}]}"#)
+        guard delta?.0 == "partial" else { return false }
+        do { try progress.validateEnd(); return false }
+        catch AIError.incompleteStream {} catch { return false }
+        var finishOnly = progress
+        _ = finishOnly.consume(#"data: {"choices":[{"finish_reason":"stop"}]}"#)
+        _ = progress.consume("data: [DONE]")
+        do {
+            try finishOnly.validateEnd()
+            try progress.validateEnd()
+            return progress.sawDone && !finishOnly.sawDone
+        } catch { return false }
+    }
+
     @MainActor
     private static func testAIConversationIsolation() -> Bool {
         let tmp = FileManager.default.temporaryDirectory
@@ -2355,10 +2409,359 @@ enum SelfTest {
         return ok
     }
 
+    /// 01/02 回归：回滚预检失败不消耗 JSON 快照；失败后当前插件与 JSON 完整保留，补快照后可重试成功。
+    private static func testUpdateRollbackTransaction() -> Bool {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("toolbox-rollback-tx-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let app = root.appendingPathComponent("Toolbox.app", isDirectory: true)
+        let support = root.appendingPathComponent("support", isDirectory: true)
+        let rollback = support.appendingPathComponent("updates/rollback", isDirectory: true)
+        let pluginMarker = support.appendingPathComponent("plugins/user/marker.txt")
+        let jsonA = support.appendingPathComponent("a.json")
+        let jsonB = support.appendingPathComponent("b.json")
+        let snapA = rollback.appendingPathComponent("migrations/files/a.json")
+        let snapB = rollback.appendingPathComponent("migrations/files/b.json")
+        let snapBlocked = rollback.appendingPathComponent("migrations/files/blocked/b.json")
+        let blockedTarget = support.appendingPathComponent("blocked")
+        do {
+            try fm.createDirectory(at: app.appendingPathComponent("Contents/Resources"), withIntermediateDirectories: true)
+            try writeTestInfoPlist(at: app.appendingPathComponent("Contents/Info.plist"), version: "4.2.0", build: "4.2.0")
+            try "new".write(to: app.appendingPathComponent("Contents/Resources/marker.txt"), atomically: true, encoding: .utf8)
+            // 回滚快照 App（旧版本）与迁移快照
+            try fm.createDirectory(at: rollback.appendingPathComponent("app/Contents/Resources"), withIntermediateDirectories: true)
+            try writeTestInfoPlist(at: rollback.appendingPathComponent("app/Contents/Info.plist"), version: "4.1.0", build: "4.1.0")
+            try fm.createDirectory(at: snapA.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try #"{"old":"a"}"#.write(to: snapA, atomically: true, encoding: .utf8)
+            // 当前状态：升级后新增的插件数据、当前 JSON
+            try fm.createDirectory(at: pluginMarker.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try "current-plugin-marker".write(to: pluginMarker, atomically: true, encoding: .utf8)
+            try #"{"cur":"a"}"#.write(to: jsonA, atomically: true, encoding: .utf8)
+            try #"{"cur":"b"}"#.write(to: jsonB, atomically: true, encoding: .utf8)
+            // b.json 快照暂缺（故障夹具）
+            let record = UpdateRollbackRecord(
+                previousVersion: "4.1.0", appliedVersion: "4.2.0", appliedAt: 0,
+                defaultsKeys: [], jsonFiles: ["a.json", "b.json", "blocked/b.json"], existedFiles: ["a.json", "b.json", "blocked/b.json"],
+                hadPluginsDirectory: false
+            )
+            let state = UpdateState(currentVersion: "4.2.0", rollback: record, history: [])
+            try fm.createDirectory(at: support.appendingPathComponent("updates"), withIntermediateDirectories: true)
+            try JSONEncoder().encode(state).write(to: support.appendingPathComponent("updates/state.json"))
+            let manager = UpdateManager(appBundle: app, supportDirectory: support, defaults: nil, signApp: false)
+
+            var firstThrew = false
+            do { _ = try manager.rollback() } catch { firstThrew = true }
+            let snapshotIntact = (try? String(contentsOf: snapA, encoding: .utf8)) == #"{"old":"a"}"#
+            let pluginIntact = (try? String(contentsOf: pluginMarker, encoding: .utf8)) == "current-plugin-marker"
+            let currentAIntact = (try? String(contentsOf: jsonA, encoding: .utf8)) == #"{"cur":"a"}"#
+            let currentBIntact = (try? String(contentsOf: jsonB, encoding: .utf8)) == #"{"cur":"b"}"#
+            let rollbackStillThere = fm.fileExists(atPath: rollback.path)
+
+            // 补齐 b 快照，并在迁移阶段注入“第三份目标父路径被文件占用”的写入失败，
+            // 验证已恢复的插件/JSON/当前 App 会被撤销回滚前，且原回滚点仍可重试。
+            try #"{"old":"b"}"#.write(to: snapB, atomically: true, encoding: .utf8)
+            try fm.createDirectory(at: snapBlocked.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try #"{"old":"blocked"}"#.write(to: snapBlocked, atomically: true, encoding: .utf8)
+            try "not-a-directory".write(to: blockedTarget, atomically: true, encoding: .utf8)
+            let snapAIntactBeforeRetry = (try? String(contentsOf: snapA, encoding: .utf8)) == #"{"old":"a"}"#
+            var signFailureThrew = false
+            do { _ = try manager.rollback() } catch { signFailureThrew = true }
+            try? fm.removeItem(at: blockedTarget)
+            let undoRestored = signFailureThrew
+                && (try? String(contentsOf: pluginMarker, encoding: .utf8)) == "current-plugin-marker"
+                && (try? String(contentsOf: jsonA, encoding: .utf8)) == #"{"cur":"a"}"#
+                && (try? String(contentsOf: jsonB, encoding: .utf8)) == #"{"cur":"b"}"#
+                && fm.fileExists(atPath: rollback.path)
+                && (try? String(contentsOf: snapA, encoding: .utf8)) == #"{"old":"a"}"#
+                && (try? String(contentsOf: snapB, encoding: .utf8)) == #"{"old":"b"}"#
+                && manager.currentVersion == "4.2.0"
+            var retryError = ""
+            var rolled: UpdateState?
+            do { rolled = try manager.rollback() } catch { retryError = error.localizedDescription }
+            let retryOK = rolled?.currentVersion == "4.1.0" && manager.currentVersion == "4.1.0"
+                && snapAIntactBeforeRetry
+                && (try? String(contentsOf: jsonA, encoding: .utf8)) == #"{"old":"a"}"#
+                && (try? String(contentsOf: jsonB, encoding: .utf8)) == #"{"old":"b"}"#
+                && !fm.fileExists(atPath: rollback.path)
+                && !fm.fileExists(atPath: pluginMarker.path)
+            if !retryOK {
+                print("[selftest] rollback retry detail: err=\(retryError) rolled=\(rolled?.currentVersion ?? "nil") current=\(manager.currentVersion) a=\((try? String(contentsOf: jsonA, encoding: .utf8)) ?? "nil") b=\((try? String(contentsOf: jsonB, encoding: .utf8)) ?? "nil") rollbackExists=\(fm.fileExists(atPath: rollback.path)) pluginExists=\(fm.fileExists(atPath: pluginMarker.path))")
+            }
+            let ok = firstThrew && snapshotIntact && pluginIntact && currentAIntact && currentBIntact
+                && rollbackStillThere && undoRestored && retryOK
+            print("[selftest] update rollback transaction -> \(ok ? "OK" : "FAIL") (firstThrew=\(firstThrew), snapshotIntact=\(snapshotIntact), pluginIntact=\(pluginIntact), currentA=\(currentAIntact), currentB=\(currentBIntact), undo=\(undoRestored), retry=\(retryOK))")
+            return ok
+        } catch {
+            print("[selftest] update rollback transaction -> FAIL \(error)")
+            return false
+        }
+    }
+
+    /// 02 回归：旧版有插件目录，且涉及 defaults/JSON 迁移；在重签阶段注入失败。
+    /// 失败后插件、JSON、偏好、当前 App 与回滚点必须与回滚前一致；移除故障后原回滚点仍可重试成功。
+    private static func testUpdateRollbackUndoStages() -> Bool {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("toolbox-rollback-stages-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let app = root.appendingPathComponent("Toolbox.app", isDirectory: true)
+        let support = root.appendingPathComponent("support", isDirectory: true)
+        let rollback = support.appendingPathComponent("updates/rollback", isDirectory: true)
+        let currentPlugin = support.appendingPathComponent("plugins/user/current.txt")
+        let oldPlugin = support.appendingPathComponent("plugins/old/old.txt")
+        let oldPluginSnapshot = rollback.appendingPathComponent("plugins/old/old.txt")
+        let jsonCurrent = support.appendingPathComponent("modules/test/data.json")
+        let jsonSnapshot = rollback.appendingPathComponent("migrations/files/modules/test/data.json")
+        let snapshotApp = rollback.appendingPathComponent("app", isDirectory: true)
+        let badHelper = snapshotApp.appendingPathComponent("Contents/Library/Helper/ToolboxAgent.app")
+        let suite = "toolbox.rollback.stage.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { return false }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        do {
+            // 当前 App（4.2.0）与旧版 App 快照（4.1.0）。
+            try fm.createDirectory(at: app.appendingPathComponent("Contents/Resources"), withIntermediateDirectories: true)
+            try writeTestInfoPlist(at: app.appendingPathComponent("Contents/Info.plist"), version: "4.2.0", build: "4.2.0")
+            try "new".write(to: app.appendingPathComponent("Contents/Resources/marker.txt"), atomically: true, encoding: .utf8)
+            try fm.createDirectory(at: snapshotApp.appendingPathComponent("Contents/Resources"), withIntermediateDirectories: true)
+            try writeTestInfoPlist(at: snapshotApp.appendingPathComponent("Contents/Info.plist"), version: "4.1.0", build: "4.1.0")
+            // helper 的 Info.plist 是目录：codesign 报 bundle format unrecognized，用来注入重签失败。
+            try fm.createDirectory(at: badHelper.appendingPathComponent("Contents/Info.plist"), withIntermediateDirectories: true)
+
+            // 回滚前有插件目录（hadPluginsDirectory=true），旧版快照也有插件目录。
+            try fm.createDirectory(at: currentPlugin.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try "current-plugin".write(to: currentPlugin, atomically: true, encoding: .utf8)
+            try fm.createDirectory(at: oldPluginSnapshot.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try "old-plugin".write(to: oldPluginSnapshot, atomically: true, encoding: .utf8)
+
+            // 当前 JSON 与旧 JSON 快照。
+            try fm.createDirectory(at: jsonCurrent.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try #"{"v":"current"}"#.write(to: jsonCurrent, atomically: true, encoding: .utf8)
+            try fm.createDirectory(at: jsonSnapshot.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try #"{"v":"old"}"#.write(to: jsonSnapshot, atomically: true, encoding: .utf8)
+
+            // 当前 defaults 与旧 defaults 快照。
+            defaults.set("current-pref", forKey: "update.demo")
+            let defaultsSnapshot: [String: Any] = [
+                "present": ["update.demo"],
+                "values": ["update.demo": "old-pref"],
+            ]
+            let plist = try PropertyListSerialization.data(fromPropertyList: defaultsSnapshot, format: .binary, options: 0)
+            try fm.createDirectory(at: rollback.appendingPathComponent("migrations"), withIntermediateDirectories: true)
+            try plist.write(to: rollback.appendingPathComponent("migrations/defaults.plist"), options: .atomic)
+
+            let record = UpdateRollbackRecord(
+                previousVersion: "4.1.0",
+                appliedVersion: "4.2.0",
+                appliedAt: 0,
+                defaultsKeys: ["update.demo"],
+                jsonFiles: ["modules/test/data.json"],
+                existedFiles: ["modules/test/data.json"],
+                hadPluginsDirectory: true
+            )
+            let state = UpdateState(currentVersion: "4.2.0", rollback: record, history: [])
+            try fm.createDirectory(at: support.appendingPathComponent("updates"), withIntermediateDirectories: true)
+            try JSONEncoder().encode(state).write(to: support.appendingPathComponent("updates/state.json"))
+
+            let manager = UpdateManager(appBundle: app, supportDirectory: support, defaults: defaults, signApp: true)
+            var signThrew = false
+            do { _ = try manager.rollback() } catch { signThrew = true }
+
+            let undoOK = signThrew
+                && manager.currentVersion == "4.2.0"
+                && (try? String(contentsOf: app.appendingPathComponent("Contents/Resources/marker.txt"), encoding: .utf8)) == "new"
+                && (try? String(contentsOf: currentPlugin, encoding: .utf8)) == "current-plugin"
+                && !fm.fileExists(atPath: oldPlugin.path)
+                && (try? String(contentsOf: oldPluginSnapshot, encoding: .utf8)) == "old-plugin"
+                && defaults.string(forKey: "update.demo") == "current-pref"
+                && (try? String(contentsOf: jsonCurrent, encoding: .utf8)) == #"{"v":"current"}"#
+                && fm.fileExists(atPath: rollback.path)
+                && manager.loadState().rollback?.previousVersion == "4.1.0"
+
+            // 移除坏 helper 后重试：成功回滚仍恢复旧 App / 插件 / JSON / 偏好，并清理回滚点。
+            try? fm.removeItem(at: badHelper)
+            var retryError = ""
+            var rolled: UpdateState?
+            do { rolled = try manager.rollback() } catch { retryError = error.localizedDescription }
+            let retryOK = rolled?.currentVersion == "4.1.0"
+                && manager.currentVersion == "4.1.0"
+                && !fm.fileExists(atPath: app.appendingPathComponent("Contents/Resources/marker.txt").path)
+                && (try? String(contentsOf: oldPlugin, encoding: .utf8)) == "old-plugin"
+                && !fm.fileExists(atPath: currentPlugin.path)
+                && (try? String(contentsOf: jsonCurrent, encoding: .utf8)) == #"{"v":"old"}"#
+                && defaults.string(forKey: "update.demo") == "old-pref"
+                && !fm.fileExists(atPath: rollback.path)
+                && manager.loadState().rollback == nil
+
+            let ok = undoOK && retryOK
+            if !ok {
+                print("[selftest] rollback undo stages detail: signThrew=\(signThrew) retryError=\(retryError) current=\(manager.currentVersion) defaults=\(defaults.string(forKey: "update.demo") ?? "nil")")
+            }
+            print("[selftest] update rollback undo stages -> \(ok ? "OK" : "FAIL") (signThrew=\(signThrew), undo=\(undoOK), retry=\(retryOK))")
+            return ok
+        } catch {
+            print("[selftest] update rollback undo stages -> FAIL \(error)")
+            return false
+        }
+    }
+
+    /// 04 回归：rename 源/目标同名或祖先-后代重叠必须在校验阶段拒绝；仅字符串前缀相同的独立键仍允许，
+    /// 且正常跨路径 rename 应实际迁移成功。
+    @MainActor
+    private static func testMigrationPathConflicts() -> Bool {
+        func rejected(_ m: UpdateMigration) -> Bool {
+            do { try UpdatePackage.validate(m); return false } catch { return true }
+        }
+        let d = { (from: String, to: String) in
+            UpdateMigration(target: .defaults, op: .rename, key: nil, path: nil, file: nil, from: from, to: to, value: nil)
+        }
+        let j = { (file: String, from: String, to: String) in
+            UpdateMigration(target: .json, op: .rename, key: nil, path: nil, file: file, from: from, to: to, value: nil)
+        }
+        let conflicts = [
+            rejected(d("update.demo", "update.demo")),
+            rejected(j("m.json", "a.b", "a.b")),
+            rejected(j("m.json", "a", "a.c")),
+            rejected(j("m.json", "a.c", "a")),
+        ]
+        let allowed = !rejected(d("update.a", "update.ab"))
+            && !rejected(j("m.json", "a", "ab"))
+
+        var renameOK = false
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("toolbox-rename-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let suite = "toolbox.rename.test.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { return false }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        do {
+            let app = root.appendingPathComponent("Toolbox.app", isDirectory: true)
+            let support = root.appendingPathComponent("support", isDirectory: true)
+            try fm.createDirectory(at: app.appendingPathComponent("Contents/Resources"), withIntermediateDirectories: true)
+            try writeTestInfoPlist(at: app.appendingPathComponent("Contents/Info.plist"), version: "4.0.0", build: "400")
+            try "4.0.0".write(to: app.appendingPathComponent("Contents/Resources/marker.txt"), atomically: true, encoding: .utf8)
+            let moduleDir = support.appendingPathComponent("modules/test", isDirectory: true)
+            try fm.createDirectory(at: moduleDir, withIntermediateDirectories: true)
+            let mURL = moduleDir.appendingPathComponent("m.json")
+            let nURL = moduleDir.appendingPathComponent("n.json")
+            try #"{"a":{"b":1},"ab":2}"#.write(to: mURL, atomically: true, encoding: .utf8)
+            try #"{"a":1,"ab":2}"#.write(to: nURL, atomically: true, encoding: .utf8)
+            defaults.set("A", forKey: "update.a")
+            defaults.set("AB", forKey: "update.ab")
+            let manager = UpdateManager(appBundle: app, supportDirectory: support, defaults: defaults, signApp: false)
+            let migrations: [UpdateMigration] = [
+                UpdateMigration(target: .defaults, op: .rename, key: nil, path: nil, file: nil, from: "update.a", to: "update.ab", value: nil),
+                UpdateMigration(target: .json, op: .rename, key: nil, path: nil, file: "modules/test/m.json", from: "a.b", to: "a.c", value: nil),
+                UpdateMigration(target: .json, op: .rename, key: nil, path: nil, file: "modules/test/n.json", from: "a", to: "ab", value: nil),
+            ]
+            let updateURL = try makeUpdatePackage(root: root, appBundle: app, version: "4.0.1", marker: "4.0.1", migrations: migrations).0
+            let prepared = try UpdatePackage.prepare(from: updateURL)
+            defer { UpdatePackage.cleanup(prepared) }
+            let state = try manager.apply(prepared, installPlugin: { _ in }, removePlugin: { _ in })
+            let mObj = (try? JSONSerialization.jsonObject(with: Data(contentsOf: mURL))) as? [String: Any]
+            let mA = mObj?["a"] as? [String: Any]
+            let nObj = (try? JSONSerialization.jsonObject(with: Data(contentsOf: nURL))) as? [String: Any]
+            renameOK = state.currentVersion == "4.0.1"
+                && mA?["b"] == nil && (mA?["c"] as? Int) == 1
+                && (mObj?["ab"] as? Int) == 2
+                && nObj?["a"] == nil && (nObj?["ab"] as? Int) == 1
+                && defaults.string(forKey: "update.ab") == "A"
+                && defaults.object(forKey: "update.a") == nil
+        } catch {
+            print("[selftest] migration path conflicts: rename apply error \(error)")
+            renameOK = false
+        }
+        let ok = conflicts.allSatisfy { $0 } && allowed && renameOK
+        print("[selftest] migration path conflicts -> \(ok ? "OK" : "FAIL") (conflicts=\(conflicts), allowed=\(allowed), renameApply=\(renameOK))")
+        return ok
+    }
+
+    @MainActor
+    private static func testMigrationValues() -> Bool {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let app = root.appendingPathComponent("Toolbox.app")
+        let support = root.appendingPathComponent("support")
+        let file = support.appendingPathComponent("test.json")
+        let manager = UpdateManager(appBundle: app, supportDirectory: support, defaults: nil, signApp: false)
+        do {
+            try fm.createDirectory(at: support, withIntermediateDirectories: true)
+            try writeTestInfoPlist(at: manager.appInfoURL, version: "4.0.0", build: "400")
+            var pref = UpdateMigration(target: .defaults, op: .set, key: "update.options",
+                                       value: .object(["v": .array([.null])]))
+            do { try UpdatePackage.validate(pref); return false } catch UpdateError.invalidManifest {}
+            pref.value = .object(["v": .array([.string("ok")])])
+            try UpdatePackage.validate(pref)
+            let original = Data(#"{"legacy":1,"profile":[2],"nested":{"count":3},"empty":null}"#.utf8)
+            try original.write(to: file)
+            for migration in [
+                UpdateMigration(target: .json, op: .rename, file: "test.json", from: "legacy", to: "profile.name"),
+                UpdateMigration(target: .json, op: .set, path: "nested.count.name", file: "test.json", value: .bool(true)),
+                UpdateMigration(target: .json, op: .set, path: "empty.name", file: "test.json", value: .bool(true)),
+            ] {
+                let url = try makeUpdatePackage(root: root, appBundle: app, version: "4.0.1",
+                                                marker: "new", migrations: [migration]).0
+                let package = try UpdatePackage.prepare(from: url)
+                defer { UpdatePackage.cleanup(package) }
+                do {
+                    try manager.apply(package, installPlugin: { _ in }, removePlugin: { _ in })
+                    return false
+                } catch UpdateError.applyFailed(let detail) {
+                    guard detail.contains("中间节点"), try Data(contentsOf: file) == original,
+                          manager.currentVersion == "4.0.0" else { return false }
+                }
+            }
+            return true
+        } catch {
+            print("[selftest] migration value safety: \(error)")
+            return false
+        }
+    }
+
+    @MainActor
+    private static func testTransactionIsolation() -> Bool {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let app = root.appendingPathComponent("Toolbox.app")
+        let support = root.appendingPathComponent("support")
+        let manager = UpdateManager(appBundle: app, supportDirectory: support, defaults: nil, signApp: false)
+        let other = UpdateManager(appBundle: app, supportDirectory: support, defaults: nil, signApp: false)
+        do {
+            try writeTestInfoPlist(at: manager.appInfoURL, version: "4.0.0", build: "400")
+            let url = try makeUpdatePackage(root: root, appBundle: app, version: "4.0.1", marker: "new").0
+            let package = try UpdatePackage.prepare(from: url)
+            defer { UpdatePackage.cleanup(package) }
+            var retained = false
+            let journal = manager.updatesDirectory.appendingPathComponent(".pending-update.json")
+            try manager.apply(package, installPlugin: { _ in }, removePlugin: { _ in }, refreshPlugins: {
+                _ = manager.loadState()
+                _ = other.loadState()
+                do { _ = try other.rollback() }
+                catch UpdateError.incompatible { retained = fm.fileExists(atPath: journal.path) }
+                catch {}
+            })
+            guard retained, !fm.fileExists(atPath: journal.path) else { return false }
+            let old = manager.rollbackDirectory.appendingPathComponent("app/Contents/Info.plist")
+            try writeTestInfoPlist(at: old, version: "4.0.9", build: "409")
+            do { _ = try manager.rollback(); return false } catch UpdateError.rollbackFailed {}
+            guard manager.currentVersion == "4.0.1", fm.fileExists(atPath: old.path) else { return false }
+            try writeTestInfoPlist(at: old, version: "4.0.0", build: "400")
+            var committed = false
+            _ = try manager.rollback {
+                committed = other.loadState().rollback == nil && Thread.isMainThread
+            }
+            return committed && manager.currentVersion == "4.0.0"
+        } catch {
+            print("[selftest] update transaction isolation: \(error)")
+            return false
+        }
+    }
+
     @MainActor
     private static func testUpdateSignedBundle() -> Bool {
+        let fm = FileManager.default
         let sourceApp = HostPaths.appBundle
-        guard FileManager.default.fileExists(atPath: sourceApp.appendingPathComponent("Contents/Info.plist").path) else {
+        guard fm.fileExists(atPath: sourceApp.appendingPathComponent("Contents/Info.plist").path) else {
             return recordSkip("update signed bundle", reason: "宿主 App 缺少 Contents/Info.plist")
         }
         let current = (try? PropertyListSerialization.propertyList(
@@ -2370,42 +2773,136 @@ enum SelfTest {
         let next = semver.isBeta
             ? "\(semver.major).\(semver.minor).\(semver.patch + 1)-beta.01"
             : "\(semver.major).\(semver.minor).\(semver.patch + 1)"
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("toolbox-update-sign-test-\(UUID().uuidString)", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let app = root.appendingPathComponent("Toolbox.app", isDirectory: true)
-        let suite = "toolbox.update.sign.test.\(UUID().uuidString)"
-        guard let defaults = UserDefaults(suiteName: suite) else { return false }
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let root = fm.temporaryDirectory.appendingPathComponent("toolbox-update-sign-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        // 03：干净包 / 仅外层带 FinderInfo / 仅内嵌 helper 带 FinderInfo，分别验证升级与回滚。
+        let scenarios: [(name: String, outer: Bool, helper: Bool)] = [
+            ("clean", false, false),
+            ("outerFinderInfo", true, false),
+            ("helperFinderInfo", false, true),
+        ]
+        var results: [String: Bool] = [:]
+        var details: [String] = []
         do {
-            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            try FileManager.default.copyItem(at: sourceApp, to: app)
-            let manager = UpdateManager(
-                appBundle: app,
-                supportDirectory: root.appendingPathComponent("support", isDirectory: true),
-                defaults: defaults,
-                signApp: true
-            )
-            let helperInfo = app.appendingPathComponent("Contents/Library/Helper/ToolboxAgent.app/Contents/Info.plist")
-            let helperVersionBefore = (try? PropertyListSerialization.propertyList(from: Data(contentsOf: helperInfo), format: nil) as? [String: Any])?["CFBundleShortVersionString"] as? String
-            let updateURL = try makeUpdatePackage(root: root, appBundle: app, version: next, marker: "signed-\(next)").0
-            let prepared = try UpdatePackage.prepare(from: updateURL)
-            defer { UpdatePackage.cleanup(prepared) }
-            let state = try manager.apply(prepared, installPlugin: { _ in }, removePlugin: { _ in })
-            let helperVersionAfter = (try? PropertyListSerialization.propertyList(from: Data(contentsOf: helperInfo), format: nil) as? [String: Any])?["CFBundleShortVersionString"] as? String
-            let appliedOK = state.currentVersion == next && manager.currentVersion == next
-                && Self.verifyCodesign(app)
-                && helperVersionBefore == helperVersionAfter
-            let rolled = try manager.rollback()
-            let rollbackOK = rolled.currentVersion == current && manager.currentVersion == current
-                && Self.verifyCodesign(app)
-            let ok = appliedOK && rollbackOK
-            print("[selftest] update signed bundle -> \(ok ? "OK" : "FAIL") (apply=\(appliedOK), rollback=\(rollbackOK))")
+            try fm.createDirectory(at: root, withIntermediateDirectories: true)
+            for scenario in scenarios {
+                let scenarioRoot = root.appendingPathComponent(scenario.name, isDirectory: true)
+                try fm.createDirectory(at: scenarioRoot, withIntermediateDirectories: true)
+                let app = scenarioRoot.appendingPathComponent("Toolbox.app", isDirectory: true)
+                try fm.copyItem(at: sourceApp, to: app)
+                let helper = app.appendingPathComponent("Contents/Library/Helper/ToolboxAgent.app")
+                guard fm.fileExists(atPath: helper.path) else {
+                    print("[selftest] update signed bundle: 宿主 App 缺少 helper -> FAIL")
+                    return false
+                }
+                // 无关扩展属性在升级与回滚后都必须保留。
+                let keepFile = app.appendingPathComponent("Contents/Resources/keep.dat")
+                try fm.createDirectory(at: keepFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data("keep".utf8).write(to: keepFile)
+                var injected = setExtendedAttributeForSelfTest(keepFile, name: "com.toolbox.selftest", hex: "6e6f74652d76616c7565")
+                if scenario.outer { injected = setFinderInfoForSelfTest(app) && injected }
+                if scenario.helper { injected = setFinderInfoForSelfTest(helper) && injected }
+                guard injected else {
+                    details.append("\(scenario.name):injectFailed")
+                    results[scenario.name] = false
+                    continue
+                }
+                let suite = "toolbox.update.sign.\(scenario.name).\(UUID().uuidString)"
+                guard let defaults = UserDefaults(suiteName: suite) else { return false }
+                defer { defaults.removePersistentDomain(forName: suite) }
+                let manager = UpdateManager(
+                    appBundle: app,
+                    supportDirectory: scenarioRoot.appendingPathComponent("support", isDirectory: true),
+                    defaults: defaults,
+                    signApp: true
+                )
+                let pkgRoot = scenarioRoot.appendingPathComponent("pkg", isDirectory: true)
+                try fm.createDirectory(at: pkgRoot, withIntermediateDirectories: true)
+                let updateURL = try makeUpdatePackage(root: pkgRoot, appBundle: app, version: next, marker: "signed-\(next)").0
+                let prepared = try UpdatePackage.prepare(from: updateURL)
+                defer { UpdatePackage.cleanup(prepared) }
+
+                let state = try manager.apply(prepared, installPlugin: { _ in }, removePlugin: { _ in })
+                let appliedOK = state.currentVersion == next && manager.currentVersion == next
+                    && verifyCodesign(app)
+                    && verifyDesignatedRequirement(app, identifier: "local.toolbox.main")
+                    && verifyDesignatedRequirement(helper, identifier: "local.toolbox.agent")
+                    && signedBundleMetadataOK(app: app, helper: helper, keepFile: keepFile)
+                let rolled = try manager.rollback()
+                let rollbackOK = rolled.currentVersion == current && manager.currentVersion == current
+                    && verifyCodesign(app)
+                    && verifyDesignatedRequirement(app, identifier: "local.toolbox.main")
+                    && verifyDesignatedRequirement(helper, identifier: "local.toolbox.agent")
+                    && signedBundleMetadataOK(app: app, helper: helper, keepFile: keepFile)
+                results[scenario.name] = appliedOK && rollbackOK
+                details.append("\(scenario.name):apply=\(appliedOK),rollback=\(rollbackOK)")
+            }
+            let ok = results.count == scenarios.count && results.values.allSatisfy { $0 }
+            print("[selftest] update signed bundle -> \(ok ? "OK" : "FAIL") (\(details.joined(separator: "; ")))")
             return ok
         } catch {
             print("[selftest] update signed bundle -> FAIL \(error)")
             return false
         }
+    }
+
+    /// 03：FinderInfo 在两层都应被定向清理；自定义无关属性必须原样保留。
+    private static func signedBundleMetadataOK(app: URL, helper: URL, keepFile: URL) -> Bool {
+        let finderInfoGone = extendedAttributeData(path: app.path, name: "com.apple.FinderInfo") == nil
+            && extendedAttributeData(path: helper.path, name: "com.apple.FinderInfo") == nil
+        let customKept = extendedAttributeData(path: keepFile.path, name: "com.toolbox.selftest") == Data("note-value".utf8)
+        return finderInfoGone && customKept
+    }
+
+    /// 03 回归：注入非零 FinderInfo（全 0 会被系统忽略），并回读确认属性真实存在。
+    private static func setFinderInfoForSelfTest(_ path: URL) -> Bool {
+        let hex = "54455854" + String(repeating: "0", count: 56)
+        guard runXattr(["-wx", "com.apple.FinderInfo", hex, path.path]) else { return false }
+        return extendedAttributeData(path: path.path, name: "com.apple.FinderInfo") != nil
+    }
+
+    private static func setExtendedAttributeForSelfTest(_ path: URL, name: String, hex: String) -> Bool {
+        guard runXattr(["-wx", name, hex, path.path]) else { return false }
+        return extendedAttributeData(path: path.path, name: name) != nil
+    }
+
+    private static func runXattr(_ arguments: [String]) -> Bool {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
+        p.arguments = arguments
+        p.standardInput = FileHandle.nullDevice
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        do { try p.run(); p.waitUntilExit(); return p.terminationStatus == 0 } catch { return false }
+    }
+
+    private static func extendedAttributeData(path: String, name: String) -> Data? {
+        let size = getxattr(path, name, nil, 0, 0, 0)
+        guard size > 0 else { return nil }
+        var data = Data(count: size)
+        let read = data.withUnsafeMutableBytes { buffer -> Int in
+            guard let base = buffer.baseAddress else { return -1 }
+            return getxattr(path, name, base, size, 0, 0)
+        }
+        return read == size ? data : nil
+    }
+
+    /// 03：两层签名后都必须是固定的 designated requirement 标识规则。
+    private static func verifyDesignatedRequirement(_ bundle: URL, identifier: String) -> Bool {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        process.arguments = ["-d", "-r-", bundle.path]
+        process.standardInput = FileHandle.nullDevice
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        do {
+            try process.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            guard process.terminationStatus == 0 else { return false }
+            return String(decoding: data, as: UTF8.self).contains("designated => identifier \"\(identifier)\"")
+        } catch { return false }
     }
 
     private static func verifyCodesign(_ app: URL) -> Bool {
@@ -3190,6 +3687,112 @@ enum SelfTest {
         store.clear()
         ok = ok && store.totalBytes() == 0
         ok = ok && store.recentText().isEmpty
+
+        // 05 回归：两个 AppLogStore 实例并发写，每条编号必须恰好出现一次（轮转禁用，避免影响计数）。
+        func concurrentEntries(_ text: String) -> [String] {
+            text.split(whereSeparator: { $0 == "\n" }).compactMap { line in
+                guard let range = line.range(of: "[Concurrent] ") else { return nil }
+                return String(line[range.upperBound...])
+            }
+        }
+        let concurrentDir = fm.temporaryDirectory.appendingPathComponent("toolbox-selftest-log-concurrent-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: concurrentDir) }
+        let storeA = AppLogStore(directoryURL: concurrentDir, maxFileBytes: 524_288, maxMessageLength: 128)
+        let storeB = AppLogStore(directoryURL: concurrentDir, maxFileBytes: 524_288, maxMessageLength: 128)
+        let group = DispatchGroup()
+        for worker in 0..<2 {
+            group.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                let writer = worker == 0 ? storeA : storeB
+                for i in 0..<1500 { writer.info("Concurrent", "entry-\(worker)-\(i)") }
+                group.leave()
+            }
+        }
+        group.wait()
+        let combined = storeA.recentText(maxBytes: 1_048_576)
+        let entries = concurrentEntries(combined)
+        let unique = Set(entries)
+        let concurrentOK = entries.count == 3000 && unique.count == 3000
+        ok = ok && concurrentOK
+        if !concurrentOK { print("[selftest] app log concurrent entries=\(entries.count) unique=\(unique.count)") }
+
+        // 05 回归：两个独立进程同时通过 AppLogStore 追加，验证跨进程文件锁。
+        let processDir = fm.temporaryDirectory.appendingPathComponent("toolbox-selftest-log-processes-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: processDir) }
+        var processOK = true
+        if let executable = Bundle.main.executableURL {
+            var children: [Process] = []
+            for worker in 0..<2 {
+                let child = Process()
+                child.executableURL = executable
+                child.arguments = ["--log-concurrency-worker", processDir.path, "\(worker)", "1500"]
+                child.standardInput = FileHandle.nullDevice
+                child.standardOutput = FileHandle.nullDevice
+                child.standardError = FileHandle.nullDevice
+                do { try child.run(); children.append(child) } catch { processOK = false }
+            }
+            for child in children {
+                child.waitUntilExit()
+                if child.terminationStatus != 0 { processOK = false }
+            }
+            if processOK {
+                let processStore = AppLogStore(directoryURL: processDir, maxFileBytes: 524_288, maxMessageLength: 128)
+                let processEntries = concurrentEntries(processStore.recentText(maxBytes: 1_048_576))
+                let processUnique = Set(processEntries)
+                processOK = processEntries.count == 3000 && processUnique.count == 3000
+                if !processOK { print("[selftest] app log cross-process entries=\(processEntries.count) unique=\(processUnique.count)") }
+            }
+        } else {
+            processOK = false
+        }
+        ok = ok && processOK
+
+        // 05 回归：轮转边界保留完整行、无重复编号；保留的是最新一段连续后缀。
+        let boundaryDir = fm.temporaryDirectory.appendingPathComponent("toolbox-selftest-log-boundary-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: boundaryDir) }
+        let boundaryStore = AppLogStore(directoryURL: boundaryDir, maxFileBytes: 700, maxMessageLength: 128)
+        for index in 0..<100 { boundaryStore.info("Boundary", "boundary-\(index)-END-\(index)") }
+        func boundaryIndexes(_ data: Data) -> [Int]? {
+            let text = String(decoding: data, as: UTF8.self)
+            var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            if lines.last == "" { lines.removeLast() }
+            var indexes: [Int] = []
+            for line in lines {
+                guard let category = line.range(of: "[Boundary] ") else { return nil }
+                let message = line[category.upperBound...]
+                guard message.hasPrefix("boundary-") else { return nil }
+                let rest = message.dropFirst("boundary-".count)
+                guard let endRange = rest.range(of: "-END-") else { return nil }
+                guard let first = Int(rest[..<endRange.lowerBound]),
+                      let second = Int(rest[endRange.upperBound...]),
+                      first == second, (0..<100).contains(first) else { return nil }
+                indexes.append(first)
+            }
+            return indexes
+        }
+        let boundaryCurrentData = (try? Data(contentsOf: boundaryStore.fileURL)) ?? Data()
+        let boundaryBackupData = (try? Data(contentsOf: boundaryStore.backupURL)) ?? Data()
+        let boundaryCurrent = boundaryIndexes(boundaryCurrentData)
+        let boundaryBackup = boundaryIndexes(boundaryBackupData)
+        let boundarySizes = boundaryCurrentData.count + boundaryBackupData.count
+        var boundaryOK = boundaryCurrent != nil && boundaryBackup != nil && fm.fileExists(atPath: boundaryStore.backupURL.path)
+        if let currentIndexes = boundaryCurrent, let backupIndexes = boundaryBackup, let minIndex = (backupIndexes + currentIndexes).min() {
+            let merged = backupIndexes + currentIndexes
+            boundaryOK = boundaryOK
+                && !merged.isEmpty
+                && boundaryCurrentData.count <= 700 && boundaryBackupData.count <= 700
+                && boundarySizes <= 1400
+                && Set(merged).count == merged.count
+                && merged == Array(minIndex..<(minIndex + merged.count))
+                && merged == Array((100 - merged.count)..<100)
+                && (backupIndexes.isEmpty || currentIndexes.isEmpty || (backupIndexes.max() ?? -1) < (currentIndexes.min() ?? 0))
+        } else {
+            boundaryOK = false
+        }
+        ok = ok && boundaryOK
+        if !boundaryOK { print("[selftest] app log rotation boundary currentCount=\(boundaryCurrent?.count ?? -1) backupCount=\(boundaryBackup?.count ?? -1) totalBytes=\(boundarySizes)") }
+        print("[selftest] app log concurrency -> \(concurrentOK && processOK && boundaryOK ? "OK" : "FAIL") (instances=\(entries.count)/\(unique.count), processes=\(processOK), rotation=\(boundaryOK))")
+
         if !ok {
             print("[selftest] app log store check failed: \(all.replacingOccurrences(of: "\n", with: " | "))")
         }

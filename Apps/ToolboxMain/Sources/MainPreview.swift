@@ -4,10 +4,22 @@ import SwiftUI
 /// 离屏渲染设置窗口预览图（`ToolboxMain --self-test`）。
 /// 用真实 NSWindow + NSHostingView 快照，保证 TextField / Picker / 材质都能正确出图。
 enum MainPreview {
-    /// 渲染期间置为 true，SettingsView 据此跳过「注册打开窗口回调」这类依赖 Scene 的动作，
-    /// 并把读写切到独立的预览 suite，避免截图污染真实设置。
-    static var isRendering = false
-    static let previewSuiteName = "local.toolbox.preview"
+    // SwiftUI 可能在 applicationDidFinishLaunching 之前创建第一个设置窗口。
+    // 从进程入口开始隔离，避免预览时触发真实插件清理或更新事务恢复。
+    static let isRendering = CommandLine.arguments.contains("--self-test")
+    static let previewSuiteName = "local.toolbox.preview.\(UUID().uuidString)"
+    private static let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent(previewSuiteName, isDirectory: true)
+
+    @MainActor static let pluginStore = PluginStore(
+        directory: root.appendingPathComponent("plugins", isDirectory: true),
+        observesChanges: false, defaults: previewDefaults
+    )
+
+    @MainActor static func makeUpdateController() -> UpdateController {
+        let manager = UpdateManager(supportDirectory: root, defaults: previewDefaults, signApp: false)
+        return UpdateController(manager: manager, pluginStore: pluginStore, defaults: previewDefaults)
+    }
 
     static var previewDefaults: UserDefaults? {
         UserDefaults(suiteName: previewSuiteName)
@@ -15,14 +27,16 @@ enum MainPreview {
 
     @MainActor
     static func run() -> Bool {
-        isRendering = true
+        defer {
+            previewDefaults?.removePersistentDomain(forName: previewSuiteName)
+            try? FileManager.default.removeItem(at: root)
+        }
         resetPreviewDefaults(themeKind: "frosted")
         let normal = render(name: "preview-settings.png", height: 680)
         let long = render(name: "preview-settings-long.png", height: 1400)
 
         resetPreviewDefaults(themeKind: "custom")
         let custom = render(name: "preview-settings-custom.png", height: 1400)
-        isRendering = false
         return normal && long && custom
     }
 

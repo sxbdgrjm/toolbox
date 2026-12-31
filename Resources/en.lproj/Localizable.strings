@@ -643,3 +643,4 @@
 "清空日志？" = "Clear logs?";
 "将删除本机保存的全部诊断日志，无法恢复。" = "This deletes all diagnostic logs stored on this Mac and cannot be undone.";
 "已清空日志" = "Logs cleared";
+"回复中途结束，已保留收到的内容。" = "The reply ended early. The partial response has been saved.";

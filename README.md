@@ -24,8 +24,8 @@
 
 > **AI 生成声明**：本项目代码、文档、脚本与预览图主要由 AI 编程助手（DeepSeek）生成/辅助编写，经作者审阅、测试与修改。详见 [AI-DISCLOSURE.md](AI-DISCLOSURE.md)；第三方组件与素材见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-- **当前版本**：**v4.1.0**（2026-12-26 正式版） · **Beta 测试版**：**v4.2.0-beta.02**（2026-12-26 Pre-release）
-- **版本通道**：正式版 `vx.y.z`；测试版 `vx.y.z-beta.xx`（`xx` 为 `01`–`99` 两位序号，如 `v4.2.0-beta.02`）
+- **当前版本**：**v4.1.0**（2026-12-26 正式版） · **Beta 测试版**：**v4.2.0-beta.03**（2026-12-31 Pre-release）
+- **版本通道**：正式版 `vx.y.z`；测试版 `vx.y.z-beta.xx`（`xx` 为 `01`–`99` 两位序号，如 `v4.2.0-beta.03`）
 - **技术栈**：Swift / SwiftUI / AppKit · 部署目标 macOS 14+ · 双进程（设置主 App + LSUIElement Agent）
 - **主题**：扁平化 / 毛玻璃 / 自定义；展开态为**正方形**，边长 360–640（默认 428），不透明度、圆角可调
 - **界面语言**：简体中文 / English（设置 → 语言，重启后生效）
@@ -45,14 +45,14 @@
 
 **系统要求**：macOS 14 或更高 · Apple Silicon（arm64）。当前为 ad-hoc 签名、未公证；从互联网下载后首次打开如被 Gatekeeper 拦截，请右键 `Toolbox.app` →「打开」，或到「系统设置 → 隐私与安全性」点「仍要打开」。
 
-### Beta 测试版（v4.2.0-beta.02）
+### Beta 测试版（v4.2.0-beta.03）
 
-**[→ 查看 Beta v4.2.0-beta.02（GitHub Pre-release）](https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.02)**
+**[→ 查看 Beta v4.2.0-beta.03（GitHub Pre-release）](https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.03)**
 
 | 文件 | 用途 |
 |---|---|
-| `Toolbox-4.2.0-beta.02-macOS-arm64.zip` | **首次进入 Beta 请用这个**：解压后把 `Toolbox.app` 拖进「应用程序」覆盖安装（用户数据与设置保留） |
-| `Toolbox-4.2.0-beta.02.toolboxupdate.zip` | 规范保留的 Beta 升级包；后续 Beta 版本间应用内更新使用同规则资产 |
+| `Toolbox-4.2.0-beta.03-macOS-arm64.zip` | **首次进入 Beta 请用这个**：解压后把 `Toolbox.app` 拖进「应用程序」覆盖安装（用户数据与设置保留） |
+| `Toolbox-4.2.0-beta.03.toolboxupdate.zip` | 供 Beta 1、Beta 2 用户在应用内更新或手动导入。同版本本地候选包请用完整 App 覆盖 |
 | `SHA256SUMS.txt` | 两个 zip 的 SHA-256 校验值 |
 
 - **v4.1.0 及更早版本不识别 `x.y.z-beta.xx` 版本号，也不会自动检查 Pre-release**：首次进入 Beta 需用完整 App zip 手动覆盖安装；安装好支持 Beta 的版本后，后续 Beta 更新可在应用内完成；
@@ -63,6 +63,14 @@
 > 首次使用自动粘贴前，请在「系统设置 → 隐私与安全性 → 辅助功能」中开启 **ToolboxAgent.app**（不是 Toolbox.app）。v4.0.4 起 helper 使用固定 `identifier "local.toolbox.agent"` 签名规则；如授权曾经失效，请用 设置 → 辅助功能 →「修复授权…」。
 
 > **ad-hoc 签名边界**：当前没有 Apple Developer 证书，主 App / helper 和 XPC 监听端只能校验 `identifier "local.toolbox.main"` / `"local.toolbox.agent"`（C25-06）。本机任何 ad-hoc 签名且 bundle id 相同的程序都可能满足该要求；请只从本项目 GitHub Release 获取 App。需要更强隔离时，应使用固定签名证书，或在本地 IPC 叠加 audit token / PID 校验。
+
+### v4.2.0-beta.03 测试版更新
+
+- 按缺陷报告修复 5 项：回滚中途失败不再消耗 JSON 备份、失败时撤销并保留当前插件/JSON/偏好/App、签名前定向清理 FinderInfo/ResourceFork、拒绝 rename 重叠路径、诊断日志跨实例/跨进程并发追加不丢记录；
+- 修复切换会话后重试误删其他回答的问题，流式回复缺少结束信号时保留内容并标记中断。
+- 设置预览自检使用独立目录。升级时刷新状态不会误触发恢复，回滚会核对版本，插件列表在状态保存后刷新。迁移会拒绝非法偏好值和会覆盖已有数组或标量的路径。
+- 自检扩展至 44 项，覆盖回滚失败注入与重试（迁移、重签）、三类签名属性场景、正常/冲突 rename、双实例/双进程各 1500 条与轮转边界；
+- 已在 v4.2.0-beta.02 的用户可直接在应用内检查更新；逐项记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ### v4.2.0-beta.02 测试版更新
 
@@ -246,8 +254,9 @@ MyPlugin.zip
 | v4.0.8 | 修复应用内升级后主设置页英文、悬浮面板仍中文；升级包补齐 helper 的 en.lproj | 已发布 |
 | v4.0.9 | 加快悬浮球展开/收起动画（展开 0.42s → 0.24s） | 已发布 |
 | v4.1.0 | 正式版：审计修复与安全加固（更新事务/回滚、插件隔离、闹钟/AI/导出、构建安装与 35 项自检） | **当前正式版·已发布** |
-| v4.2.0-beta.01 | 首个 Beta：Beta 更新通道、`vx.y.z-beta.xx` 版本规则、设置页 Beta 开关与 36 项自检 | 上一测试版·Pre-release |
-| v4.2.0-beta.02 | 诊断日志功能、日志查看窗口与设置页入口；37 项自检 | **当前测试版·Pre-release** |
+| v4.2.0-beta.01 | 首个 Beta：Beta 更新通道、`vx.y.z-beta.xx` 版本规则、设置页 Beta 开关与 36 项自检 | Pre-release |
+| v4.2.0-beta.02 | 诊断日志功能、日志查看窗口与设置页入口；37 项自检 | 上一测试版·Pre-release |
+| v4.2.0-beta.03 | 修复 Beta 2 报告 5 项和候选版复查 9 项，44 项自检 | **当前测试版·Pre-release** |
 | v4.x | 后续小更新（同 major，可回滚） | 规划中 |
 | v5.0.0 | 下一个大版本（安装后不可回滚） | 规划中 |
 

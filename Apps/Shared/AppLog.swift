@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// 本机诊断日志（排错用）：写入 `~/Library/Application Support/Toolbox/logs/toolbox.log`。
@@ -33,6 +34,23 @@ final class AppLogStore: @unchecked Sendable {
 
     var fileURL: URL { directoryURL.appendingPathComponent("toolbox.log", isDirectory: false) }
     var backupURL: URL { directoryURL.appendingPathComponent("toolbox.log.1", isDirectory: false) }
+    private var lockURL: URL { directoryURL.appendingPathComponent(".applog.lock", isDirectory: false) }
+
+    /// 05：跨 AppLogStore 实例 / 跨进程的排他文件锁；覆盖“大小检查 → 轮转 → 创建 → 追加 / 清空 / 读取”。
+    private func withFileLock<T>(_ body: () throws -> T) rethrows -> T {
+        try? createDirectoryIfNeeded()
+        let fd = open(lockURL.path, O_CREAT | O_RDWR, 0o600)
+        guard fd >= 0 else { return try body() }
+        defer {
+            _ = flock(fd, LOCK_UN)
+            close(fd)
+        }
+        while flock(fd, LOCK_EX) != 0 {
+            if errno == EINTR { continue }
+            break
+        }
+        return try body()
+    }
 
     func info(_ category: String, _ message: String) { append(level: "INFO", category: category, message: message) }
     func warning(_ category: String, _ message: String) { append(level: "WARN", category: category, message: message) }
@@ -48,6 +66,7 @@ final class AppLogStore: @unchecked Sendable {
     /// 读取最近日志（先读旧轮转文件再读当前文件，只保留末尾 `maxBytes` 字节）。
     func recentText(maxBytes: Int = 256 * 1024) -> String {
         queue.sync {
+            withFileLock {
             let limit = max(1024, maxBytes)
             let backup = (try? Data(contentsOf: backupURL)) ?? Data()
             let current = (try? Data(contentsOf: fileURL)) ?? Data()
@@ -63,21 +82,26 @@ final class AppLogStore: @unchecked Sendable {
                 text = String(text[text.index(after: newline)...])
             }
             return text
+            }
         }
     }
 
     func clear() {
         queue.sync {
-            try? FileManager.default.removeItem(at: fileURL)
-            try? FileManager.default.removeItem(at: backupURL)
+            withFileLock {
+                try? FileManager.default.removeItem(at: fileURL)
+                try? FileManager.default.removeItem(at: backupURL)
+            }
         }
     }
 
     func totalBytes() -> Int64 {
         queue.sync {
-            [fileURL, backupURL].reduce(Int64(0)) { total, url in
-                let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0
-                return total + size
+            withFileLock {
+                [fileURL, backupURL].reduce(Int64(0)) { total, url in
+                    let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0
+                    return total + size
+                }
             }
         }
     }
@@ -88,7 +112,9 @@ final class AppLogStore: @unchecked Sendable {
         let date = Date()
         // 同步写入：日志量很小，但退出/重启前的最后一条（如安装成功、重启失败）必须落盘，不能被异步队列丢掉。
         queue.sync {
-            self.writeLocked(level: level, category: category, message: message, date: date)
+            self.withFileLock {
+                self.writeLocked(level: level, category: category, message: message, date: date)
+            }
         }
     }
 
@@ -125,19 +151,31 @@ final class AppLogStore: @unchecked Sendable {
             let line = "\(formatter.string(from: date)) [\(level)] [\(cleanCategory)] \(cleanMessage)\n"
             let data = Data(line.utf8)
 
+            // 05：整个大小检查 + 轮转 + 追加都在跨进程文件锁内完成。
             let currentSize = (try? fileManager.attributesOfItem(atPath: fileURL.path)[.size] as? NSNumber)?.intValue ?? 0
             if currentSize > 0 && currentSize + data.count > maxFileBytes {
                 try? fileManager.removeItem(at: backupURL)
                 try? fileManager.moveItem(at: fileURL, to: backupURL)
                 try? fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backupURL.path)
             }
-            if !fileManager.fileExists(atPath: fileURL.path) {
-                _ = fileManager.createFile(atPath: fileURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
+            // 追加写：不依赖 seekToEnd 与 write 的时序；处理 EINTR 和短写。
+            let fd = open(fileURL.path, O_WRONLY | O_CREAT | O_APPEND, 0o600)
+            guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            defer { close(fd) }
+            try data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+                guard let base = raw.baseAddress else { return }
+                var offset = 0
+                while offset < raw.count {
+                    let written = Darwin.write(fd, base.advanced(by: offset), raw.count - offset)
+                    if written < 0 {
+                        if errno == EINTR { continue }
+                        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                    }
+                    if written == 0 { break }
+                    offset += written
+                }
             }
-            let handle = try FileHandle(forWritingTo: fileURL)
-            defer { try? handle.close() }
-            try handle.seekToEnd()
-            try handle.write(contentsOf: data)
+            try? fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
         } catch {
             // 诊断日志写入失败不能影响主流程，静默忽略。
         }
