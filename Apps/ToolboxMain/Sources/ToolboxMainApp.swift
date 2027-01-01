@@ -451,7 +451,7 @@ struct SettingsView: View {
     @StateObject private var aiConfigTracker = AIConfigRevisionTracker()
     @StateObject private var loginStatusTracker = LaunchAtLoginStatusTracker()
 
-    @State private var languageMode: AppLanguage = .system
+    @State private var languageMode: AppLanguage = L10n.selectedLanguage
     @State private var themeKind: ThemeKind = .frosted
     @State private var customConfig = CustomThemeConfig.default
     @State private var accentHex: String = "0071E3"
@@ -469,7 +469,7 @@ struct SettingsView: View {
     @State private var aiReasoning = "high"
     @State private var aiWebSearch = false
     @State private var aiStatus = ""
-    @State private var hoveredModuleID: String?
+    @StateObject private var reorder = ModuleReorder()
     @State private var showLogSheet = false
     @State private var logStatus = ""
 
@@ -483,11 +483,18 @@ struct SettingsView: View {
     private var accent: Color { palette.accent }
     private var panelShown: Bool { visibility.agentRunning && visibility.visible }
     @State private var hoveredPage: Page?
+    @FocusState private var keyboardPage: Page?
+    @Namespace private var navigation
+    private static let icon: NSImage = {
+        guard let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+              let icon = NSImage(contentsOf: url) else { return NSApplication.shared.applicationIconImage }
+        return icon
+    }()
 
 
     var body: some View {
         HStack(spacing: 0) {
-            sidebar
+            sidebar.padding(.leading, 12).padding(.vertical, 12)
             VStack(spacing: 0) {
                 HStack {
                     Text(page.rawValue).font(.system(size: 22, weight: .bold))
@@ -521,7 +528,7 @@ struct SettingsView: View {
             }
             .background(palette.canvasTop)
         }
-        .tint(accent)
+        .background(palette.canvasTop)
         .frame(minWidth: 772, idealWidth: 810, maxWidth: 1060,
                minHeight: 520, idealHeight: previewHeight ?? 660, maxHeight: 1000)
         .onChange(of: page) { _, _ in statusText = "" }
@@ -566,39 +573,47 @@ struct SettingsView: View {
     }
 
     private var sidebar: some View {
-        let mint = Color(hex: 0x80EFDA)
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 9) {
-                Image(nsImage: NSApplication.shared.applicationIconImage)
-                    .resizable().frame(width: 48, height: 48)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("工具箱").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Image(nsImage: Self.icon).resizable().frame(width: 45, height: 45)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("工具箱").font(.system(size: 16, weight: .semibold))
                     Text(verbatim: "v" + update.currentVersion)
-                        .font(.system(size: 10, design: .monospaced)).foregroundStyle(.white.opacity(0.65))
+                        .font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
                 }
             }
-            .padding(.leading, 5).padding(.bottom, 19)
+            .padding(.leading, 4).padding(.bottom, 15)
             ForEach(Page.allCases, id: \.self) { item in
                 if item == .ai || item == .data {
-                    Color.white.opacity(0.13).frame(height: 1).padding(.vertical, 10).padding(.horizontal, 10)
+                    Divider().padding(.vertical, 8).padding(.horizontal, 10)
                 }
                 Button {
                     page = item
                 } label: {
-                    HStack(spacing: 10) {
+                    HStack(spacing: 9) {
                         Image(systemName: item.symbol)
-                            .font(.system(size: 15, weight: .medium)).frame(width: 21)
-                        Text(item.rawValue)
+                            .font(.system(size: 14, weight: .medium)).frame(width: 19)
+                            .foregroundStyle(page == item ? accent : .secondary)
+                        Text(item.rawValue).lineLimit(1).minimumScaleFactor(0.80)
                         Spacer(minLength: 0)
                     }
                     .font(.system(size: 13, weight: page == item ? .semibold : .regular))
-                    .foregroundStyle(page == item ? mint : Color.white.opacity(0.82))
-                    .padding(.horizontal, 12).frame(height: 38)
-                    .background(page == item ? mint.opacity(0.14) : Color.white.opacity(hoveredPage == item ? 0.07 : 0),
-                                in: RoundedRectangle(cornerRadius: 8))
-                    .contentShape(Rectangle())
+                    .padding(.horizontal, 11).frame(height: 36)
+                    .background {
+                        if page == item {
+                            Capsule().fill(accent.opacity(colorScheme == .dark ? 0.23 : 0.13))
+                                .matchedGeometryEffect(id: "page", in: navigation)
+                        } else if hoveredPage == item {
+                            Capsule().fill(Color.primary.opacity(0.055))
+                        }
+                    }
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .focused($keyboardPage, equals: item)
+                .focusEffectDisabled()
+                .overlay(Capsule().strokeBorder(
+                    keyboardPage == item && item != page ? accent.opacity(0.65) : .clear, lineWidth: 1))
                 .onHover { hovering in
                     if hovering { hoveredPage = item } else if hoveredPage == item { hoveredPage = nil }
                 }
@@ -606,9 +621,9 @@ struct SettingsView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 13).padding(.vertical, 20)
-        .frame(width: 198)
-        .background(Color(hex: 0x172B30))
+        .padding(.horizontal, 10).padding(.vertical, 17)
+        .frame(width: 188)
+        .modifier(SettingsSidebarSurface(flat: themeKind == .flat))
     }
 
     private var panelStatusBadge: some View {
@@ -819,13 +834,7 @@ struct SettingsView: View {
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(.secondary)
                         .frame(width: 52, alignment: .leading)
-                    Picker("", selection: customFontBinding) {
-                        ForEach(CustomFontChoice.allCases, id: \.self) { choice in
-                            Text(choice.displayName).tag(choice)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
+                    ToolSegments(options: CustomFontChoice.allCases, selection: customFontBinding) { $0.displayName }
                 }
             }
         }
@@ -907,7 +916,7 @@ struct SettingsView: View {
 
     private var moduleSection: some View {
         SettingsSectionCard(symbol: "square.grid.2x2", title: "内置模块",
-                            subtitle: "拖动左侧手柄排序，置顶的模块单独排序。", tint: accent) {
+                            subtitle: "拖动图标或名称排序，置顶的模块单独排序。", tint: accent) {
             VStack(spacing: 0) {
                 ForEach(layout.modules) { kind in
                     moduleRow(kind)
@@ -918,7 +927,7 @@ struct SettingsView: View {
                     Spacer()
                     Button("恢复默认布局") {
                         layout = HomeLayout()
-                        layout.save(defaults)
+                        layout.save(defaults, notify: !MainPreview.isRendering)
                     }
                     .disabled(layout == HomeLayout())
                 }.padding(.top, 15)
@@ -931,24 +940,34 @@ struct SettingsView: View {
         let pinned = layout.pinned.contains(id)
         let tint = layout.tint(kind)
         return HStack(spacing: 12) {
-            Image(systemName: "line.3.horizontal")
-                .frame(width: 20, height: 35).contentShape(Rectangle())
-                .foregroundStyle(.secondary)
-                .draggable("toolbox.home." + id)
-            SettingsIconTile(symbol: kind.symbol, tint: tint)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(kind.title).font(.system(size: 13, weight: .medium))
-                Text(kind.homeSubtitle).font(.system(size: 11)).foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                Image(systemName: "line.3.horizontal")
+                    .frame(width: 20, height: 35).foregroundStyle(.secondary)
+                SettingsIconTile(symbol: kind.symbol, tint: tint)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(kind.title).font(.system(size: 13, weight: .medium))
+                    Text(kind.homeSubtitle).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
             }
-            Spacer()
+            .padding(.vertical, 10)
+            .offset(y: reorder.source == kind ? reorder.delta.height : 0)
+            .overlay {
+                ModuleDragHandle(session: reorder, kind: kind) { source, target in
+                    if layout.move(source.moduleID, to: target.moduleID) {
+                        layout.save(defaults, notify: !MainPreview.isRendering)
+                        statusText = ""
+                    } else { statusText = "置顶与普通模块请分别排序" }
+                }
+            }
             ColorPicker("图标颜色", selection: Binding(get: { layout.tint(kind) }, set: { color in
                 layout.colors[id] = hexString(from: color)
-                layout.save(defaults)
+                layout.save(defaults, notify: !MainPreview.isRendering)
             }), supportsOpacity: false)
             .labelsHidden().fixedSize().frame(width: 18, height: 18).clipShape(Circle()).help("图标颜色")
             Button {
                 layout.togglePin(id)
-                layout.save(defaults)
+                layout.save(defaults, notify: !MainPreview.isRendering)
             } label: {
                 Image(systemName: pinned ? "pin.fill" : "pin")
                     .frame(width: 24, height: 26)
@@ -962,18 +981,9 @@ struct SettingsView: View {
             }))
             .labelsHidden().toggleStyle(.switch).controlSize(.small)
         }
-        .padding(.vertical, 10).padding(.horizontal, 6)
-        .background(hoveredModuleID == id ? accent.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 8))
-        .contentShape(Rectangle())
-        .dropDestination(for: String.self) { items, _ in
-            let prefix = "toolbox.home."
-            guard let item = items.first, item.hasPrefix(prefix),
-                  layout.move(String(item.dropFirst(prefix.count)), to: id) else { return false }
-            layout.save(defaults)
-            return true
-        } isTargeted: { inside in
-            if inside { hoveredModuleID = id } else if hoveredModuleID == id { hoveredModuleID = nil }
-        }
+        .padding(.horizontal, 6)
+        .background(reorder.target == kind ? accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .zIndex(reorder.source == kind ? 2 : 0)
     }
 
     private func loadModules() {
@@ -1609,7 +1619,7 @@ struct SettingsView: View {
 
                 HStack(spacing: 12) {
                     fieldLabel("推理等级")
-                    SettingsReasoningPicker(selection: $aiReasoning, tint: accent)
+                    SettingsReasoningPicker(glass: themeKind != .flat, selection: $aiReasoning)
                         .frame(maxWidth: .infinity)
                 }
 
@@ -1844,23 +1854,14 @@ struct SettingsView: View {
             tint: accent
         ) {
             VStack(alignment: .leading, spacing: 10) {
-                Picker("界面语言", selection: $languageMode) {
-                    ForEach(AppLanguage.allCases) { language in
-                        Text(language.displayName).tag(language)
-                    }
+                ToolSegments(options: AppLanguage.allCases, selection: $languageMode, glass: themeKind != .flat) {
+                    $0.displayName
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
                 .onChange(of: languageMode) { _, newValue in
                     guard newValue != L10n.selectedLanguage else { return }
                     L10n.setSelected(newValue)
                     presentLanguageRestartPrompt(newValue)
                 }
-
-                Text("切换语言后需要重启工具箱；代码注释与更新记录不随语言切换。")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

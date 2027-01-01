@@ -78,6 +78,7 @@ final class PanelActions {
     var showPanel: () -> Void = {}
     var becomeKey: () -> Void = {}
     var resignKey: () -> Void = {}
+    var moveModule: (ModuleKind, ModuleKind) -> Void = { _, _ in }
     var togglePin: (ModuleKind) -> Void = { _ in }
     var setModuleEnabled: (ModuleKind, Bool) -> Void = { _, _ in }
     var quit: () -> Void = {}

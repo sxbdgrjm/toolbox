@@ -963,6 +963,16 @@ final class PanelController {
         actions.resignKey = { [weak self] in
             self?.panel.resignKey()
         }
+        actions.moveModule = { [weak self] kind, target in
+            guard let self else { return }
+            var layout = self.model.home
+            guard layout.move(kind.moduleID, to: target.moduleID) else {
+                self.model.setStatus("置顶与普通模块请分别排序")
+                return
+            }
+            self.model.home = layout
+            layout.save(self.defaults)
+        }
         actions.togglePin = { [weak self] kind in
             guard let self else { return }
             self.model.home.togglePin(kind.moduleID)

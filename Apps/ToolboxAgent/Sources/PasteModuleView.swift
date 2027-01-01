@@ -8,6 +8,7 @@ struct PasteModuleView: View {
     var onNotify: (String) -> Void
 
     @State private var dynamic = false
+    @State private var showVariableGuide = false
     @State private var editorTitle = ""
     @State private var editorText = ""
     @State private var editorGroup = ""
@@ -97,11 +98,26 @@ struct PasteModuleView: View {
                     Button("时间") { insertVariable("time") }
                     Button("剪贴板文本") { insertVariable("clipboard") }
                     Button("填空（可修改字段名）") { insertVariable("input:" + L10n.t("姓名")) }
+                    Divider()
+                    Button("变量怎么用？") { showVariableGuide = true }
                 } label: {
-                    Label(L10n.t(dynamic ? "动态" : "变量"), systemImage: "curlybraces")
+                    Label(L10n.t(dynamic ? "已启用变量" : "插入变量"), systemImage: "curlybraces")
                         .foregroundStyle(dynamic ? theme.accent : theme.secondaryText)
                 }
                 .menuStyle(.borderlessButton).fixedSize()
+                .help("粘贴时自动填入日期、时间、剪贴板或你输入的内容")
+                .popover(isPresented: $showVariableGuide) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("变量怎么用？").font(.headline)
+                        Text("选择变量后保存模板。点「粘贴」时，工具箱会替换占位符。")
+                        Text("你好，{{input:姓名}}，今天是 {{date}}。")
+                            .font(.callout.monospaced()).padding(10)
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                        Text("填一次姓名，日期自动带入。剪贴板文本需要确认，复制按钮始终复制原文。")
+                            .foregroundStyle(.secondary)
+                    }.font(.callout).frame(width: 238, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true).padding(15)
+                }
                 if editingID != nil {
                     TagChip(text: "编辑中", theme: theme, tint: pasteTint)
                 }

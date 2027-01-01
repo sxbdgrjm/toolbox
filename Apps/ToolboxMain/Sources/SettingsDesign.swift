@@ -23,10 +23,10 @@ struct SettingsPalette {
         self.isDark = scheme == .dark
     }
 
-    var accent: Color { isDark ? Color(hex: 0x61DAC4) : Color(hex: 0x007668) }
-    var canvasTop: Color { isDark ? Color(hex: 0x172125) : Color(hex: 0xF3F6F6) }
-    var cardTop: Color { isDark ? Color(hex: 0x202D31) : Color.white }
-    var cardStroke: Color { isDark ? Color.white.opacity(0.09) : Color(hex: 0xDDE6E5) }
+    var accent: Color { Color(nsColor: .controlAccentColor) }
+    var canvasTop: Color { isDark ? Color(hex: 0x1E1E20) : Color(hex: 0xF5F5F7) }
+    var cardTop: Color { isDark ? Color(hex: 0x2A2A2D) : .white }
+    var cardStroke: Color { Color.primary.opacity(isDark ? 0.11 : 0.075) }
 
     var divider: Color { Color.primary.opacity(isDark ? 0.10 : 0.065) }
     var fieldFill: Color { isDark ? Color.white.opacity(0.065) : Color.black.opacity(0.042) }
@@ -590,65 +590,45 @@ struct SettingsGhostButton: View {
 
 // MARK: - 胶囊分段选择器（推理等级）
 
-private struct SettingsReasoningOption: Identifiable {
-    let id: String
-    let label: String
-}
-
 struct SettingsReasoningPicker: View {
+    let glass: Bool
     @Binding var selection: String
-    let tint: Color
-
-    @Environment(\.colorScheme) private var scheme
-    @State private var hovered: String?
-
-    private let options: [SettingsReasoningOption] = [
-        SettingsReasoningOption(id: "off", label: "关闭"),
-        SettingsReasoningOption(id: "low", label: "低"),
-        SettingsReasoningOption(id: "high", label: "高"),
-        SettingsReasoningOption(id: "max", label: "极高"),
-    ]
-
-    private var palette: SettingsPalette { SettingsPalette(scheme) }
-
+    private let titles = ["off": "关闭", "low": "低", "high": "高", "max": "极高"]
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(options) { option in
-                let active = selection == option.id
-                Button {
-                    selection = option.id
-                } label: {
-                    Text(option.label)
-                        .font(.system(size: 11, weight: active ? .semibold : .medium))
-                        .foregroundStyle(active ? SettingsContrast.foreground(on: tint) : Color.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 5)
-                        .background {
-                            if active {
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(tint)
-                            } else if hovered == option.id {
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(Color.primary.opacity(0.06))
-                            }
-                        }
-                }
-                .buttonStyle(.plain)
-                .onHover { inside in
-                    hovered = inside ? option.id : (hovered == option.id ? nil : hovered)
-                }
-            }
-        }
-        .padding(3)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(palette.fieldFill))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(palette.fieldStroke, lineWidth: 0.75)
-        )
+        ToolSegments(options: ["off", "low", "high", "max"], selection: $selection, glass: glass) { titles[$0] ?? $0 }
     }
 }
 
-// MARK: - 键帽
+/// 侧栏材质跟随系统，扁平主题与减少透明度设置优先。
+struct SettingsSidebarSurface: ViewModifier {
+    var flat: Bool
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var scheme
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 21, style: .continuous)
+        if flat || reduceTransparency {
+            content.background(SettingsPalette(scheme).cardTop, in: shape)
+                .overlay(shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.7))
+        } else {
+            #if compiler(>=6.2)
+            if #available(macOS 26.0, *) {
+                // 将材质置于内容背后，避免玻璃的自适应着色改变侧栏文字对比度。
+                content.background {
+                    shape.fill(SettingsPalette(scheme).cardTop.opacity(0.55))
+                        .glassEffect(.regular, in: shape)
+                        .overlay(shape.strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.7))
+                }
+            } else {
+                content.background(.regularMaterial, in: shape)
+            }
+            #else
+            content.background(.regularMaterial, in: shape)
+            #endif
+        }
+    }
+}
 
 struct SettingsKeycap: View {
     let label: String

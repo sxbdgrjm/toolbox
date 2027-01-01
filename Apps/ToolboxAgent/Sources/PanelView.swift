@@ -285,6 +285,7 @@ struct BallView: View {
 // MARK: - 展开面板
 
 struct ExpandedView: View {
+    @StateObject private var reorder = ModuleReorder()
     @ObservedObject var model: PanelModel
     @ObservedObject var store: PasteStore
     @ObservedObject var launcherStore: LauncherStore
@@ -644,17 +645,25 @@ struct ExpandedView: View {
                             compact: compactCard,
                             isManaging: model.isManagingModules,
                             isEnabled: model.isModuleEnabled(module),
-                            badge: badge(for: module)
-                        ) {
-                            if model.isManagingModules {
-                                actions.setModuleEnabled(module, !model.isModuleEnabled(module))
-                            } else {
-                                withAnimation(.easeOut(duration: 0.16)) {
-                                    model.activeModule = module
-                                }
+                            badge: badge(for: module),
+                            action: { activateModule(module) }
+                        )
+                        .frame(height: gridCardHeight)
+                        .overlay {
+                            if reorder.target == module, let source = reorder.source, source != module {
+                                let sameGroup = model.home.pinned.contains(module.moduleID) == model.home.pinned.contains(source.moduleID)
+                                RoundedRectangle(cornerRadius: theme.cardRadius)
+                                    .strokeBorder(sameGroup ? theme.accent : Color.orange, lineWidth: 2)
+                                    .allowsHitTesting(false)
                             }
                         }
-                        .frame(height: gridCardHeight)
+                        .opacity(reorder.source == module ? 0.82 : 1)
+                        .offset(reorder.source == module ? reorder.delta : .zero)
+                        .overlay {
+                            ModuleDragHandle(session: reorder, kind: module,
+                                             click: { activateModule(module) }, move: { actions.moveModule($0, $1) })
+                        }
+                        .zIndex(reorder.source == module ? 2 : 0)
                         .contextMenu {
                             Button(L10n.t(model.home.pinned.contains(module.moduleID) ? "取消置顶" : "置顶")) {
                                 actions.togglePin(module)
@@ -714,6 +723,14 @@ struct ExpandedView: View {
             }
             // 面板里不显示常驻滚动条（避免右侧白条），滚动本身照常可用
             .scrollIndicators(.never)
+        }
+    }
+
+    private func activateModule(_ module: ModuleKind) {
+        if model.isManagingModules {
+            actions.setModuleEnabled(module, !model.isModuleEnabled(module))
+        } else {
+            withAnimation(.easeOut(duration: 0.16)) { model.activeModule = module }
         }
     }
 
@@ -813,7 +830,7 @@ struct ExpandedView: View {
         case .timer: return "拖动标题移动 · 面板收起后继续计时"
         case .alarm: return "拖动标题移动 · 到点从右上角滑入提醒"
         case .ai: return "Enter 发送 · ⇧Enter 换行"
-        default: return "拖动标题移动 · 滚轮查看更多模块"
+        default: return "拖动卡片排序 · 拖动标题移动"
         }
     }
 

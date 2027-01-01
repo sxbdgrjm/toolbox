@@ -133,6 +133,9 @@ enum SelfTest {
         hosting.layoutSubtreeIfNeeded()
         print("[selftest] hosting size = \(hosting.frame.size)")
         check("hosting size", hosting.frame.size == size)
+        check("module drag and click", testModuleDrag(panel, model: model, actions: actions))
+        model.home = HomeLayout()
+        model.activeModule = nil
 
         check("ai conversation isolation", testAIConversationIsolation())
         check("ai retry isolation", testRetryIsolation())
@@ -533,7 +536,62 @@ enum SelfTest {
         return ok
     }
 
+    /// 仅向自检自己的离屏窗口发送事件，不移动系统指针，不改共享偏好。
     @MainActor
+    private static func testModuleDrag(_ panel: FloatingPanel, model: PanelModel, actions: PanelActions) -> Bool {
+        panel.setFrameOrigin(NSPoint(x: -10000, y: -10000))
+        panel.orderFrontRegardless()
+        defer { panel.orderOut(nil) }
+        func flush() {
+            panel.contentView?.layoutSubtreeIfNeeded()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.08))
+        }
+        flush()
+        func surfaces(_ view: NSView) -> [ModuleDragSurface] {
+            if let surface = view as? ModuleDragSurface { return [surface] }
+            return view.subviews.flatMap(surfaces)
+        }
+        guard let content = panel.contentView else { return false }
+        let views = surfaces(content)
+        func center(_ kind: ModuleKind) -> NSPoint? {
+            guard let view = views.first(where: { $0.kind == kind }) else { return nil }
+            return view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+        }
+        guard let start = center(.paste), let end = center(.calculator) else {
+            print("[selftest] missing module drag surfaces: \(views.count)")
+            return false
+        }
+        var moves = 0
+        actions.moveModule = { from, to in
+            if model.home.move(from.moduleID, to: to.moduleID) { moves += 1 }
+        }
+        defer { actions.moveModule = { _, _ in } }
+        func send(_ type: NSEvent.EventType, _ p: NSPoint) {
+            if let event = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                NSApp.sendEvent(event)
+            }
+        }
+        send(.leftMouseDown, start)
+        send(.leftMouseDragged, end)
+        flush()
+        send(.leftMouseUp, end)
+        flush()
+        let moved = moves == 1 && model.activeModule == nil && model.home.modules[2] == .paste
+        send(.leftMouseDown, start)
+        send(.leftMouseDragged, NSPoint(x: -8, y: 0))
+        send(.leftMouseUp, NSPoint(x: -8, y: 0))
+        flush()
+        let cancelled = moves == 1 && model.activeModule == nil
+        send(.leftMouseDown, start)
+        send(.leftMouseUp, start)
+        flush()
+        let opened = model.activeModule == .launcher
+        print("[selftest] module drag moved=\(moved) cancel=\(cancelled) click=\(opened) slots=\(views.count)")
+        return moved && cancelled && opened
+    }
+
     private static func testCalculatorPercentage() -> Bool {
         func value(_ expression: String) -> Double? {
             if case .value(let value) = Calc.evaluate(expression) { return value }
@@ -3211,6 +3269,21 @@ enum SelfTest {
             }
         }
 
+        // 对照四个模式在玻璃/扁平表面的选中态和键盘空间。
+        for mode in [CalculatorView.Mode.science, .units, .recent] {
+            let theme = ThemeTokens.tokens(for: .frosted)
+            let size = CGSize(width: theme.panelSize.width, height: theme.panelSize.height - 90)
+            let view = ZStack {
+                Color(white: 0.93)
+                CalculatorView(theme: theme, history: CalculationHistory(), mode: mode)
+                    .environment(\.locale, L10n.locale)
+            }
+            if !writePNG(view.frame(width: size.width, height: size.height),
+                         name: "preview-calc-\(String(describing: mode)).png", size: size) {
+                failures += 1
+            }
+        }
+
         // 收起态窗口徽标
         failures += renderBallPreview(theme: .flat, name: "preview-ball-flat.png", shadow: true)
         failures += renderBallPreview(theme: .frosted, name: "preview-ball.png", shadow: true)
@@ -3610,30 +3683,13 @@ enum SelfTest {
         let dark: Bool
 
         var body: some View {
-            ZStack {
-                LinearGradient(
-                    colors: dark
-                        ? [Color(hex: 0x171C28), Color(hex: 0x2A1F38), Color(hex: 0x1B2A33)]
-                        : [Color(hex: 0x8FC8FF), Color(hex: 0xFFB9D6), Color(hex: 0xB7A6FF)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                Circle()
-                    .fill(Color(hex: 0xFF8FB6, opacity: dark ? 0.22 : 0.34))
-                    .frame(width: 380, height: 380)
-                    .blur(radius: 110)
-                    .offset(x: -170, y: -200)
-                Circle()
-                    .fill(Color(hex: 0x6EC8FF, opacity: dark ? 0.18 : 0.28))
-                    .frame(width: 340, height: 340)
-                    .blur(radius: 100)
-                    .offset(x: 180, y: 30)
-                Circle()
-                    .fill(Color(hex: 0xFFE6A8, opacity: dark ? 0.12 : 0.22))
-                    .frame(width: 280, height: 280)
-                    .blur(radius: 100)
-                    .offset(x: 60, y: 240)
-            }
+            LinearGradient(
+                colors: dark
+                    ? [Color(hex: 0x17232E), Color(hex: 0x2C3B49), Color(hex: 0x192A32)]
+                    : [Color(hex: 0xC1D6E7), Color(hex: 0xE4EAF1), Color(hex: 0xABCDC9)],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
         }
     }
 

@@ -39,8 +39,11 @@ enum MainPreview {
 
         resetPreviewDefaults(themeKind: "custom")
         let custom = render(name: "preview-settings-custom.png", height: 940, page: .appearance)
+        resetPreviewDefaults(themeKind: "flat")
+        let flat = render(name: "preview-settings-flat.png", height: 660)
+        resetPreviewDefaults(themeKind: "frosted")
         let dark = render(name: "preview-settings-dark.png", height: 660, dark: true)
-        return normal && pages.allSatisfy { $0 } && custom && dark
+        return normal && pages.allSatisfy { $0 } && custom && dark && flat
     }
 
     private static func resetPreviewDefaults(themeKind: String) {
@@ -86,7 +89,7 @@ enum MainPreview {
 
         window.orderFrontRegardless()
         hosting.layoutSubtreeIfNeeded()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.10))
+        RunLoop.current.run(until: Date().addingTimeInterval(0.30))
         window.displayIfNeeded()
 
         defer {
@@ -112,11 +115,40 @@ enum MainPreview {
         let url = directory.appendingPathComponent(name)
         do {
             try tiffData.write(to: url)
+            if name == "preview-settings-home.png", !testModuleRows(in: window, hosting: hosting) {
+                print("[preview] module row drag failed")
+                return false
+            }
             print("[preview] written: \(url.lastPathComponent) \(rep.pixelsWide)x\(rep.pixelsHigh)")
             return true
         } catch {
             print("[preview] write failed: \(error)")
             return false
         }
+    }
+
+    @MainActor
+    private static func testModuleRows(in window: NSWindow, hosting: NSView) -> Bool {
+        func surfaces(_ view: NSView) -> [ModuleDragSurface] {
+            if let slot = view as? ModuleDragSurface { return [slot] }
+            return view.subviews.flatMap(surfaces)
+        }
+        let slots = surfaces(hosting)
+        func point(_ kind: ModuleKind) -> NSPoint? {
+            guard let slot = slots.first(where: { $0.kind == kind }) else { return nil }
+            return slot.convert(NSPoint(x: slot.bounds.midX, y: slot.bounds.midY), to: nil)
+        }
+        guard let start = point(.paste), let end = point(.calculator) else { return false }
+        for (type, location) in [(NSEvent.EventType.leftMouseDown, start),
+                                 (.leftMouseDragged, end), (.leftMouseUp, end)] {
+            guard let event = NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return false }
+            NSApp.sendEvent(event)
+        }
+        let moved = HomeLayout(previewDefaults).modules.prefix(3) == [.launcher, .calculator, .paste]
+        HomeLayout().save(previewDefaults, notify: false)
+        print("[preview] module row drag moved=\(moved)")
+        return moved
     }
 }

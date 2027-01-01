@@ -10,8 +10,8 @@ struct CalculatorView: View {
     @State private var expression = ""
     @State private var result = ""
     @ObservedObject var history: CalculationHistory
-    @State private var mode: Mode = .normal
-    private enum Mode: String, CaseIterable {
+    @State var mode: Mode = .normal
+    enum Mode: String, CaseIterable {
         case normal = "标准", science = "科学", units = "换算", recent = "历史"
     }
     @State private var evaluationToken = 0
@@ -39,11 +39,7 @@ struct CalculatorView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            Picker("", selection: $mode) {
-                ForEach(Mode.allCases, id: \.self) { item in
-                    Text(item.rawValue).tag(item)
-                }
-            }.labelsHidden().pickerStyle(.segmented)
+            ToolSegments(options: Mode.allCases, selection: $mode, theme: theme) { $0.rawValue }
             if mode == .units {
                 UnitConverterView(theme: theme)
             } else if mode == .recent {
@@ -85,23 +81,34 @@ struct CalculatorView: View {
                 Spacer()
                 Button("清空") { history.entries.removeAll() }.disabled(history.entries.isEmpty)
             }
-            ScrollView {
-                LazyVStack {
-                    ForEach(history.entries.reversed()) { entry in
-                        Button {
-                            expression = entry.expression
-                            result = entry.result
-                            mode = .normal
-                            focused = true
-                        } label: {
-                            HStack {
-                                Text(verbatim: entry.expression).lineLimit(1).foregroundStyle(theme.secondaryText)
-                                Spacer()
-                                Text(verbatim: entry.result).foregroundStyle(theme.primaryText)
-                            }
-                            .font(.body.monospaced()).padding(10).cardSurface(theme, radius: 9)
-                        }.buttonStyle(.plain)
-                    }
+            if history.entries.isEmpty {
+                Spacer()
+                Label("暂无计算记录", systemImage: "clock.arrow.circlepath")
+                    .font(.callout).foregroundStyle(theme.secondaryText)
+                Spacer()
+            } else {
+                entries
+            }
+        }
+    }
+
+    private var entries: some View {
+        ScrollView {
+            LazyVStack {
+                ForEach(history.entries.reversed()) { entry in
+                    Button {
+                        expression = entry.expression
+                        result = entry.result
+                        mode = .normal
+                        focused = true
+                    } label: {
+                        HStack {
+                            Text(verbatim: entry.expression).lineLimit(1).foregroundStyle(theme.secondaryText)
+                            Spacer()
+                            Text(verbatim: entry.result).foregroundStyle(theme.primaryText)
+                        }
+                        .font(.body.monospaced()).padding(10).cardSurface(theme, radius: 9)
+                    }.buttonStyle(.plain)
                 }
             }
         }

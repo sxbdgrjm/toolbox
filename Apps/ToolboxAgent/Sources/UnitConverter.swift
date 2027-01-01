@@ -42,13 +42,11 @@ struct UnitConverterView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            Picker("", selection: Binding(get: { kind }, set: { newKind in
+            ToolSegments(options: ConversionKind.allCases, selection: Binding(get: { kind }, set: { newKind in
                 from = 0
                 to = 1
                 kind = newKind
-            })) {
-                ForEach(ConversionKind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }.labelsHidden().pickerStyle(.segmented)
+            }), theme: theme, glass: false) { $0.rawValue }
             HStack {
                 TextField("输入数值", text: $input).textFieldStyle(.plain)
                 unitPicker($from)

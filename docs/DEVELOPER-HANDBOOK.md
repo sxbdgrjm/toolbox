@@ -312,3 +312,15 @@ SettingsPalette 负责设置页浅色和深色样式。accentHex 仍专用于悬
 ### Beta 4 验证注意事项
 
 签名升级测试需要从统一包运行内嵌 Agent，单独构建 Agent 缺少宿主。设置预览使用 --self-test，分别指定环境变量 TOOLBOX_LANGUAGE=zh-Hans 和 TOOLBOX_LANGUAGE=en，结果会覆盖同名文件。预览中自定义主题页与深色模式分别为 preview-settings-custom.png、preview-settings-dark.png。模板数据读写兼容旧版本，但旧版本重新保存会丢弃新增动态标志。
+
+### 修订一 · 拖动
+
+ModuleReorder 为每个窗口维护独立的命中区域。ModuleDragSurface 在窗口坐标中处理左键事件，超过 5 pt 判为拖动。落点使用静止的槽位，避免拖动的卡片遮挡目标。未命中取消，不打开卡片。
+
+### 修订一 · 控件与设置
+
+ToolSegments 遵从减少动态效果与减少透明度偏好。支持时用 glassEffect，旧系统回退材质，扁平主题使用中性色。侧栏图标直接读取 Bundle.main 内的 AppIcon.icns。设置自检在隔离偏好上模拟拖动名称，面板自检验证实际 NSWindow 事件。
+
+### 修订一 · 预览对比度
+
+SettingsSidebarSurface 将 glassEffect 限制在背景图层，分段选择保留可见底色。检查 preview-settings、preview-settings-dark、preview-settings-flat 和两种计算器预览，确保选中项、图标在离屏快照中均清晰。

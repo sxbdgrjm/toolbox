@@ -358,3 +358,66 @@ struct HairlineDivider: View {
             .frame(height: 0.5)
     }
 }
+
+/// 统一分段选择。与面板共用字体和强调色，保留键盘焦点与降低动态效果选项。
+struct ToolSegments<Option: Hashable>: View {
+    let options: [Option]
+    @Binding var selection: Option
+    var theme: ThemeTokens? = nil
+    var glass = true
+    let label: (Option) -> String
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+    @Namespace private var track
+    @FocusState private var focus: Option?
+
+    var body: some View {
+        HStack(spacing: 1) {
+            ForEach(options, id: \.self) { option in
+                let selected = selection == option
+                Button {
+                    selection = option
+                } label: {
+                    Text(label(option))
+                        .font(.system(size: 12, weight: selected ? .semibold : .medium,
+                                      design: theme?.fontDesign ?? .default))
+                        .lineLimit(1).minimumScaleFactor(0.76)
+                        .foregroundStyle(selected ? (theme?.primaryText ?? .primary) : (theme?.secondaryText ?? .secondary))
+                        .frame(maxWidth: .infinity).frame(height: 25)
+                        .background {
+                            if selected { thumb.matchedGeometryEffect(id: "selected", in: track) }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .focused($focus, equals: option)
+                .focusEffectDisabled()
+                .overlay(Capsule().stroke(focus == option ? Color.accentColor.opacity(0.45) : .clear, lineWidth: 1))
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background((theme?.primaryText ?? Color.primary).opacity(0.065), in: Capsule())
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.17), value: selection)
+    }
+
+    @ViewBuilder private var thumb: some View {
+        let translucent = glass && !reduceTransparency && (theme == nil || theme?.kind == .frosted)
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), translucent {
+            fallback(true).glassEffect(.regular, in: Capsule())
+        } else { fallback(translucent) }
+        #else
+        fallback(translucent)
+        #endif
+    }
+
+    private func fallback(_ translucent: Bool) -> some View {
+        let dark = theme.map { ThemeTokens.isLight($0.primaryText) } ?? (scheme == .dark)
+        return Capsule()
+            .fill((dark ? Color.white.opacity(0.16) : Color.white).opacity(translucent ? 0.84 : 1))
+            .overlay(Capsule().strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.11), radius: 2, y: 1)
+    }
+}

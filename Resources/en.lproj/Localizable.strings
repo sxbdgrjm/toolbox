@@ -684,3 +684,14 @@
 "本地日志" = "Local Logs";
 "已安装的插件" = "Installed Plugins";
 "启动与备份" = "Startup & Backup";
+"拖动图标或名称排序，置顶的模块单独排序。" = "Drag a tool by its icon or name. Pinned tools stay in their own group.";
+"置顶与普通模块请分别排序" = "Reorder within the pinned or unpinned group";
+"拖动卡片排序 · 拖动标题移动" = "Drag cards to reorder · Drag title to move";
+"暂无计算记录" = "No calculations yet";
+"插入变量" = "Insert Variable";
+"已启用变量" = "Variables On";
+"变量怎么用？" = "How do variables work?";
+"粘贴时自动填入日期、时间、剪贴板或你输入的内容" = "Fill in dates, times, clipboard text or named fields when pasting";
+"选择变量后保存模板。点「粘贴」时，工具箱会替换占位符。" = "Insert a variable and save the snippet. Placeholders are filled when you click Paste.";
+"你好，{{input:姓名}}，今天是 {{date}}。" = "Hello {{input:Name}}, today is {{date}}.";
+"填一次姓名，日期自动带入。剪贴板文本需要确认，复制按钮始终复制原文。" = "Enter the name once. The date fills in automatically. Clipboard text requires confirmation. Copy always keeps the original text.";
