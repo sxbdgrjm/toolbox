@@ -10,6 +10,7 @@ enum SharedKeys {
     static let themeKind = "themeKind"
     static let legacyThemeID = "themeID"
     static let accentHex = "accentHex"
+    static let ballAutoHide = "panel.ballAutoHide"
     static let isCollapsed = "isCollapsed"
     static let originX = "originX"
     static let originY = "originY"

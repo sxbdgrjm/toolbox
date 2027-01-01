@@ -461,6 +461,7 @@ struct SettingsView: View {
     @State private var panelHeight: Double = Double(PanelMetrics.defaultHeight)
     @State private var panelOpacity: Double = 1
     @State private var panelRadius: Double = 24
+    @State private var ballAutoHide = false
     @State private var launchAtLogin = false
     @State private var layout = HomeLayout()
     @State private var disabledModules = Set<String>()
@@ -703,9 +704,9 @@ struct SettingsView: View {
 
     private var appearanceSection: some View {
         SettingsSectionCard(
-            symbol: "rectangle.resize",
+            symbol: "arrow.up.left.and.arrow.down.right",
             title: "面板外观",
-            subtitle: "拖动面板右边缘调宽度、下边缘调高度",
+            subtitle: "拖动边缘或右下角等比调整面板尺寸",
             tint: accent
         ) {
             VStack(spacing: 12) {
@@ -939,7 +940,7 @@ struct SettingsView: View {
                 layout.colors[id] = hexString(from: color)
                 layout.save(defaults)
             }), supportsOpacity: false)
-            .labelsHidden().fixedSize().help("图标颜色")
+            .labelsHidden().fixedSize().frame(width: 18, height: 18).clipShape(Circle()).help("图标颜色")
             Button {
                 layout.togglePin(id)
                 layout.save(defaults)
@@ -1027,12 +1028,22 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 0)
                 }
-
+                Divider()
+                Toggle(isOn: Binding(get: { ballAutoHide }, set: { enabled in
+                    ballAutoHide = enabled
+                    defaults?.set(enabled, forKey: SharedKeys.ballAutoHide)
+                    pushThemeChange()
+                })) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("悬浮球贴边隐藏").font(.system(size: 12, weight: .medium))
+                        Text("拖到屏幕左右边缘，移开指针自动隐藏。滚轮选模块，点击打开。")
+                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }.toggleStyle(.switch).controlSize(.small)
             }
         }
     }
-
-    // MARK: AI
 
     // MARK: 版本管理
 
@@ -2117,6 +2128,7 @@ struct SettingsView: View {
     // MARK: 状态
 
     private func loadState() {
+        ballAutoHide = defaults?.bool(forKey: SharedKeys.ballAutoHide) ?? false
         languageMode = L10n.selectedLanguage
         themeKind = ThemeKind.load(from: defaults)
         customConfig = CustomThemeConfig.load(from: defaults)

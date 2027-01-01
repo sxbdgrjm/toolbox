@@ -13,6 +13,7 @@ final class FloatingPanel: NSPanel {
     // 由控制器注入：判断某个点是否可拖动 / 可拖边
     var dragHitTest: ((NSPoint) -> Bool)?
     var onDragEnded: (() -> Void)?
+    var wheel: ((NSEvent) -> Bool)?
     var onClick: (() -> Void)?
     var resizeHitTest: ((NSPoint) -> ResizeEdge?)?
     var onResizeEnded: (() -> Void)?
@@ -85,6 +86,7 @@ final class FloatingPanel: NSPanel {
 
     /// 在事件层拦截拖拽 / 拖边：用全局鼠标位置移动窗口，比 SwiftUI 手势可靠。
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .scrollWheel, wheel?(event) == true { return }
         switch event.type {
         case .leftMouseDown:
             if dragHitTest?(event.locationInWindow) == true {
@@ -169,6 +171,28 @@ final class FloatingPanel: NSPanel {
     }
 }
 
+enum BallDock {
+    static let handle: CGFloat = 16
+
+    static func snapped(_ frame: CGRect, in visible: CGRect) -> CGRect? {
+        var snapped = frame
+        if abs(frame.minX - visible.minX) <= 22 {
+            snapped.origin.x = visible.minX
+        } else if abs(visible.maxX - frame.maxX) <= 22 {
+            snapped.origin.x = visible.maxX - frame.width
+        } else { return nil }
+        return snapped
+    }
+
+    static func next(_ selection: ModuleKind?, in modules: [ModuleKind], forward: Bool) -> ModuleKind? {
+        guard !modules.isEmpty else { return nil }
+        guard let selection, let i = modules.firstIndex(of: selection) else {
+            return forward ? modules.first : modules.last
+        }
+        return modules[(i + (forward ? 1 : -1) + modules.count) % modules.count]
+    }
+}
+
 final class PanelController {
     private let panel: FloatingPanel
     private let model = PanelModel()
@@ -178,6 +202,9 @@ final class PanelController {
     private let frameAnimator = PanelFrameAnimator()
     private let defaults = UserDefaults(suiteName: SharedKeys.suiteName)
 
+    private var dockFrame: NSRect?
+    private var tuckWork: DispatchWorkItem?
+    private var wheelTime: TimeInterval = 0
     private var outsideClickMonitor: Any?
     private var permissionTimer: Timer?
     private var searchKeyMonitor: Any?
@@ -218,11 +245,27 @@ final class PanelController {
                 && point.x <= self.panel.frame.width - 170
         }
         panel.onDragEnded = { [weak self] in
-            self?.persistPanelPosition()
+            guard let self else { return }
+            self.dockFrame = nil
+            self.updateDock()
+            self.persistPanelPosition()
+        }
+        panel.wheel = { [weak self] event in
+            guard let self, self.model.isCollapsed, !self.model.isTransitioning else { return false }
+            guard event.momentumPhase.isEmpty, event.scrollingDeltaY != 0,
+                  event.timestamp - self.wheelTime > 0.18 else { return true }
+            self.wheelTime = event.timestamp
+            let modules = self.model.home.modules.filter(self.model.isModuleEnabled)
+            self.model.wheelSelection = BallDock.next(self.model.wheelSelection, in: modules,
+                                                      forward: event.scrollingDeltaY < 0)
+            return true
         }
         panel.onClick = { [weak self] in
             guard let self else { return }
-            if self.model.isCollapsed { self.toggleForm() }
+            guard self.model.isCollapsed else { return }
+            if let module = self.model.wheelSelection {
+                self.route(toModule: module)
+            } else { self.toggleForm() }
         }
         panel.resizeHitTest = { [weak self] point in
             guard let self, !self.model.isCollapsed else { return nil }
@@ -336,6 +379,38 @@ final class PanelController {
 
     // MARK: - 显示 / 隐藏
 
+    // 只缩小窗口本身。避免把看不见的部分放到相邻显示器或拦截下层点击。
+    private func revealBall() {
+        tuckWork?.cancel()
+        guard model.isCollapsed, !model.isTransitioning, let dockFrame,
+              panel.frame.width < model.theme.ballSize else { return }
+        panel.setFrame(dockFrame, display: true)
+    }
+
+    private func updateDock() {
+        revealBall()
+        guard defaults?.bool(forKey: SharedKeys.ballAutoHide) == true else {
+            dockFrame = nil
+            return
+        }
+        guard panel.isVisible, model.isCollapsed, !model.isTransitioning,
+              let screen = panel.screen,
+              let frame = BallDock.snapped(panel.frame, in: screen.visibleFrame) else { return }
+        dockFrame = frame
+        if panel.frame != frame { panel.setFrame(frame, display: true) }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.panel.isVisible, self.model.isCollapsed,
+                  !self.model.isTransitioning, self.panel.frame == frame,
+                  !frame.contains(NSEvent.mouseLocation), NSEvent.pressedMouseButtons == 0 else { return }
+            var tab = frame
+            tab.size.width = BallDock.handle
+            if frame.minX > screen.visibleFrame.midX { tab.origin.x = frame.maxX - tab.width }
+            self.panel.setFrame(tab, display: true)
+        }
+        tuckWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
+    }
+
     func toggleVisibility() {
         panel.isVisible ? hide() : show()
     }
@@ -346,12 +421,15 @@ final class PanelController {
         if !panel.isVisible {
             ensureOnScreen()
             panel.orderFrontRegardless()
+            updateDock()
         }
         broadcastVisibility()
         refreshMonitorsForCurrentForm()
     }
 
     func hide() {
+        revealBall()
+        model.wheelSelection = nil
         model.pendingTemplate = nil
         model.isSearching = false
         model.searchQuery = ""
@@ -369,6 +447,8 @@ final class PanelController {
         guard !frameAnimator.isAnimating, !model.isTransitioning else { return }
 
         model.pendingTemplate = nil
+        revealBall()
+        model.wheelSelection = nil
         let expanding = model.isCollapsed
         let theme = model.theme
         let targetSize = expanding
@@ -393,7 +473,12 @@ final class PanelController {
                 self.model.searchQuery = ""
                 self.panel.resignKey()
             }
+            if self.model.isCollapsed, let dock = self.dockFrame,
+               NSScreen.screens.contains(where: { $0.visibleFrame.intersects(dock) }) {
+                self.panel.setFrame(dock, display: true)
+            }
             self.ensureOnScreen()
+            if self.model.isCollapsed { self.updateDock() }
             self.persistState()
             NSLog("Toolbox: form=\(self.model.isCollapsed) size=\(self.panel.frame.size)")
             self.refreshMonitorsForCurrentForm()
@@ -414,6 +499,7 @@ final class PanelController {
     }
 
     func reloadAppearance() {
+        updateDock()
         var changed = false
         let loadedKind = ThemeKind.load(from: defaults)
         if loadedKind != model.themeKind {
@@ -695,6 +781,9 @@ final class PanelController {
             if on { enabled.insert(kind.moduleID) }
         }
         model.enabledModuleIDs = enabled
+        if let selected = model.wheelSelection, !enabled.contains(selected.moduleID) {
+            model.wheelSelection = nil
+        }
         if let active = model.activeModule, !enabled.contains(active.moduleID) {
             model.activeModule = nil
         }
@@ -750,7 +839,8 @@ final class PanelController {
     private func persistState() {
         model.themeKind.save(to: defaults)
         defaults?.set(model.isCollapsed, forKey: SharedKeys.isCollapsed)
-        defaults?.set(Double(panel.frame.origin.x), forKey: SharedKeys.originX)
+        let savedX = model.isCollapsed ? (dockFrame ?? panel.frame).minX : panel.frame.minX
+        defaults?.set(Double(savedX), forKey: SharedKeys.originX)
         defaults?.set(Double(panel.frame.origin.y), forKey: SharedKeys.originY)
         if !model.isCollapsed {
             defaults?.set(Double(panel.frame.width), forKey: SharedKeys.panelWidth)
@@ -848,6 +938,17 @@ final class PanelController {
             self.paste(text)
         }
         actions.paste = { [weak self] text in self?.paste(text) }
+        actions.openModule = { [weak self] module in self?.route(toModule: module) }
+        actions.ballHover = { [weak self] inside in
+            guard let self, self.model.isCollapsed, !self.model.isTransitioning else { return }
+            if inside { self.revealBall() }
+            else {
+                self.model.wheelSelection = nil
+                if NSEvent.pressedMouseButtons == 0 && self.panel.frame.width > BallDock.handle {
+                    self.updateDock()
+                }
+            }
+        }
         actions.toggleForm = { [weak self] in self?.toggleForm() }
         actions.cycleTheme = { [weak self] in self?.cycleTheme() }
         actions.requestPermission = { Permissions.promptForAccessibility() }

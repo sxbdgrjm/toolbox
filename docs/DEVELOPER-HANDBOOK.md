@@ -295,3 +295,7 @@ TextTemplate.isDynamic 缺省为 false，旧数据保持字面语义。TemplateP
 ### 计算器
 
 Calc 仍用受限递归下降，幂右结合，三角函数以弧度计算，ln、log 分别为自然和常用对数。ConversionKind 统一处理线性换算和温度偏移。CalculationHistory 归 PanelModel 持有，仅留在内存，不随收起丢失。
+
+### 悬浮球和视觉微调
+
+SharedKeys.ballAutoHide 默认关闭。BallDock 在显示器可用区域左右 22 pt 内吸附，离开 0.8 秒后将窗口收至 16 pt 宽，悬停恢复，避免跨屏覆盖。保留展开前停靠点，拖动展开面板后解除。滚轮忽略惯性，仅遍历已开启的内置模块。

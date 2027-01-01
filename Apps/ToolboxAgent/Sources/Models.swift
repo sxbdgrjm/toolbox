@@ -19,6 +19,7 @@ final class PanelModel: ObservableObject {
     @Published var panelOpacity: Double = 1
     @Published var panelRadius: CGFloat?
     @Published var panelHeight: CGFloat?
+    @Published var wheelSelection: ModuleKind?
     @Published var isCollapsed: Bool = false
     @Published var isTransitioning: Bool = false
     @Published var activeModule: ModuleKind?
@@ -64,6 +65,8 @@ final class PanelModel: ObservableObject {
 
 /// 视图 → 控制器 的动作通道，避免 SwiftUI 视图直接持有窗口。
 final class PanelActions {
+    var ballHover: (Bool) -> Void = { _ in }
+    var openModule: (ModuleKind) -> Void = { _ in }
     var toggleForm: () -> Void = {}
     var cycleTheme: () -> Void = {}
     var insertTemplate: (TextTemplate) -> Void = { _ in }

@@ -677,3 +677,8 @@
 "温度" = "Temp";
 "存储" = "Data";
 "交换单位" = "Swap units";
+"悬浮球贴边隐藏" = "Auto-hide at screen edges";
+"拖到屏幕左右边缘，移开指针自动隐藏。滚轮选模块，点击打开。" = "Drag to either side and move away to hide. Scroll to select a tool, click to open.";
+"滚轮选模块 · 点击打开 · 右键更多" = "Scroll to select · Click to open · Right-click for more";
+"右键置顶 · ⌘F 搜索" = "Right-click to pin · ⌘F to search";
+"拖动边缘或右下角等比调整面板尺寸" = "Drag an edge or the bottom-right corner to resize";

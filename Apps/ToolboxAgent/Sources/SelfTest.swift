@@ -167,6 +167,13 @@ enum SelfTest {
               plan?.render(values: ["X": "{{time}}"], clipboard: "{{date}}") == "{{time}} {{time}} {{date}} {{other}}" &&
               plan?.render(values: ["X": "x"], clipboard: nil) == nil &&
               plan?.render(values: ["X": "x"], clipboard: String(repeating: "a", count: 1_048_576)) == nil)
+        let screen = CGRect(x: -1440, y: 20, width: 1440, height: 880)
+        let ball = CGRect(x: -66, y: 200, width: 56, height: 56)
+        check("ball docking", BallDock.snapped(ball, in: screen)?.maxX == 0 &&
+              BallDock.snapped(ball.offsetBy(dx: -1370, dy: 0), in: screen)?.minX == -1440 &&
+              BallDock.snapped(ball.offsetBy(dx: -100, dy: 0), in: screen) == nil &&
+              BallDock.next(.paste, in: [.paste, .ai], forward: false) == .ai &&
+              BallDock.next(nil, in: [], forward: true) == nil)
         check("unit conversion", ConversionKind.length.convert(1, from: 3, to: 0) == 1000 &&
               ConversionKind.temperature.convert(32, from: 1, to: 0) == 0 &&
               ConversionKind.temperature.convert(0, from: 0, to: 1) == 32 &&

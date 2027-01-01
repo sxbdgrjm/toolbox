@@ -61,7 +61,9 @@ struct PanelView: View {
                 backdrop(theme)
                 if !model.isTransitioning {
                     if model.isCollapsed {
-                        BallView(theme: theme, actions: actions, isPreview: isPreview)
+                        BallView(theme: theme, actions: actions, isPreview: isPreview,
+                                 modules: model.home.modules.filter(model.isModuleEnabled),
+                                 selection: model.wheelSelection, tucked: proxy.size.width < 30)
                     } else {
                         ExpandedView(
                             model: model,
@@ -140,6 +142,9 @@ struct BallView: View {
     let actions: PanelActions
     var isPreview: Bool = false
 
+    var modules: [ModuleKind] = []
+    var selection: ModuleKind?
+    var tucked = false
     @State private var hovering = false
 
     private var size: CGFloat { theme.ballSize }
@@ -152,22 +157,35 @@ struct BallView: View {
         ZStack {
             background
             highlights
-            glyph
+            if tucked {
+                Capsule().fill(theme.accent).frame(width: 4, height: 24)
+            } else {
+                glyph
+            }
         }
-        .frame(width: size, height: size)
+        .frame(width: tucked ? BallDock.handle : size, height: size)
         .clipShape(shape)
         .overlay(shape.strokeBorder(borderColor, lineWidth: borderWidth))
         .contentShape(shape)
         .animation(.spring(response: 0.24, dampingFraction: 0.72), value: hovering)
-        .onHover { hovering = $0 }
+        .onHover { inside in
+            hovering = inside
+            actions.ballHover(inside)
+        }
         .contextMenu {
+            ForEach(modules) { kind in
+                Button { actions.openModule(kind) } label: {
+                    Label(L10n.t(kind.title), systemImage: kind.symbol)
+                }
+            }
+            Divider()
             Button("展开面板") { actions.toggleForm() }
             Button("切换主题") { actions.cycleTheme() }
             Button("打开设置…") { actions.openMainApp() }
             Divider()
             Button("退出工具箱") { actions.quit() }
         }
-        .help("点击展开 · 拖动移动 · 右键更多")
+        .help(L10n.t(selection?.title ?? "滚轮选模块 · 点击打开 · 右键更多"))
     }
 
     // MARK: 材质
@@ -236,7 +254,7 @@ struct BallView: View {
     }
 
     private var glyph: some View {
-        Image(systemName: theme.ballSymbol)
+        Image(systemName: selection?.symbol ?? theme.ballSymbol)
             .font(.system(size: size * 0.38, weight: .bold))
             .foregroundStyle(theme.kind == .frosted ? theme.accent : Color.white)
             .shadow(
@@ -412,7 +430,6 @@ struct ExpandedView: View {
                         .font(.system(size: 10, design: theme.fontDesign))
                         .foregroundStyle(theme.secondaryText)
                         .lineLimit(1)
-                        .lineLimit(1)
                 }
             }
 
@@ -457,13 +474,7 @@ struct ExpandedView: View {
         if model.isManagingModules {
             return "点卡片开关模块 · 再点一次完成"
         }
-        let builtin = ModuleKind.allCases.filter { model.isModuleEnabled($0) }.count
-        let plugins = pluginStore.enabledPlugins.count
-        let count = builtin + plugins
-        if model.theme.panelSize.width < 390 {
-            return L10n.format("%lld 个已就绪 · 点击进入", count)
-        }
-        return L10n.format("%lld 个模块 / 插件已就绪 · 点击卡片进入", count)
+        return "右键置顶 · ⌘F 搜索"
     }
 
     // MARK: 内容
@@ -603,7 +614,7 @@ struct ExpandedView: View {
         let rows = max(1, Int(ceil(Double(totalCount) / Double(columnCount))))
         let availableHeight = max(theme.panelSize.height - 116, 220)
         let dynamicHeight = (availableHeight - columnSpacing * CGFloat(rows - 1)) / CGFloat(rows)
-        let gridCardHeight = min(cardHeight, max(pluginEntries.isEmpty ? 96 : 114, dynamicHeight))
+        let gridCardHeight = min(cardHeight, max(pluginEntries.isEmpty ? 94 : 114, dynamicHeight))
         let compactCard = gridCardHeight < 112
 
         if visibleModules.isEmpty && visiblePlugins.isEmpty {
@@ -850,25 +861,19 @@ private struct ModuleCardView: View {
     }
 
     private var stackedContent: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 8) {
-                IconTile(symbol: module.symbol, tint: tint, theme: theme, size: compact ? 29 : 38, forceStyle: .solid)
-                Spacer(minLength: 0)
-                trailingAccessory
-            }
-
-            Spacer(minLength: compact ? 3 : 8)
-
+        VStack(spacing: compact ? 3 : 6) {
+            IconTile(symbol: module.symbol, tint: tint, theme: theme,
+                     size: compact ? 30 : 42, forceStyle: .solid)
+                .padding(.bottom, compact ? 0 : 5)
             Text(module.title)
-                .font(.system(size: 13.5, weight: .semibold, design: theme.fontDesign))
-                .foregroundStyle(theme.primaryText)
-
-            Spacer().frame(height: 4)
-
+                .font(.system(size: 14, weight: .semibold, design: theme.fontDesign))
+                .foregroundStyle(theme.primaryText).lineLimit(1).minimumScaleFactor(0.75)
             Text(badge)
                 .font(.system(size: 11, design: theme.fontDesign))
-                .foregroundStyle(theme.secondaryText).lineLimit(1).minimumScaleFactor(0.8)
+                .foregroundStyle(theme.secondaryText).lineLimit(1).minimumScaleFactor(0.75)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .topTrailing) { trailingAccessory }
     }
 
     @ViewBuilder
