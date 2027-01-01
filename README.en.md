@@ -21,8 +21,8 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 
 > Toolbox keeps templates, launcher entries, timers, alarms and chat history on your Mac. AI conversations and web search are sent only to the provider you configure, and only when you press Send.
 
-- **Current version**: **v4.1.0** (2026-12-26, stable release) · **Beta channel**: **v4.2.0-beta.03** (2026-12-31, Pre-release)
-- **Version channels**: stable `vx.y.z`; beta `vx.y.z-beta.xx` (`xx` is a two-digit sequence from `01` to `99`, e.g. `v4.2.0-beta.03`)
+- **Current version**: **v4.1.0** (2026-12-26, stable release) · **Beta channel**: **v4.2.0-beta.04** (2027-01-01, Pre-release)
+- **Version channels**: stable `vx.y.z`; beta `vx.y.z-beta.xx` (`xx` is a two-digit sequence from `01` to `99`, e.g. `v4.2.0-beta.04`)
 - **UI languages**: Simplified Chinese / English (Settings → General → Language; restart to apply)
 - **Tech stack**: Swift / SwiftUI / AppKit · macOS 14+ · Apple Silicon (arm64) · two processes (settings host + `LSUIElement` Agent)
 - **License**: [MIT](LICENSE) · **Changelog (Chinese)**: [CHANGELOG.md](CHANGELOG.md)
@@ -30,17 +30,6 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 > **AI disclosure**: The source code, documentation, scripts and preview images are mainly generated or assisted by an AI coding assistant (DeepSeek), then reviewed, tested and released by the author. See [AI-DISCLOSURE.md](AI-DISCLOSURE.md). Third-party tools and assets are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ---
-
-## Local candidate v4.2.0-beta.04
-
-This source build adds a new app icon and eight settings categories. The published download links below still point to previous releases.
-
-- Drag built-in cards directly on the home screen or drag the handle, icon or title in **Home Layout**. Pinned and regular tools are sorted separately. Use the pin and color controls to customize each tool.
-- In **Text Snippets**, choose **Insert Variable** to add {{date}}, {{time}}, {{input:Name}} or {{clipboard}}. Repeat a name to reuse its value. Clipboard access requires confirmation. Copy keeps the original text. Existing snippets remain literal by default.
-- **Calculator** supports powers, scientific functions in radians, five unit categories and 50 recent calculations in memory.
-- Scroll over the floating badge and click to open the selected tool, or use its context menu. Turn on edge hiding in General and drag the badge to either side of the screen. Hover over the handle to bring it back.
-
-[Settings](docs/assets/preview-settings.png) · [Home layout](docs/assets/preview-settings-home.png) · [Dark mode](docs/assets/preview-settings-dark.png) · [Flat style](docs/assets/preview-settings-flat.png) · [Calculator](docs/assets/preview-module-calculator.png)
 
 ## Download
 
@@ -54,14 +43,14 @@ This source build adds a new app icon and eight settings categories. The publish
 
 **Requirements**: macOS 14 or later, Apple Silicon (arm64). The build is ad-hoc signed and not notarized. If Gatekeeper blocks the first launch, right-click `Toolbox.app` → **Open**, or use System Settings → Privacy & Security → **Open Anyway**.
 
-### Beta channel (v4.2.0-beta.03)
+### Beta channel (v4.2.0-beta.04)
 
-**[View Beta v4.2.0-beta.03 on GitHub (Pre-release)](https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.03)**
+**[View Beta v4.2.0-beta.04 on GitHub (Pre-release)](https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.04)**
 
 | File | Purpose |
 |---|---|
-| `Toolbox-4.2.0-beta.03-macOS-arm64.zip` | **Use this to enter the beta for the first time**: unzip and move `Toolbox.app` into Applications to replace the stable app (your data and settings are kept) |
-| `Toolbox-4.2.0-beta.03.toolboxupdate.zip` | In-app or manual update for Beta 1 and Beta 2. Use the full app to replace an earlier local build of Beta 3. |
+| `Toolbox-4.2.0-beta.04-macOS-arm64.zip` | **Use this to enter the beta for the first time**: unzip and move `Toolbox.app` into Applications to replace the stable app (your data and settings are kept) |
+| `Toolbox-4.2.0-beta.04.toolboxupdate.zip` | In-app or manual update for Beta 1, Beta 2 and Beta 3. Use the full app to replace an earlier local build of Beta 4. |
 | `SHA256SUMS.txt` | SHA-256 checksums |
 
 - **v4.1.0 and earlier cannot parse `x.y.z-beta.xx` versions and do not check Pre-releases**: install the full app zip manually to enter the beta channel for the first time; after a beta-aware build is installed, later beta updates work in-app.
@@ -72,6 +61,17 @@ This source build adds a new app icon and eight settings categories. The publish
 > Before the first auto-paste, enable **ToolboxAgent.app** (not `Toolbox.app`) in System Settings → Privacy & Security → Accessibility. Since v4.0.4 the helper uses a fixed `identifier "local.toolbox.agent"` designated requirement; if permission was broken, use Settings → General → Accessibility → **Repair permission…**.
 
 > **Ad-hoc signing boundary**: without an Apple Developer certificate, the main app / helper and XPC listener can only verify `identifier "local.toolbox.main"` / `"local.toolbox.agent"` (C25-06). Any locally ad-hoc-signed program with the same bundle ID can satisfy this requirement; only install releases from this project's GitHub Releases. For stronger isolation, use a fixed signing certificate or add audit-token / PID checks to local IPC.
+
+### What's new in v4.2.0-beta.04
+
+- Eight resizable settings categories. **Home Layout** lets you drag the six built-in modules by group, pin them, customize icon colors and restore the default layout. Cards can also be dragged directly in the panel, clicked to open, or pinned from the context menu; settings rows can be dragged by handle, icon or name. Restoring the layout does not change visibility.
+- **Text Snippets** adds **Insert Variable** for optional {{date}}, {{time}}, {{clipboard}} and named fill-in fields such as {{input:Name}}. Repeat a name to reuse its value; clipboard access requires confirmation. Copy keeps the original text; fill-in values are never saved.
+- **Calculator** switches between standard, scientific, converter and history. It supports powers, scientific functions in radians, five unit categories and 50 recent successful calculations in memory.
+- Scroll over the floating badge to preselect a module, click to open it, or use its context menu. General settings can enable edge hiding (off by default).
+- New app icon and graphite-teal settings/log colors. The default home screen, three panel themes and badge artwork remain as in Beta 3.
+- Users on Beta 1–3 can update in-app or import the update package; if you installed an earlier local build of Beta 4, use the full app zip. See [CHANGELOG.md](CHANGELOG.md) for details.
+
+[Settings](docs/assets/preview-settings.png) · [Home layout](docs/assets/preview-settings-home.png) · [Dark mode](docs/assets/preview-settings-dark.png) · [Flat style](docs/assets/preview-settings-flat.png) · [Calculator](docs/assets/preview-module-calculator.png)
 
 ### What's new in v4.2.0-beta.03
 
