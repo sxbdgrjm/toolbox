@@ -153,7 +153,7 @@ enum SelfTest {
         layout.togglePin(ModuleKind.timer.moduleID)
         layout.colors[ModuleKind.paste.moduleID] = "F0568C"
         let moved = layout.move(ModuleKind.paste.moduleID, to: ModuleKind.ai.moduleID)
-        layout.save(prefs.defaults)
+        layout.save(prefs.defaults, notify: false)
         check("home layout", moved && layout == HomeLayout(prefs.defaults) &&
               layout.modules.prefix(3) == [.timer, .paste, .ai] &&
               layout.modules.count == ModuleKind.allCases.count &&

@@ -26,11 +26,12 @@ struct CalculatorView: View {
             ["1", "2", "3", "+", "−"],
             ["0", ".", "%", "e", "="]
         ] : [
-            ["C", "⌫", "(", ")", "÷"],
-            ["7", "8", "9", "%", "×"],
-            ["4", "5", "6", "±", "−"],
-            ["1", "2", "3", ".", "+"],
-            ["0", "="]
+            ["C", "⌫", "(", ")"],
+            ["7", "8", "9", "÷"],
+            ["4", "5", "6", "×"],
+            ["1", "2", "3", "−"],
+            ["0", ".", "%", "+"],
+            ["="]
         ]
     }
 
@@ -131,6 +132,26 @@ struct CalculatorView: View {
                 }
                 .help("点击复制结果")
 
+            if mode == .normal && !history.entries.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 5) {
+                        ForEach(history.entries.suffix(5)) { entry in
+                            Button(entry.text) {
+                                expression = entry.expression
+                                focused = true
+                            }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 9.5, design: .monospaced))
+                            .foregroundStyle(theme.tertiaryText)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(theme.chipBackground))
+                        }
+                    }
+                }
+                .frame(height: 18)
+            }
+
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -154,8 +175,6 @@ struct CalculatorView: View {
             evaluationToken &+= 1
         case "⌫":
             if !expression.isEmpty { expression.removeLast() }
-        case "±":
-            if !expression.isEmpty { expression = "-(" + expression + ")" }
         case "=":
             evaluate()
         case "×": expression.append("×")
@@ -189,7 +208,7 @@ struct CalculatorView: View {
     }
 }
 
-/// 计算器历史项：用独立 UUID 作为 `ForEach` 身份，重复计算同一算式也不会产生重复 ID。
+/// 由面板持有。离开计算器后保留历史，退出 Agent 后清空。
 final class CalculationHistory: ObservableObject {
     @Published var entries: [CalcHistoryEntry] = []
     func append(_ entry: CalcHistoryEntry) {
@@ -202,8 +221,7 @@ struct CalcHistoryEntry: Identifiable, Equatable {
     let id = UUID()
     let expression: String
     let result: String
-
-
+    var text: String { "\(expression) = \(result)" }
 }
 
 private struct CalcKey: View {

@@ -27,7 +27,7 @@ enum ModuleKind: String, CaseIterable, Identifiable {
         switch self {
         case .paste: return "保存常用文本，复制或直接粘贴"
         case .launcher: return "网页 · 文件 · 文件夹"
-        case .calculator: return "科学计算 · 单位换算 · 历史记录"
+        case .calculator: return "四则运算 · 百分比 · 括号"
         case .timer: return "秒表 · 倒计时 · 到点提醒"
         case .alarm: return "倒计时 · 定时 · 每周循环"
         case .ai: return "Markdown · 流式 · 联网搜索"
@@ -108,10 +108,11 @@ struct HomeLayout: Equatable {
         return true
     }
 
-    func save(_ defaults: UserDefaults?) {
+    func save(_ defaults: UserDefaults?, notify: Bool = true) {
         defaults?.set(order, forKey: "module.home.order")
         defaults?.set(pinned.sorted(), forKey: "module.home.pinned")
         defaults?.set(colors, forKey: "module.home.colors")
+        guard notify else { return }
         DistributedNotificationCenter.default().post(name: .init(SharedKeys.modulesChangedNotification), object: nil)
     }
 }

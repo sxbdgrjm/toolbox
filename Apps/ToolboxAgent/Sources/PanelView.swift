@@ -474,7 +474,13 @@ struct ExpandedView: View {
         if model.isManagingModules {
             return "点卡片开关模块 · 再点一次完成"
         }
-        return "右键置顶 · ⌘F 搜索"
+        let builtin = ModuleKind.allCases.filter { model.isModuleEnabled($0) }.count
+        let plugins = pluginStore.enabledPlugins.count
+        let count = builtin + plugins
+        if model.theme.panelSize.width < 390 {
+            return L10n.format("%lld 个已就绪 · 点击进入", count)
+        }
+        return L10n.format("%lld 个模块 / 插件已就绪 · 点击卡片进入", count)
     }
 
     // MARK: 内容
@@ -612,9 +618,9 @@ struct ExpandedView: View {
         // 7–9 个时压缩卡片高度，尽量一屏放下；更多时回落到滚动
         let totalCount = visibleModules.count + pluginEntries.count
         let rows = max(1, Int(ceil(Double(totalCount) / Double(columnCount))))
-        let availableHeight = max(theme.panelSize.height - 116, 220)
+        let availableHeight = max(theme.panelSize.height - 100, 220)
         let dynamicHeight = (availableHeight - columnSpacing * CGFloat(rows - 1)) / CGFloat(rows)
-        let gridCardHeight = min(cardHeight, max(pluginEntries.isEmpty ? 94 : 114, dynamicHeight))
+        let gridCardHeight = min(cardHeight, max(104, dynamicHeight))
         let compactCard = gridCardHeight < 112
 
         if visibleModules.isEmpty && visiblePlugins.isEmpty {
@@ -748,7 +754,7 @@ struct ExpandedView: View {
         case .launcher:
             return L10n.format("%lld 个启动项", launcherStore.entries.count)
         case .calculator:
-            return "计算与换算"
+            return "本地运算"
         case .timer:
             return "秒表 · 倒计时"
         case .alarm:
@@ -850,10 +856,7 @@ private struct ModuleCardView: View {
             .clipShape(RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
         }
         .buttonStyle(.plain)
-        .cardSurface(theme)
-        .overlay(RoundedRectangle(cornerRadius: theme.cardRadius)
-            .strokeBorder(tint.opacity(hovering ? 0.65 : 0), lineWidth: 1.5)
-            .allowsHitTesting(false))
+        .cardSurface(theme, glow: theme.cardGlow ? tint : nil)
         .opacity(isManaging && !isEnabled ? 0.55 : 1)
         .animation(.easeOut(duration: 0.12), value: hovering)
         .onHover { hovering = $0 }
@@ -861,19 +864,32 @@ private struct ModuleCardView: View {
     }
 
     private var stackedContent: some View {
-        VStack(spacing: compact ? 3 : 6) {
-            IconTile(symbol: module.symbol, tint: tint, theme: theme,
-                     size: compact ? 30 : 42, forceStyle: .solid)
-                .padding(.bottom, compact ? 0 : 5)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 8) {
+                IconTile(symbol: module.symbol, tint: tint, theme: theme, size: compact ? 28 : 34)
+                Spacer(minLength: 0)
+                trailingAccessory
+            }
+
+            Spacer(minLength: compact ? 3 : 8)
+
             Text(module.title)
-                .font(.system(size: 14, weight: .semibold, design: theme.fontDesign))
-                .foregroundStyle(theme.primaryText).lineLimit(1).minimumScaleFactor(0.75)
+                .font(.system(size: 13.5, weight: .semibold, design: theme.fontDesign))
+                .foregroundStyle(theme.primaryText)
+
+            Text(module.homeSubtitle)
+                .font(.system(size: 10, design: theme.fontDesign))
+                .foregroundStyle(theme.secondaryText)
+                .lineLimit(compact ? 1 : 2)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 2)
+
+            Spacer(minLength: compact ? 3 : 6)
+
             Text(badge)
-                .font(.system(size: 11, design: theme.fontDesign))
-                .foregroundStyle(theme.secondaryText).lineLimit(1).minimumScaleFactor(0.75)
+                .font(.system(size: 9.5, weight: .medium, design: theme.fontDesign))
+                .foregroundStyle(theme.tertiaryText)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay(alignment: .topTrailing) { trailingAccessory }
     }
 
     @ViewBuilder
@@ -884,7 +900,7 @@ private struct ModuleCardView: View {
                 .foregroundStyle(isEnabled ? theme.accent : theme.tertiaryText)
         } else if pinned {
             Image(systemName: "pin.fill").font(.system(size: 11)).foregroundStyle(tint)
-        } else if hovering {
+        } else {
             Image(systemName: "chevron.right")
                 .font(.system(size: 9.5, weight: .bold))
                 .foregroundStyle(theme.tertiaryText)
