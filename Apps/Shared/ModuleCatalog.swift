@@ -67,3 +67,51 @@ enum ModuleKind: String, CaseIterable, Identifiable {
         }
     }
 }
+
+/// 首页仅保存内置模块 ID，插件仍由 PluginStore 独立管理。
+struct HomeLayout: Equatable {
+    var order: [String]
+    var pinned: Set<String>
+    var colors: [String: String]
+
+    init(_ defaults: UserDefaults? = nil) {
+        let known = ModuleKind.allCases.map(\.moduleID)
+        var seen = Set<String>()
+        order = ((defaults?.stringArray(forKey: "module.home.order") ?? []) + known)
+            .filter { known.contains($0) && seen.insert($0).inserted }
+        pinned = Set(defaults?.stringArray(forKey: "module.home.pinned") ?? []).intersection(known)
+        colors = (defaults?.dictionary(forKey: "module.home.colors") as? [String: String] ?? [:])
+            .filter { known.contains($0.key) && Color.parseHexRGB($0.value) != nil }
+    }
+
+    var modules: [ModuleKind] {
+        let ids = order.filter(pinned.contains) + order.filter { !pinned.contains($0) }
+        return ids.compactMap { id in ModuleKind.allCases.first { $0.moduleID == id } }
+    }
+
+    func tint(_ kind: ModuleKind) -> Color {
+        colors[kind.moduleID].map { Color(hexValue: $0) } ?? kind.tint
+    }
+
+    mutating func togglePin(_ id: String) {
+        guard order.contains(id) else { return }
+        if !pinned.insert(id).inserted { pinned.remove(id) }
+    }
+
+    mutating func move(_ id: String, to target: String) -> Bool {
+        var ids = modules.map(\.moduleID)
+        guard let from = ids.firstIndex(of: id), let to = ids.firstIndex(of: target),
+              from != to, pinned.contains(id) == pinned.contains(target) else { return false }
+        ids.remove(at: from)
+        ids.insert(id, at: to)
+        order = ids
+        return true
+    }
+
+    func save(_ defaults: UserDefaults?) {
+        defaults?.set(order, forKey: "module.home.order")
+        defaults?.set(pinned.sorted(), forKey: "module.home.pinned")
+        defaults?.set(colors, forKey: "module.home.colors")
+        DistributedNotificationCenter.default().post(name: .init(SharedKeys.modulesChangedNotification), object: nil)
+    }
+}

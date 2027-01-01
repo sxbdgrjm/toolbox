@@ -377,7 +377,7 @@ struct ExpandedView: View {
                     withAnimation(.easeOut(duration: 0.16)) { model.activeModule = nil }
                 }
 
-                IconTile(symbol: module.symbol, tint: module.tint, theme: theme, size: 30)
+                IconTile(symbol: module.symbol, tint: model.home.tint(module), theme: theme, size: 30)
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(module.title)
@@ -558,8 +558,8 @@ struct ExpandedView: View {
     @ViewBuilder
     private var homeGrid: some View {
         let visibleModules = model.isManagingModules
-            ? ModuleKind.allCases
-            : ModuleKind.allCases.filter { model.isModuleEnabled($0) }
+            ? model.home.modules
+            : model.home.modules.filter { model.isModuleEnabled($0) }
         let visiblePlugins = model.isManagingModules
             ? pluginStore.plugins.sorted {
                 $0.manifest.name.localizedStandardCompare($1.manifest.name) == .orderedAscending
@@ -594,9 +594,9 @@ struct ExpandedView: View {
         // 7–9 个时压缩卡片高度，尽量一屏放下；更多时回落到滚动
         let totalCount = visibleModules.count + pluginEntries.count
         let rows = max(1, Int(ceil(Double(totalCount) / Double(columnCount))))
-        let availableHeight = max(theme.panelSize.height - 100, 220)
+        let availableHeight = max(theme.panelSize.height - 116, 220)
         let dynamicHeight = (availableHeight - columnSpacing * CGFloat(rows - 1)) / CGFloat(rows)
-        let gridCardHeight = min(cardHeight, max(104, dynamicHeight))
+        let gridCardHeight = min(cardHeight, max(pluginEntries.isEmpty ? 96 : 114, dynamicHeight))
         let compactCard = gridCardHeight < 112
 
         if visibleModules.isEmpty && visiblePlugins.isEmpty {
@@ -614,6 +614,8 @@ struct ExpandedView: View {
                     ForEach(visibleModules) { module in
                         ModuleCardView(
                             module: module,
+                            tint: model.home.tint(module),
+                            pinned: model.home.pinned.contains(module.moduleID),
                             theme: theme,
                             compact: compactCard,
                             isManaging: model.isManagingModules,
@@ -629,6 +631,11 @@ struct ExpandedView: View {
                             }
                         }
                         .frame(height: gridCardHeight)
+                        .contextMenu {
+                            Button(L10n.t(model.home.pinned.contains(module.moduleID) ? "取消置顶" : "置顶")) {
+                                actions.togglePin(module)
+                            }
+                        }
                     }
 
                     ForEach(pluginEntries) { entry in
@@ -805,6 +812,8 @@ struct ExpandedView: View {
 
 private struct ModuleCardView: View {
     let module: ModuleKind
+    let tint: Color
+    let pinned: Bool
     let theme: ThemeTokens
     var compact: Bool = false
     let isManaging: Bool
@@ -823,7 +832,10 @@ private struct ModuleCardView: View {
             .clipShape(RoundedRectangle(cornerRadius: theme.cardRadius, style: .continuous))
         }
         .buttonStyle(.plain)
-        .cardSurface(theme, glow: theme.cardGlow ? module.tint : nil)
+        .cardSurface(theme)
+        .overlay(RoundedRectangle(cornerRadius: theme.cardRadius)
+            .strokeBorder(tint.opacity(hovering ? 0.65 : 0), lineWidth: 1.5)
+            .allowsHitTesting(false))
         .opacity(isManaging && !isEnabled ? 0.55 : 1)
         .animation(.easeOut(duration: 0.12), value: hovering)
         .onHover { hovering = $0 }
@@ -833,7 +845,7 @@ private struct ModuleCardView: View {
     private var stackedContent: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 8) {
-                IconTile(symbol: module.symbol, tint: module.tint, theme: theme, size: compact ? 28 : 34)
+                IconTile(symbol: module.symbol, tint: tint, theme: theme, size: compact ? 29 : 38, forceStyle: .solid)
                 Spacer(minLength: 0)
                 trailingAccessory
             }
@@ -844,18 +856,11 @@ private struct ModuleCardView: View {
                 .font(.system(size: 13.5, weight: .semibold, design: theme.fontDesign))
                 .foregroundStyle(theme.primaryText)
 
-            Text(module.homeSubtitle)
-                .font(.system(size: 10, design: theme.fontDesign))
-                .foregroundStyle(theme.secondaryText)
-                .lineLimit(compact ? 1 : 2)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 2)
-
-            Spacer(minLength: compact ? 3 : 6)
+            Spacer().frame(height: 4)
 
             Text(badge)
-                .font(.system(size: 9.5, weight: .medium, design: theme.fontDesign))
-                .foregroundStyle(theme.tertiaryText)
+                .font(.system(size: 11, design: theme.fontDesign))
+                .foregroundStyle(theme.secondaryText).lineLimit(1).minimumScaleFactor(0.8)
         }
     }
 
@@ -865,7 +870,9 @@ private struct ModuleCardView: View {
             Image(systemName: isEnabled ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(isEnabled ? theme.accent : theme.tertiaryText)
-        } else {
+        } else if pinned {
+            Image(systemName: "pin.fill").font(.system(size: 11)).foregroundStyle(tint)
+        } else if hovering {
             Image(systemName: "chevron.right")
                 .font(.system(size: 9.5, weight: .bold))
                 .foregroundStyle(theme.tertiaryText)

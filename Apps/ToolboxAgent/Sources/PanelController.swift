@@ -680,6 +680,7 @@ final class PanelController {
     }
 
     func reloadModules() {
+        model.home = HomeLayout(defaults)
         var enabled = Set<String>()
         for kind in ModuleKind.allCases {
             let key = SharedKeys.moduleEnabledKey(kind.moduleID)
@@ -821,6 +822,11 @@ final class PanelController {
         }
         actions.resignKey = { [weak self] in
             self?.panel.resignKey()
+        }
+        actions.togglePin = { [weak self] kind in
+            guard let self else { return }
+            self.model.home.togglePin(kind.moduleID)
+            self.model.home.save(self.defaults)
         }
         actions.setModuleEnabled = { [weak self] kind, enabled in
             self?.setModuleEnabled(kind, enabled)

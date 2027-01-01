@@ -66,13 +66,7 @@ final class MainAppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-private struct ModuleToggle: Identifiable {
-    let id: String
-    let name: String
-    let summary: String
-    let symbol: String
-    var enabled: Bool
-}
+
 
 final class VisibilityTracker: ObservableObject {
     @Published var visible: Bool
@@ -468,15 +462,8 @@ struct SettingsView: View {
     @State private var panelOpacity: Double = 1
     @State private var panelRadius: Double = 24
     @State private var launchAtLogin = false
-    @State private var modules: [ModuleToggle] = ModuleKind.allCases.map {
-        ModuleToggle(
-            id: $0.moduleID,
-            name: $0.title,
-            summary: $0.homeSubtitle,
-            symbol: $0.symbol,
-            enabled: true
-        )
-    }
+    @State private var layout = HomeLayout()
+    @State private var disabledModules = Set<String>()
     @State private var statusText: String = ""
     @State private var aiBaseURL = "https://api.deepseek.com"
     @State private var aiModel = "deepseek-flash"
@@ -913,101 +900,81 @@ struct SettingsView: View {
     // MARK: 模块
 
     private var moduleSection: some View {
-        SettingsSectionCard(
-            symbol: "square.grid.2x2.fill",
-            title: "模块",
-            subtitle: "控制悬浮窗首页显示的内容",
-            tint: accent
-        ) {
-            VStack(alignment: .leading, spacing: 8) {
-                VStack(spacing: 2) {
-                    ForEach($modules) { $module in
-                        moduleRow(module: $module)
-
-                        if module.id != modules.last?.id {
-                            Rectangle()
-                                .fill(palette.divider)
-                                .frame(height: 0.5)
-                                .padding(.leading, 51)
-                        }
+        SettingsSectionCard(symbol: "square.grid.2x2.fill", title: "内置模块",
+                            subtitle: "拖动左侧手柄排序，置顶的模块单独排序。", tint: accent) {
+            VStack(spacing: 0) {
+                ForEach(layout.modules) { kind in
+                    moduleRow(kind)
+                    if kind != layout.modules.last { Divider().padding(.leading, 68) }
+                }
+                Divider()
+                HStack {
+                    Spacer()
+                    Button("恢复默认布局") {
+                        layout = HomeLayout()
+                        layout.save(defaults)
                     }
-                }
-
-                HStack(spacing: 5) {
-                    Image(systemName: "info.circle")
-                        .font(.system(size: 9.5))
-                    Text("开关控制模块是否显示在悬浮窗首页，修改后立即生效。")
-                }
-                .font(.system(size: 10))
-                .foregroundStyle(.tertiary)
-                .padding(.top, 2)
+                    .disabled(layout == HomeLayout())
+                }.padding(.top, 15)
             }
         }
     }
 
-    private func moduleRow(module: Binding<ModuleToggle>) -> some View {
-        let item = module.wrappedValue
-        let isHovered = hoveredModuleID == item.id
-
-        return HStack(spacing: 11) {
-            SettingsIconTile(
-                symbol: item.symbol,
-                gradient: moduleGradient(for: item.id),
-                size: 30,
-                symbolSize: 13,
-                symbolColor: .white,
-                borderColor: .white.opacity(0.24),
-                glowOpacity: 0.28
-            )
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(item.name)
-                    .font(.system(size: 12.5, weight: .medium))
-                Text(item.summary)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.secondary)
+    private func moduleRow(_ kind: ModuleKind) -> some View {
+        let id = kind.moduleID
+        let pinned = layout.pinned.contains(id)
+        let tint = layout.tint(kind)
+        return HStack(spacing: 12) {
+            Image(systemName: "line.3.horizontal")
+                .frame(width: 20, height: 35).contentShape(Rectangle())
+                .foregroundStyle(.secondary)
+                .draggable("toolbox.home." + id)
+            SettingsIconTile(symbol: kind.symbol, gradient: [tint, tint.opacity(0.82)], glowOpacity: 0)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(kind.title).font(.system(size: 13, weight: .medium))
+                Text(kind.homeSubtitle).font(.system(size: 11)).foregroundStyle(.secondary)
             }
-
-            Spacer(minLength: 8)
-
-            Toggle("", isOn: module.enabled)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .onChange(of: item.enabled) { _, newValue in
-                    defaults?.set(newValue, forKey: SharedKeys.moduleEnabledKey(item.id))
-                    DistributedNotificationCenter.default().post(
-                        name: Notification.Name(SharedKeys.modulesChangedNotification),
-                        object: nil
-                    )
-                }
+            Spacer()
+            ColorPicker("图标颜色", selection: Binding(get: { layout.tint(kind) }, set: { color in
+                layout.colors[id] = hexString(from: color)
+                layout.save(defaults)
+            }), supportsOpacity: false)
+            .labelsHidden().fixedSize().help("图标颜色")
+            Button {
+                layout.togglePin(id)
+                layout.save(defaults)
+            } label: {
+                Image(systemName: pinned ? "pin.fill" : "pin")
+                    .frame(width: 24, height: 26)
+                    .foregroundStyle(pinned ? accent : Color.secondary)
+            }
+            .buttonStyle(.plain).help(pinned ? "取消置顶" : "置顶")
+            Toggle(L10n.t(kind.title), isOn: Binding(get: { !disabledModules.contains(id) }, set: { enabled in
+                if enabled { disabledModules.remove(id) } else { disabledModules.insert(id) }
+                defaults?.set(enabled, forKey: SharedKeys.moduleEnabledKey(id))
+                DistributedNotificationCenter.default().post(name: .init(SharedKeys.modulesChangedNotification), object: nil)
+            }))
+            .labelsHidden().toggleStyle(.switch).controlSize(.small)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(isHovered ? accent.opacity(colorScheme == .dark ? 0.14 : 0.08) : Color.clear)
-        )
+        .padding(.vertical, 10).padding(.horizontal, 6)
+        .background(hoveredModuleID == id ? accent.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 8))
         .contentShape(Rectangle())
-        .onHover { inside in
-            hoveredModuleID = inside ? item.id : (hoveredModuleID == item.id ? nil : hoveredModuleID)
+        .dropDestination(for: String.self) { items, _ in
+            let prefix = "toolbox.home."
+            guard let item = items.first, item.hasPrefix(prefix),
+                  layout.move(String(item.dropFirst(prefix.count)), to: id) else { return false }
+            layout.save(defaults)
+            return true
+        } isTargeted: { inside in
+            if inside { hoveredModuleID = id } else if hoveredModuleID == id { hoveredModuleID = nil }
         }
-        .animation(.easeOut(duration: 0.14), value: isHovered)
     }
 
-    private func moduleGradient(for id: String) -> [Color] {
-        switch id {
-        case "com.toolbox.paste":
-            return [Color(hex: 0xFF9F0A), Color(hex: 0xFF6B35)]
-        case "com.toolbox.launcher":
-            return [Color(hex: 0x0A84FF), Color(hex: 0x5AC8FA)]
-        case "com.toolbox.calc":
-            return [Color(hex: 0x30D158), Color(hex: 0x0EA5E9)]
-        case "com.toolbox.ai":
-            return [Color(hex: 0x8B5CF6), Color(hex: 0xF0568C)]
-        default:
-            return [accent, accent.opacity(0.75)]
-        }
+    private func loadModules() {
+        layout = HomeLayout(defaults)
+        disabledModules = Set(ModuleKind.allCases.map(\.moduleID).filter {
+            defaults?.boolean(forKey: SharedKeys.moduleEnabledKey($0)) == false
+        })
     }
 
     // MARK: 悬浮窗
@@ -2174,13 +2141,7 @@ struct SettingsView: View {
         aiWebSearch = defaults?.object(forKey: "ai.webSearch") as? Bool ?? false
         launchAtLogin = defaults?.bool(forKey: DataTransferBridge.launchAtLoginKey) ?? false
 
-        modules = modules.map { row in
-            var copy = row
-            if let saved = defaults?.object(forKey: SharedKeys.moduleEnabledKey(row.id)) as? Bool {
-                copy.enabled = saved
-            }
-            return copy
-        }
+        loadModules()
     }
 
     /// 面板侧改了主题/尺寸/模块时，只刷新外观状态，不覆盖正在编辑的 AI 字段。
@@ -2202,13 +2163,7 @@ struct SettingsView: View {
         if let radius = defaults?.number(forKey: SharedKeys.panelRadius) {
             panelRadius = min(max(radius, 8), 28)
         }
-        modules = modules.map { row in
-            var copy = row
-            if let saved = defaults?.object(forKey: SharedKeys.moduleEnabledKey(row.id)) as? Bool {
-                copy.enabled = saved
-            }
-            return copy
-        }
+        loadModules()
     }
 
     private func pushThemeChange() {

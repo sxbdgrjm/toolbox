@@ -263,7 +263,7 @@ struct SearchView: View {
                     title: module.title,
                     subtitle: module.homeSubtitle,
                     symbol: module.symbol,
-                    tint: module.tint,
+                    tint: model.home.tint(module),
                     hint: "进入",
                     action: .module(module)
                 )

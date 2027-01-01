@@ -283,3 +283,7 @@ PanelView 点击插件卡片
 ### 设置导航
 
 SettingsView.Page 负责导航。新增设置需在 Page、侧栏图标及内容分支中注册。表单状态由外层 SettingsView 保持，切页仅重置滚动位置。MainPreview 用隔离环境逐页出图。
+
+### 首页布局
+
+HomeLayout 在 ModuleCatalog.swift 定义。共享偏好 module.home.order、pinned、colors 按 moduleID 存储，过滤已移除和重复 ID，补齐新增模块。置顶与普通模块分组排序。重置仅影响布局，保留显隐和插件顺序。

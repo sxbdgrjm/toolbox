@@ -28,6 +28,7 @@ final class PanelModel: ObservableObject {
     @Published var isSearching: Bool = false
     @Published var searchQuery: String = ""
 
+    @Published var home = HomeLayout()
     @Published var enabledModuleIDs: Set<String> = Set(ModuleKind.allCases.map { $0.moduleID })
 
     func isModuleEnabled(_ kind: ModuleKind) -> Bool {
@@ -70,6 +71,7 @@ final class PanelActions {
     var showPanel: () -> Void = {}
     var becomeKey: () -> Void = {}
     var resignKey: () -> Void = {}
+    var togglePin: (ModuleKind) -> Void = { _ in }
     var setModuleEnabled: (ModuleKind, Bool) -> Void = { _, _ in }
     var quit: () -> Void = {}
 }

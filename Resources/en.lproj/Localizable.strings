@@ -647,3 +647,7 @@
 "通用" = "General";
 "首页布局" = "Home Layout";
 "外观" = "Appearance";
+"内置模块" = "Built-in Tools";
+"拖动左侧手柄排序，置顶的模块单独排序。" = "Drag the handles to reorder tools within each group. Pinned tools stay first.";
+"恢复默认布局" = "Reset Layout";
+"图标颜色" = "Icon Color";

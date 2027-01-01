@@ -147,6 +147,17 @@ enum SelfTest {
         check("keychain update policy", testKeychainUpdatePolicy())
         check("store schema migration", testStoreSchemaMigration())
         check("search endpoint normalization", testSearchEndpointNormalization())
+        let prefs = IsolatedDefaults("layout")
+        prefs.defaults?.set(["bad", "com.toolbox.ai", "com.toolbox.ai"], forKey: "module.home.order")
+        var layout = HomeLayout(prefs.defaults)
+        layout.togglePin(ModuleKind.timer.moduleID)
+        layout.colors[ModuleKind.paste.moduleID] = "F0568C"
+        let moved = layout.move(ModuleKind.paste.moduleID, to: ModuleKind.ai.moduleID)
+        layout.save(prefs.defaults)
+        check("home layout", moved && layout == HomeLayout(prefs.defaults) &&
+              layout.modules.prefix(3) == [.timer, .paste, .ai] &&
+              layout.modules.count == ModuleKind.allCases.count &&
+              !layout.move(ModuleKind.timer.moduleID, to: ModuleKind.ai.moduleID))
         check("calculator percentage", testCalculatorPercentage())
         check("height migration", testHeightMigration())
         check("export excludes key", testExportExcludesKey())
