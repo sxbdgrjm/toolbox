@@ -158,6 +158,15 @@ enum SelfTest {
               layout.modules.prefix(3) == [.timer, .paste, .ai] &&
               layout.modules.count == ModuleKind.allCases.count &&
               !layout.move(ModuleKind.timer.moduleID, to: ModuleKind.ai.moduleID))
+        var example = TextTemplate(title: "Test", content: "{{input:X}} {{input:X}} {{clipboard}} {{other}}")
+        let old = try? JSONDecoder().decode(TextTemplate.self, from: JSONEncoder().encode(example))
+        check("literal templates", old == example && TemplatePlan(example)?.render(values: [:], clipboard: nil) == example.content)
+        example.isDynamic = true
+        let plan = TemplatePlan(example)
+        check("template expansion", plan?.fields == ["X"] && plan?.needsClipboard == true &&
+              plan?.render(values: ["X": "{{time}}"], clipboard: "{{date}}") == "{{time}} {{time}} {{date}} {{other}}" &&
+              plan?.render(values: ["X": "x"], clipboard: nil) == nil &&
+              plan?.render(values: ["X": "x"], clipboard: String(repeating: "a", count: 1_048_576)) == nil)
         check("calculator percentage", testCalculatorPercentage())
         check("height migration", testHeightMigration())
         check("export excludes key", testExportExcludesKey())

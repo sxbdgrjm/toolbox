@@ -4,9 +4,10 @@ import SwiftUI
 struct PasteModuleView: View {
     @ObservedObject var store: PasteStore
     let theme: ThemeTokens
-    var onPaste: (String) -> Void
+    var onPaste: (TextTemplate) -> Void
     var onNotify: (String) -> Void
 
+    @State private var dynamic = false
     @State private var editorTitle = ""
     @State private var editorText = ""
     @State private var editorGroup = ""
@@ -89,6 +90,18 @@ struct PasteModuleView: View {
                     .foregroundStyle(theme.primaryText)
                     .focused($titleFocused)
 
+                Menu {
+                    Toggle("启用动态变量", isOn: $dynamic)
+                    Divider()
+                    Button("日期") { insertVariable("date") }
+                    Button("时间") { insertVariable("time") }
+                    Button("剪贴板文本") { insertVariable("clipboard") }
+                    Button("填空（可修改字段名）") { insertVariable("input:" + L10n.t("姓名")) }
+                } label: {
+                    Label(L10n.t(dynamic ? "动态" : "变量"), systemImage: "curlybraces")
+                        .foregroundStyle(dynamic ? theme.accent : theme.secondaryText)
+                }
+                .menuStyle(.borderlessButton).fixedSize()
                 if editingID != nil {
                     TagChip(text: "编辑中", theme: theme, tint: pasteTint)
                 }
@@ -211,10 +224,7 @@ struct PasteModuleView: View {
                                 theme: theme,
                                 tint: pasteTint,
                                 expanded: expandedID == template.id,
-                                onPaste: {
-                                    store.touch(id: template.id)
-                                    onPaste(template.content)
-                                },
+                                onPaste: { onPaste(template) },
                                 onCopy: { copy(template.content) },
                                 onEdit: { startEdit(template) },
                                 onDelete: { delete(template) },
@@ -268,10 +278,16 @@ struct PasteModuleView: View {
 
     // MARK: 操作
 
+    private func insertVariable(_ key: String) {
+        dynamic = true
+        editorText += "{{" + key + "}}"
+        contentFocused = true
+    }
+
     private func save() {
         guard canSave else { return }
         if let editingID {
-            if store.update(id: editingID, title: editorTitle, content: editorText, group: editorGroup) {
+            if store.update(id: editingID, title: editorTitle, content: editorText, group: editorGroup, dynamic: dynamic) {
                 onNotify("已更新模板")
                 resetEditor()
             } else {
@@ -280,7 +296,7 @@ struct PasteModuleView: View {
                 onNotify("原模板已不存在，未更新；可再次保存为新模板")
             }
         } else {
-            if store.add(title: editorTitle, content: editorText, group: editorGroup) != nil {
+            if store.add(title: editorTitle, content: editorText, group: editorGroup, dynamic: dynamic) != nil {
                 onNotify("已保存模板")
                 resetEditor()
             } else {
@@ -290,6 +306,7 @@ struct PasteModuleView: View {
     }
 
     private func startEdit(_ template: TextTemplate) {
+        dynamic = template.isDynamic
         editorTitle = template.title
         editorText = template.content
         editorGroup = template.group ?? ""
@@ -317,6 +334,7 @@ struct PasteModuleView: View {
     }
 
     private func resetEditor() {
+        dynamic = false
         editorTitle = ""
         editorText = ""
         editorGroup = ""
@@ -344,7 +362,7 @@ private struct TemplateRowView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                IconTile(symbol: "doc.text.fill", tint: tint, theme: theme, size: 26)
+                IconTile(symbol: template.isDynamic ? "curlybraces" : "doc.text.fill", tint: tint, theme: theme, size: 26)
 
                 Text(template.title)
                     .font(.system(size: 12.5, weight: .semibold, design: theme.fontDesign))
@@ -389,6 +407,47 @@ private struct TemplateRowView: View {
         .cardSurface(theme, radius: 12)
         .onHover { inside in
             hovering = inside
+        }
+    }
+}
+
+struct TemplateFillView: View {
+    let plan: TemplatePlan
+    let actions: PanelActions
+    let cancel: () -> Void
+    @State private var values = [String: String]()
+    @FocusState private var focus: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(verbatim: plan.template.title).font(.headline).lineLimit(1)
+            if plan.needsClipboard {
+                Label("确认粘贴时将读取当前剪贴板文本。", systemImage: "doc.on.clipboard")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(verbatim: plan.template.content).font(.callout.monospaced()).lineLimit(4)
+                        .foregroundStyle(.secondary)
+                    ForEach(plan.fields, id: \.self) { field in
+                        Text(verbatim: field).lineLimit(1)
+                        TextField("", text: Binding(get: { values[field] ?? "" }, set: { values[field] = $0 }))
+                            .textFieldStyle(.roundedBorder).focused($focus, equals: field)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack {
+                Spacer()
+                Button("取消", action: cancel).keyboardShortcut(.cancelAction)
+                Button("粘贴") { actions.finishTemplate(plan, values) }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(plan.fields.contains { values[$0, default: ""].isEmpty })
+            }
+        }
+        .padding(18).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .padding(18).onAppear {
+            actions.becomeKey()
+            focus = plan.fields.first
         }
     }
 }

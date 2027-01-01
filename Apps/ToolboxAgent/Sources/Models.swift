@@ -26,6 +26,7 @@ final class PanelModel: ObservableObject {
     @Published var activeNativeModuleID: String?
     @Published var isManagingModules: Bool = false
     @Published var isSearching: Bool = false
+    @Published var pendingTemplate: TemplatePlan?
     @Published var searchQuery: String = ""
 
     @Published var home = HomeLayout()
@@ -64,6 +65,8 @@ final class PanelModel: ObservableObject {
 final class PanelActions {
     var toggleForm: () -> Void = {}
     var cycleTheme: () -> Void = {}
+    var insertTemplate: (TextTemplate) -> Void = { _ in }
+    var finishTemplate: (TemplatePlan, [String: String]) -> Void = { _, _ in }
     var paste: (String) -> Void = { _ in }
     var requestPermission: () -> Void = {}
     var openMainApp: () -> Void = {}

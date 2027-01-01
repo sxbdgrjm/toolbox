@@ -8,6 +8,7 @@ struct TextTemplate: Identifiable, Codable, Hashable {
     let id: UUID
     var title: String
     var content: String
+    var isDynamic = false
     var createdAt: Date
     /// 最近使用时间：用于列表排序（旧数据为 nil）。
     var lastUsedAt: Date?
@@ -37,6 +38,7 @@ struct TextTemplate: Identifiable, Codable, Hashable {
         case id
         case title
         case content
+        case isDynamic
         case createdAt
         case lastUsedAt
         case group
@@ -48,6 +50,7 @@ struct TextTemplate: Identifiable, Codable, Hashable {
         id = try container.decode(UUID.self, forKey: .id)
         title = try container.decode(String.self, forKey: .title)
         content = try container.decode(String.self, forKey: .content)
+        isDynamic = try container.decodeIfPresent(Bool.self, forKey: .isDynamic) ?? false
         createdAt = try container.decode(Date.self, forKey: .createdAt)
         lastUsedAt = try container.decodeIfPresent(Date.self, forKey: .lastUsedAt)
         group = try container.decodeIfPresent(String.self, forKey: .group)
@@ -58,6 +61,7 @@ struct TextTemplate: Identifiable, Codable, Hashable {
         try container.encode(id, forKey: .id)
         try container.encode(title, forKey: .title)
         try container.encode(content, forKey: .content)
+        if isDynamic { try container.encode(true, forKey: .isDynamic) }
         try container.encode(createdAt, forKey: .createdAt)
         try container.encodeIfPresent(lastUsedAt, forKey: .lastUsedAt)
         try container.encodeIfPresent(group, forKey: .group)
@@ -235,16 +239,17 @@ final class PasteStore: ObservableObject {
 
     /// R3-13：内容为空时不入库并返回 nil；返回非 nil 即代表已入库。
     @discardableResult
-    func add(title: String, content: String, group: String? = nil) -> TextTemplate? {
+    func add(title: String, content: String, group: String? = nil, dynamic: Bool = false) -> TextTemplate? {
         guard !isReadOnly else { return nil }
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let template = TextTemplate(
+        var template = TextTemplate(
             title: name.isEmpty ? String(trimmed.prefix(16)) : name,
             content: trimmed,
             group: TextTemplate.normalizedGroup(group)
         )
+        template.isDynamic = dynamic
         templates.insert(template, at: 0)
         persist()
         return template
@@ -252,7 +257,7 @@ final class PasteStore: ObservableObject {
 
     /// R3-13：返回是否真的找到并更新了目标模板。
     @discardableResult
-    func update(id: UUID, title: String, content: String, group: String? = nil) -> Bool {
+    func update(id: UUID, title: String, content: String, group: String? = nil, dynamic: Bool = false) -> Bool {
         guard !isReadOnly else { return false }
         guard let index = templates.firstIndex(where: { $0.id == id }) else { return false }
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -260,6 +265,7 @@ final class PasteStore: ObservableObject {
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         templates[index].title = name.isEmpty ? String(trimmed.prefix(16)) : name
         templates[index].content = trimmed
+        templates[index].isDynamic = dynamic
         templates[index].group = TextTemplate.normalizedGroup(group)
         persist()
         return true
@@ -278,5 +284,65 @@ final class PasteStore: ObservableObject {
     /// 数据导入：整体替换模板文件。运行中的 store 通过通知自行 reload。
     static func writeImportedTemplates(_ imported: [TextTemplate]) throws {
         try StoreFile.save(imported, to: dataFileURL)
+    }
+}
+
+/// 只解析模板原文一次。剪贴板和填空值均视作字面文本，避免级联替换。
+struct TemplatePlan {
+    let template: TextTemplate
+    private var tokens: [(Range<String.Index>, String)] = []
+    private(set) var fields: [String] = []
+    private(set) var needsClipboard = false
+    private static let pattern = try! NSRegularExpression(pattern: #"\{\{(date|time|clipboard|input:[^{}\r\n]{1,64})\}\}"#)
+
+    init?(_ template: TextTemplate) {
+        self.template = template
+        let source = template.content
+        guard source.utf8.count <= 1_048_576 else { return nil }
+        guard template.isDynamic else { return }
+        var matches = [NSTextCheckingResult]()
+        Self.pattern.enumerateMatches(in: source, range: NSRange(source.startIndex..., in: source)) { match, _, stop in
+            if let match { matches.append(match) }
+            if matches.count > 256 { stop.pointee = true }
+        }
+        guard matches.count <= 256 else { return nil }
+        for match in matches {
+            guard let range = Range(match.range, in: source),
+                  let body = Range(match.range(at: 1), in: source) else { continue }
+            let key = String(source[body])
+            if key == "clipboard" { needsClipboard = true }
+            if key.hasPrefix("input:") {
+                let name = String(key.dropFirst(6))
+                if !fields.contains(name) { fields.append(name) }
+            }
+            tokens.append((range, key))
+        }
+    }
+
+    func render(values: [String: String], clipboard: String?, now: Date = Date()) -> String? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        let date = formatter.string(from: now)
+        formatter.dateFormat = "HH:mm"
+        let time = formatter.string(from: now)
+        let source = template.content
+        var cursor = source.startIndex
+        var output = ""
+        for (range, key) in tokens {
+            output += source[cursor..<range.lowerBound]
+            let value: String?
+            switch key {
+            case "date": value = date
+            case "time": value = time
+            case "clipboard": value = clipboard
+            default: value = values[String(key.dropFirst(6))]
+            }
+            guard let value, !value.isEmpty, value.utf8.count <= 1_048_576 - output.utf8.count else { return nil }
+            output += value
+            cursor = range.upperBound
+        }
+        output += source[cursor...]
+        return output.utf8.count <= 1_048_576 ? output : nil
     }
 }

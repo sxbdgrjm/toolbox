@@ -651,3 +651,14 @@
 "拖动左侧手柄排序，置顶的模块单独排序。" = "Drag the handles to reorder tools within each group. Pinned tools stay first.";
 "恢复默认布局" = "Reset Layout";
 "图标颜色" = "Icon Color";
+"变量" = "Variables";
+"动态" = "Dynamic";
+"启用动态变量" = "Enable Variables";
+"剪贴板文本" = "Clipboard Text";
+"填空（可修改字段名）" = "Input Field (rename the placeholder)";
+"姓名" = "Name";
+"日期" = "Date";
+"确认粘贴时将读取当前剪贴板文本。" = "Pasting will read the current clipboard text.";
+"模板已变更，请重新选择" = "Template changed. Select it again.";
+"模板或变量数量超限" = "Template too large or too many variables";
+"缺少文本或结果超过 1 MB" = "Missing text or result exceeds 1 MB";

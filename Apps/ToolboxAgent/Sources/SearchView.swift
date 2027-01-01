@@ -440,9 +440,8 @@ struct SearchView: View {
                 model.activeModule = module
             }
         case .template(let template):
-            store.touch(id: template.id)
             onClose()
-            actions.paste(template.content)
+            actions.insertTemplate(template)
         case .launcher(let entry):
             let outcome = LauncherTarget.open(entry.target)
             switch outcome {

@@ -285,6 +285,13 @@ struct ExpandedView: View {
             HairlineDivider(theme: theme)
             footer
         }
+        .disabled(model.pendingTemplate != nil)
+        .overlay {
+            if let plan = model.pendingTemplate {
+                Color.black.opacity(0.20)
+                TemplateFillView(plan: plan, actions: actions) { model.pendingTemplate = nil }
+            }
+        }
         .onChange(of: pluginStore.enabledIDs) { _, _ in
             if let id = model.activePluginID, !pluginStore.isEnabled(id) {
                 model.activePluginID = nil
@@ -748,7 +755,7 @@ struct ExpandedView: View {
             PasteModuleView(
                 store: store,
                 theme: theme,
-                onPaste: actions.paste,
+                onPaste: actions.insertTemplate,
                 onNotify: { model.setStatus($0) }
             )
         case .launcher:

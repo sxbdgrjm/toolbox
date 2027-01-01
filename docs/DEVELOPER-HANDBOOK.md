@@ -287,3 +287,7 @@ SettingsView.Page 负责导航。新增设置需在 Page、侧栏图标及内容
 ### 首页布局
 
 HomeLayout 在 ModuleCatalog.swift 定义。共享偏好 module.home.order、pinned、colors 按 moduleID 存储，过滤已移除和重复 ID，补齐新增模块。置顶与普通模块分组排序。重置仅影响布局，保留显隐和插件顺序。
+
+### 动态模板
+
+TextTemplate.isDynamic 缺省为 false，旧数据保持字面语义。TemplatePlan 单次展开 {{date}}、{{time}}、{{input:姓名}} 与 {{clipboard}}，最多 256 个变量，原文与结果各限 1 MiB。字段按名称去重。只有确认后才读剪贴板，填充值不写入模板或日志，沿用 PasteService。

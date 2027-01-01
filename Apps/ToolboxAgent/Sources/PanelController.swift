@@ -296,6 +296,10 @@ final class PanelController {
                   self.panel.isKeyWindow
             else { return event }
 
+            if self.model.pendingTemplate != nil {
+                if event.keyCode == 53 { self.model.pendingTemplate = nil; return nil }
+                return event
+            }
             if event.keyCode == 53, self.model.isSearching {
                 self.model.isSearching = false
                 self.model.searchQuery = ""
@@ -348,6 +352,7 @@ final class PanelController {
     }
 
     func hide() {
+        model.pendingTemplate = nil
         model.isSearching = false
         model.searchQuery = ""
         panel.orderOut(nil)
@@ -363,6 +368,7 @@ final class PanelController {
         if !panel.isVisible { show() }
         guard !frameAnimator.isAnimating, !model.isTransitioning else { return }
 
+        model.pendingTemplate = nil
         let expanding = model.isCollapsed
         let theme = model.theme
         let targetSize = expanding
@@ -558,6 +564,7 @@ final class PanelController {
 
     /// 统一路由到内置模块：清空搜索 / 插件 / 原生模块等互斥状态，隐藏时显示、收起时展开。
     private func route(toModule module: ModuleKind) {
+        model.pendingTemplate = nil
         model.isSearching = false
         model.searchQuery = ""
         model.activePluginID = nil
@@ -808,6 +815,38 @@ final class PanelController {
     // MARK: - 动作接线
 
     private func wireActions() {
+        actions.insertTemplate = { [weak self] template in
+            guard let self else { return }
+            guard template.isDynamic else {
+                self.store.touch(id: template.id)
+                self.paste(template.content)
+                return
+            }
+            guard let plan = TemplatePlan(template) else {
+                self.model.setStatus("模板或变量数量超限")
+                return
+            }
+            if plan.needsClipboard || !plan.fields.isEmpty {
+                self.model.pendingTemplate = plan
+            } else {
+                self.actions.finishTemplate(plan, [:])
+            }
+        }
+        actions.finishTemplate = { [weak self] plan, values in
+            guard let self else { return }
+            self.model.pendingTemplate = nil
+            guard self.store.templates.contains(plan.template) else {
+                self.model.setStatus("模板已变更，请重新选择")
+                return
+            }
+            let clip = plan.needsClipboard ? NSPasteboard.general.string(forType: .string) : nil
+            guard let text = plan.render(values: values, clipboard: clip) else {
+                self.model.setStatus("缺少文本或结果超过 1 MB")
+                return
+            }
+            self.store.touch(id: plan.template.id)
+            self.paste(text)
+        }
         actions.paste = { [weak self] text in self?.paste(text) }
         actions.toggleForm = { [weak self] in self?.toggleForm() }
         actions.cycleTheme = { [weak self] in self?.cycleTheme() }
