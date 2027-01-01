@@ -35,10 +35,12 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 
 This source build adds a new app icon and eight settings categories. The published download links below still point to previous releases.
 
-- In **Home Layout**, drag handles to reorder built-in tools within pinned and regular groups. Use the pin and color controls to customize each tool.
-- In **Text Snippets**, use Variables to insert {{date}}, {{time}}, {{input:Name}} or {{clipboard}}. Repeat a name to reuse its value. Clipboard access requires confirmation. Copy keeps the original text. Existing snippets remain literal by default.
+- Drag built-in cards directly on the home screen or drag the handle, icon or title in **Home Layout**. Pinned and regular tools are sorted separately. Use the pin and color controls to customize each tool.
+- In **Text Snippets**, choose **Insert Variable** to add {{date}}, {{time}}, {{input:Name}} or {{clipboard}}. Repeat a name to reuse its value. Clipboard access requires confirmation. Copy keeps the original text. Existing snippets remain literal by default.
 - **Calculator** supports powers, scientific functions in radians, five unit categories and 50 recent calculations in memory.
 - Scroll over the floating badge and click to open the selected tool, or use its context menu. Turn on edge hiding in General and drag the badge to either side of the screen. Hover over the handle to bring it back.
+
+[Settings](docs/assets/preview-settings.png) · [Home layout](docs/assets/preview-settings-home.png) · [Dark mode](docs/assets/preview-settings-dark.png) · [Flat style](docs/assets/preview-settings-flat.png) · [Calculator](docs/assets/preview-module-calculator.png)
 
 ## Download
 

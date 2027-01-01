@@ -324,3 +324,9 @@ ToolSegments 遵从减少动态效果与减少透明度偏好。支持时用 gla
 ### 修订一 · 预览对比度
 
 SettingsSidebarSurface 将 glassEffect 限制在背景图层，分段选择保留可见底色。检查 preview-settings、preview-settings-dark、preview-settings-flat 和两种计算器预览，确保选中项、图标在离屏快照中均清晰。
+
+### 修订一 · 回归检查
+
+- 分段选择动画为 0.17 秒。语言状态在构造时初始化，设置预览等待 0.30 秒后截图，避免在首帧切换中截取半途位置。
+- 运行面板自检时核查 module drag 的 moved、cancel 和 click。滚动容器可能返回超出单个槽位的 visibleRect，落点须取它与 bounds 的交集。设置自检应输出 module row drag moved=true。
+- 在非 iCloud 同步的临时目录合并和签名两个程序，避免同步服务回写 FinderInfo。两个压缩包需重新生成校验值。修订一沿用 Beta 4 版本号，只在较早版本的独立副本上验证升级与回退。
