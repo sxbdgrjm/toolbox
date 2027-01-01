@@ -14,17 +14,12 @@ struct LogViewerSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
-                SettingsIconTile(
-                    symbol: "doc.text.magnifyingglass",
-                    gradient: [Color(hex: 0x6366F1), Color(hex: 0x8B5CF6)],
-                    size: 30,
-                    symbolSize: 13
-                )
+                SettingsIconTile(symbol: "doc.text.magnifyingglass", tint: palette.accent)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("诊断日志")
                         .font(.system(size: 14, weight: .semibold))
                     Text("只保存在本机 · 最多保留约 1 MB 轮转日志")
-                        .font(.system(size: 10.5))
+                        .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
@@ -52,7 +47,7 @@ struct LogViewerSheet: View {
                 }
                 .background(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(palette.fieldFill)
+                        .fill(palette.cardTop)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -69,7 +64,7 @@ struct LogViewerSheet: View {
 
             HStack(spacing: 8) {
                 Text(status.isEmpty ? L10n.format("日志文件：%@ KB", formattedSize) : status)
-                    .font(.system(size: 10.5))
+                    .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 8)
@@ -81,7 +76,8 @@ struct LogViewerSheet: View {
         }
         .padding(20)
         .frame(width: 760, height: 560)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(palette.canvasTop)
+        .tint(palette.accent)
         .onAppear { reload() }
         .alert("清空日志？", isPresented: $confirmClear) {
             Button("清空", role: .destructive) {

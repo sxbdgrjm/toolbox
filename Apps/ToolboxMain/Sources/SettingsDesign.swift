@@ -23,50 +23,29 @@ struct SettingsPalette {
         self.isDark = scheme == .dark
     }
 
-    var canvasTop: Color { isDark ? Color(hex: 0x1F1F22) : Color(hex: 0xF8F8FA) }
-    var canvasBottom: Color { isDark ? Color(hex: 0x141416) : Color(hex: 0xEDEEF3) }
-
-    var cardTop: Color { isDark ? Color(hex: 0x2C2C2F) : Color.white }
-    var cardBottom: Color { isDark ? Color(hex: 0x242427) : Color(hex: 0xFAFAFC) }
-    var cardStroke: Color { isDark ? Color.white.opacity(0.09) : Color.black.opacity(0.07) }
-    var cardShadow: Color { isDark ? Color.black.opacity(0.38) : Color.black.opacity(0.06) }
+    var accent: Color { isDark ? Color(hex: 0x61DAC4) : Color(hex: 0x007668) }
+    var canvasTop: Color { isDark ? Color(hex: 0x172125) : Color(hex: 0xF3F6F6) }
+    var cardTop: Color { isDark ? Color(hex: 0x202D31) : Color.white }
+    var cardStroke: Color { isDark ? Color.white.opacity(0.09) : Color(hex: 0xDDE6E5) }
 
     var divider: Color { Color.primary.opacity(isDark ? 0.10 : 0.065) }
     var fieldFill: Color { isDark ? Color.white.opacity(0.065) : Color.black.opacity(0.042) }
     var fieldStroke: Color { isDark ? Color.white.opacity(0.10) : Color.black.opacity(0.065) }
 }
 
-// MARK: - 渐变小图标块
+// MARK: - 设置图标
 
 struct SettingsIconTile: View {
     let symbol: String
-    let gradient: [Color]
-    var size: CGFloat = 30
-    var symbolSize: CGFloat = 13
-    var symbolColor: Color = .white
-    var borderColor: Color = Color.white.opacity(0.22)
-    var glowOpacity: Double = 0.26
-
-    private var shape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: size * 0.31, style: .continuous)
-    }
+    let tint: Color
+    var size: CGFloat = 32
 
     var body: some View {
-        shape
-            .fill(LinearGradient(colors: gradient, startPoint: .topLeading, endPoint: .bottomTrailing))
+        Image(systemName: symbol)
+            .font(.system(size: size * 0.46, weight: .medium))
+            .foregroundStyle(tint)
             .frame(width: size, height: size)
-            .overlay(shape.strokeBorder(borderColor, lineWidth: 0.75))
-            .overlay(
-                Image(systemName: symbol)
-                    .font(.system(size: symbolSize, weight: .semibold))
-                    .foregroundStyle(symbolColor)
-            )
-            .shadow(
-                color: (gradient.first ?? Color.clear).opacity(glowOpacity),
-                radius: glowOpacity > 0 ? 5 : 0,
-                x: 0,
-                y: glowOpacity > 0 ? 2 : 0
-            )
+            .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: size * 0.29))
     }
 }
 
@@ -98,17 +77,9 @@ struct SettingsSectionCard<Content: View>: View {
     private var palette: SettingsPalette { SettingsPalette(scheme) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 10) {
-                SettingsIconTile(
-                    symbol: symbol,
-                    gradient: [tint.opacity(0.20), tint.opacity(0.08)],
-                    size: 28,
-                    symbolSize: 12.5,
-                    symbolColor: tint,
-                    borderColor: tint.opacity(0.18),
-                    glowOpacity: 0
-                )
+                SettingsIconTile(symbol: symbol, tint: tint)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title)
                         .font(.system(size: 14, weight: .semibold))
@@ -123,7 +94,7 @@ struct SettingsSectionCard<Content: View>: View {
 
             content
         }
-        .padding(18)
+        .padding(19)
         .background(palette.cardTop, in: RoundedRectangle(cornerRadius: 13))
         .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(palette.cardStroke, lineWidth: 1))
     }
@@ -168,18 +139,8 @@ struct SettingsAccentSwatch: View {
 
             Circle()
                 .fill(color)
-                .frame(width: 25, height: 25)
-                .overlay(
-                    Circle().fill(
-                        LinearGradient(
-                            colors: [Color.white.opacity(0.30), Color.white.opacity(0.02)],
-                            startPoint: .topLeading,
-                            endPoint: .center
-                        )
-                    )
-                )
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.26), lineWidth: 0.75))
-                .shadow(color: color.opacity(selected ? 0.35 : 0.18), radius: selected ? 5 : 2, x: 0, y: 1)
+                .frame(width: 24, height: 24)
+                .overlay(Circle().strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.75))
 
             if selected {
                 Image(systemName: "checkmark")
@@ -242,7 +203,7 @@ struct SettingsPresetChip: View {
                 )
                 .frame(width: 9, height: 9)
             Text(name)
-                .font(.system(size: 10.5, weight: .medium))
+                .font(.system(size: 11.5, weight: .medium))
                 .foregroundStyle(selected ? Color.primary : .secondary)
         }
         .padding(.horizontal, 8)
@@ -585,17 +546,7 @@ struct SettingsActionPill: View {
             .foregroundStyle(SettingsContrast.foreground(on: tint))
             .padding(.horizontal, 15)
             .padding(.vertical, 7)
-            .background(
-                Capsule().fill(
-                    LinearGradient(
-                        colors: [tint, tint.opacity(0.82)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-            )
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75))
-            .shadow(color: tint.opacity(hover ? 0.38 : 0.26), radius: hover ? 10 : 7, x: 0, y: 3)
+            .background(tint, in: RoundedRectangle(cornerRadius: 8))
             .brightness(hover ? 0.04 : 0)
             .scaleEffect(hover ? 1.02 : 1)
         }
@@ -623,13 +574,13 @@ struct SettingsGhostButton: View {
                 Image(systemName: symbol)
                     .font(.system(size: 9.5, weight: .semibold))
                 Text(title)
-                    .font(.system(size: 10.5, weight: .medium))
+                    .font(.system(size: 11.5, weight: .medium))
             }
-            .foregroundStyle(hover ? Color.primary : Color.secondary)
+            .foregroundStyle(hover ? palette.accent : Color.primary.opacity(0.82))
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(Capsule().fill(palette.fieldFill.opacity(hover ? 1 : 0.6)))
-            .overlay(Capsule().strokeBorder(palette.fieldStroke, lineWidth: 0.75))
+            .background(palette.fieldFill.opacity(hover ? 1 : 0.65), in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(palette.fieldStroke, lineWidth: 0.75))
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
@@ -675,14 +626,7 @@ struct SettingsReasoningPicker: View {
                         .background {
                             if active {
                                 RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                    .fill(
-                                        LinearGradient(
-                                            colors: [tint, tint.opacity(0.82)],
-                                            startPoint: .top,
-                                            endPoint: .bottom
-                                        )
-                                    )
-                                    .shadow(color: tint.opacity(0.25), radius: 3, x: 0, y: 1)
+                                    .fill(tint)
                             } else if hovered == option.id {
                                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                                     .fill(Color.primary.opacity(0.06))

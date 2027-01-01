@@ -66,8 +66,6 @@ final class MainAppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-
-
 final class VisibilityTracker: ObservableObject {
     @Published var visible: Bool
     /// Agent 进程是否在运行；和“面板可见”分开，避免退出后还显示“运行中”。
@@ -482,12 +480,14 @@ struct SettingsView: View {
     ]
 
     private var palette: SettingsPalette { SettingsPalette(colorScheme) }
-    private var accent: Color { Color(hexString: accentHex) }
+    private var accent: Color { palette.accent }
+    private var panelShown: Bool { visibility.agentRunning && visibility.visible }
+    @State private var hoveredPage: Page?
+
 
     var body: some View {
         HStack(spacing: 0) {
             sidebar
-            Divider()
             VStack(spacing: 0) {
                 HStack {
                     Text(page.rawValue).font(.system(size: 22, weight: .bold))
@@ -517,10 +517,11 @@ struct SettingsView: View {
                     .padding(.horizontal, 26).padding(.bottom, 24)
                 }
                 .id(page)
-                footer
+                if !statusText.isEmpty || page == .ai { footer }
             }
             .background(palette.canvasTop)
         }
+        .tint(accent)
         .frame(minWidth: 772, idealWidth: 810, maxWidth: 1060,
                minHeight: 520, idealHeight: previewHeight ?? 660, maxHeight: 1000)
         .onChange(of: page) { _, _ in statusText = "" }
@@ -565,58 +566,62 @@ struct SettingsView: View {
     }
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let mint = Color(hex: 0x80EFDA)
+        return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 9) {
                 Image(nsImage: NSApplication.shared.applicationIconImage)
-                    .resizable().frame(width: 40, height: 40)
+                    .resizable().frame(width: 48, height: 48)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("工具箱").font(.system(size: 16, weight: .bold))
+                    Text("工具箱").font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
                     Text(verbatim: "v" + update.currentVersion)
-                        .font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
+                        .font(.system(size: 10, design: .monospaced)).foregroundStyle(.white.opacity(0.65))
                 }
             }
             .padding(.leading, 5).padding(.bottom, 19)
             ForEach(Page.allCases, id: \.self) { item in
                 if item == .ai || item == .data {
-                    Divider().padding(.vertical, 9).padding(.horizontal, 10)
+                    Color.white.opacity(0.13).frame(height: 1).padding(.vertical, 10).padding(.horizontal, 10)
                 }
                 Button {
                     page = item
                 } label: {
                     HStack(spacing: 10) {
                         Image(systemName: item.symbol)
-                            .frame(width: 19).foregroundStyle(page == item ? Color.accentColor : .secondary)
+                            .font(.system(size: 15, weight: .medium)).frame(width: 21)
                         Text(item.rawValue)
                         Spacer(minLength: 0)
                     }
                     .font(.system(size: 13, weight: page == item ? .semibold : .regular))
-                    .padding(.horizontal, 12).frame(height: 36)
-                    .background(page == item ? Color.accentColor.opacity(0.14) : .clear,
+                    .foregroundStyle(page == item ? mint : Color.white.opacity(0.82))
+                    .padding(.horizontal, 12).frame(height: 38)
+                    .background(page == item ? mint.opacity(0.14) : Color.white.opacity(hoveredPage == item ? 0.07 : 0),
                                 in: RoundedRectangle(cornerRadius: 8))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .onHover { hovering in
+                    if hovering { hoveredPage = item } else if hoveredPage == item { hoveredPage = nil }
+                }
                 .accessibilityAddTraits(page == item ? .isSelected : [])
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 13).padding(.vertical, 20)
-        .frame(width: 190)
-        .background(.regularMaterial)
+        .frame(width: 198)
+        .background(Color(hex: 0x172B30))
     }
 
     private var panelStatusBadge: some View {
         let running = visibility.agentRunning
         let visible = running && visibility.visible
         let tint: Color = running
-            ? (visible ? Color(hex: 0x30D158) : Color.secondary.opacity(0.60))
+            ? (visible ? accent : Color.secondary.opacity(0.60))
             : Color(hex: 0xF59E0B)
 
         return HStack(spacing: 6) {
             Circle()
                 .fill(tint)
                 .frame(width: 7, height: 7)
-                .shadow(color: visible ? tint.opacity(0.80) : Color.clear, radius: 3)
             Text(running ? (visible ? "悬浮窗运行中" : "悬浮窗已隐藏") : "悬浮窗未运行")
                 .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(.secondary)
@@ -670,9 +675,9 @@ struct SettingsView: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 1) {
                 Text("强调色")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 12.5, weight: .medium))
                 Text("高亮 · 胶囊 · 选中态")
-                    .font(.system(size: 10))
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
             .frame(width: 96, alignment: .leading)
@@ -724,7 +729,7 @@ struct SettingsView: View {
 
                 if themeKind == .custom {
                     Text("圆角与不透明度在「自定义主题」里调整")
-                        .font(.system(size: 10))
+                        .font(.system(size: 11))
                         .foregroundStyle(.tertiary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
@@ -785,14 +790,14 @@ struct SettingsView: View {
 
                     HStack(spacing: 5) {
                         Text("上")
-                            .font(.system(size: 10))
+                            .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                         ColorPicker("", selection: colorBinding(\.topHex))
                             .labelsHidden()
                     }
                     HStack(spacing: 5) {
                         Text("下")
-                            .font(.system(size: 10))
+                            .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                         ColorPicker("", selection: colorBinding(\.bottomHex))
                             .labelsHidden()
@@ -811,7 +816,7 @@ struct SettingsView: View {
 
                 HStack(spacing: 12) {
                     Text("字体")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(.secondary)
                         .frame(width: 52, alignment: .leading)
                     Picker("", selection: customFontBinding) {
@@ -878,7 +883,7 @@ struct SettingsView: View {
     ) -> some View {
         HStack(spacing: 12) {
             Text(title)
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(.secondary)
                 .frame(width: 52, alignment: .leading)
 
@@ -901,7 +906,7 @@ struct SettingsView: View {
     // MARK: 模块
 
     private var moduleSection: some View {
-        SettingsSectionCard(symbol: "square.grid.2x2.fill", title: "内置模块",
+        SettingsSectionCard(symbol: "square.grid.2x2", title: "内置模块",
                             subtitle: "拖动左侧手柄排序，置顶的模块单独排序。", tint: accent) {
             VStack(spacing: 0) {
                 ForEach(layout.modules) { kind in
@@ -930,7 +935,7 @@ struct SettingsView: View {
                 .frame(width: 20, height: 35).contentShape(Rectangle())
                 .foregroundStyle(.secondary)
                 .draggable("toolbox.home." + id)
-            SettingsIconTile(symbol: kind.symbol, gradient: [tint, tint.opacity(0.82)], glowOpacity: 0)
+            SettingsIconTile(symbol: kind.symbol, tint: tint)
             VStack(alignment: .leading, spacing: 3) {
                 Text(kind.title).font(.system(size: 13, weight: .medium))
                 Text(kind.homeSubtitle).font(.system(size: 11)).foregroundStyle(.secondary)
@@ -988,45 +993,18 @@ struct SettingsView: View {
             tint: accent
         ) {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
-                    HStack(spacing: 7) {
-                        Circle()
-                            .fill(visibility.visible ? Color(hex: 0x30D158) : Color.secondary.opacity(0.45))
-                            .frame(width: 7, height: 7)
-                            .shadow(
-                                color: visibility.visible ? Color(hex: 0x30D158).opacity(0.85) : Color.clear,
-                                radius: 3
-                            )
-                        Text(visibility.visible ? "悬浮窗正在显示" : "悬浮窗已隐藏")
-                            .font(.system(size: 11.5, weight: .medium))
-                    }
-                    .animation(.easeInOut(duration: 0.2), value: visibility.visible)
-
-                    Spacer(minLength: 8)
-
-                    SettingsActionPill(
-                        title: visibility.visible ? "关闭悬浮窗" : "显示悬浮窗",
-                        symbol: visibility.visible ? "eye.slash.fill" : "eye.fill",
-                        tint: accent
-                    ) {
-                        PanelLauncher.togglePanel()
-                    }
-                }
-
-                Rectangle()
-                    .fill(palette.divider)
-                    .frame(height: 0.5)
-
                 HStack(spacing: 8) {
-                    HStack(spacing: 4) {
-                        SettingsKeycap(label: "⌘")
-                        SettingsKeycap(label: "⇧")
-                        SettingsKeycap(label: "Space")
-                    }
+                    SettingsKeycap(label: "⌘")
+                    SettingsKeycap(label: "⇧")
+                    SettingsKeycap(label: "Space")
                     Text("唤出 / 收起悬浮窗")
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 11.5)).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
+                    SettingsActionPill(
+                        title: panelShown ? "关闭悬浮窗" : "显示悬浮窗",
+                        symbol: panelShown ? "eye.slash" : "eye",
+                        tint: accent
+                    ) { PanelLauncher.togglePanel() }
                 }
                 Divider()
                 Toggle(isOn: Binding(get: { ballAutoHide }, set: { enabled in
@@ -1035,11 +1013,11 @@ struct SettingsView: View {
                     pushThemeChange()
                 })) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("悬浮球贴边隐藏").font(.system(size: 12, weight: .medium))
+                        Text("悬浮球贴边隐藏").font(.system(size: 12.5, weight: .medium))
                         Text("拖到屏幕左右边缘，移开指针自动隐藏。滚轮选模块，点击打开。")
                             .font(.system(size: 11)).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
-                    }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
                 }.toggleStyle(.switch).controlSize(.small)
             }
         }
@@ -1050,24 +1028,16 @@ struct SettingsView: View {
     private var versionSection: some View {
         SettingsSectionCard(
             symbol: "arrow.triangle.2.circlepath",
-            title: "版本管理",
+            title: "软件更新",
             subtitle: "GitHub 更新 · 升级包 · 回滚",
             tint: accent
         ) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .center, spacing: 10) {
-                    SettingsIconTile(
-                        symbol: "shippingbox.fill",
-                        gradient: [Color(hex: 0x0EA5E9), Color(hex: 0x6366F1)],
-                        size: 30,
-                        symbolSize: 13,
-                        symbolColor: .white,
-                        borderColor: .white.opacity(0.24),
-                        glowOpacity: 0.28
-                    )
+                    SettingsIconTile(symbol: "shippingbox", tint: accent)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(L10n.format("工具箱 v%@", update.currentVersion))
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.system(size: 12.5, weight: .medium))
                     }
                     Spacer(minLength: 8)
                     SettingsGhostButton(title: "导入升级包…", symbol: "square.and.arrow.down") {
@@ -1080,7 +1050,7 @@ struct SettingsView: View {
                     if update.isCheckingGitHub {
                         ProgressView().controlSize(.mini)
                         Text("正在检查 GitHub 更新…")
-                            .font(.system(size: 10.5))
+                            .font(.system(size: 11.5))
                             .foregroundStyle(.secondary)
                     } else {
                         SettingsGhostButton(title: "检查 GitHub 更新", symbol: "arrow.down.circle") {
@@ -1096,9 +1066,9 @@ struct SettingsView: View {
                 )) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("接收 Beta 测试版更新")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.system(size: 12.5, weight: .medium))
                         Text("开启后会检查 vX.Y.Z-beta.XX 预发布版本；Beta 版本默认开启。")
-                            .font(.system(size: 10))
+                            .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -1108,7 +1078,7 @@ struct SettingsView: View {
                 .disabled(isImportingPlugin || update.isUpdating || update.isCheckingGitHub)
 
                 Text("读取 GitHub Release 的 .toolboxupdate.zip；下载后仍会校验包并询问是否安装。")
-                    .font(.system(size: 10))
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
@@ -1118,7 +1088,7 @@ struct SettingsView: View {
                         .frame(height: 0.5)
                     HStack(alignment: .center, spacing: 10) {
                         Text(L10n.format("可回滚到 v%@", rollbackVersion))
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.system(size: 12.5, weight: .medium))
                         Spacer(minLength: 8)
                         SettingsGhostButton(title: "回滚上一版", symbol: "arrow.uturn.backward") {
                             update.rollback()
@@ -1130,13 +1100,13 @@ struct SettingsView: View {
                 if let last = update.state.history.last {
                     let action = last.action == "rollback" ? "回滚" : "安装"
                     Text(L10n.format("最近记录：%@ v%@", L10n.translate(action), last.version))
-                        .font(.system(size: 10))
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
 
                 if !update.status.isEmpty {
                     Text(update.status)
-                        .font(.system(size: 10))
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1149,27 +1119,19 @@ struct SettingsView: View {
     private var logSection: some View {
         SettingsSectionCard(
             symbol: "doc.text.magnifyingglass",
-            title: "诊断日志",
+            title: "本地日志",
             subtitle: "排错 · 更新记录 · 反馈",
             tint: accent
         ) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .center, spacing: 10) {
-                    SettingsIconTile(
-                        symbol: "doc.text.fill",
-                        gradient: [Color(hex: 0x6366F1), Color(hex: 0x8B5CF6)],
-                        size: 30,
-                        symbolSize: 13,
-                        symbolColor: .white,
-                        borderColor: .white.opacity(0.24),
-                        glowOpacity: 0.28
-                    )
+                    SettingsIconTile(symbol: "doc.text", tint: accent)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("记录启动、更新与报错等诊断信息，保存在本机。")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.system(size: 12.5, weight: .medium))
                             .fixedSize(horizontal: false, vertical: true)
                         Text("不记录 AI Key、剪贴板或对话内容；超过 512 KB 自动轮转。")
-                            .font(.system(size: 10))
+                            .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -1189,7 +1151,7 @@ struct SettingsView: View {
                 }
                 if !logStatus.isEmpty {
                     Text(logStatus)
-                        .font(.system(size: 10))
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1216,7 +1178,7 @@ struct SettingsView: View {
     private var pluginSection: some View {
         SettingsSectionCard(
             symbol: "puzzlepiece.extension.fill",
-            title: "插件",
+            title: "已安装的插件",
             subtitle: "导入插件包 · 增加新功能",
             tint: accent
         ) {
@@ -1225,9 +1187,9 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         let moduleCount = pluginStore.plugins.reduce(0) { $0 + ($1.manifest.modules?.count ?? 0) + ($1.manifest.native?.modules.count ?? 0) }
                         Text(L10n.format("已安装 %lld 个插件 · %lld 个模块", pluginStore.plugins.count, moduleCount))
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.system(size: 12.5, weight: .medium))
                         Text("插件可以给工具箱增加新的模块和按钮。")
-                            .font(.system(size: 10))
+                            .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -1247,26 +1209,18 @@ struct SettingsView: View {
 
                 if pluginStore.plugins.isEmpty {
                     Text("还没有插件。点「导入插件 / 升级包…」选择插件包或升级包即可。")
-                        .font(.system(size: 10.5))
+                        .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(pluginStore.plugins.enumerated()), id: \.element.id) { index, plugin in
                             HStack(spacing: 10) {
-                                SettingsIconTile(
-                                    symbol: plugin.manifest.displayIcon,
-                                    gradient: [Color(hexValue: plugin.manifest.displayTintHex), Color(hexValue: plugin.manifest.displayTintHex).opacity(0.7)],
-                                    size: 28,
-                                    symbolSize: 12,
-                                    symbolColor: .white,
-                                    borderColor: .white.opacity(0.2),
-                                    glowOpacity: 0.2
-                                )
+                                SettingsIconTile(symbol: plugin.manifest.displayIcon, tint: Color(hexValue: plugin.manifest.displayTintHex))
 
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(plugin.manifest.name)
-                                        .font(.system(size: 12, weight: .medium))
+                                        .font(.system(size: 12.5, weight: .medium))
                                     Text("v\(plugin.manifest.version) · \(plugin.manifest.permissionSummary)")
                                         .font(.system(size: 9.5))
                                         .foregroundStyle(.secondary)
@@ -1287,7 +1241,7 @@ struct SettingsView: View {
                                     toggleTrust(plugin)
                                 }
                                 .buttonStyle(.plain)
-                                .font(.system(size: 10))
+                                .font(.system(size: 11))
                                 .foregroundStyle(
                                     pluginStore.isTrusted(plugin.id)
                                         ? Color(hex: 0xFF9F0A)
@@ -1299,14 +1253,14 @@ struct SettingsView: View {
                                     exportPlugin(plugin)
                                 }
                                 .buttonStyle(.plain)
-                                .font(.system(size: 10))
+                                .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
 
                                 Button("删除") {
                                     deletePlugin(plugin)
                                 }
                                 .buttonStyle(.plain)
-                                .font(.system(size: 10))
+                                .font(.system(size: 11))
                                 .foregroundStyle(Color(hex: 0xD7263D))
                             }
                             .padding(.vertical, 7)
@@ -1328,7 +1282,7 @@ struct SettingsView: View {
                         ForEach(pluginStore.loadFailures, id: \.self) { name in
                             HStack(spacing: 6) {
                                 Text(L10n.format("插件加载失败：%@", name))
-                                    .font(.system(size: 10))
+                                    .font(.system(size: 11))
                                     .foregroundStyle(Color(hex: 0xFF9F0A))
                                     .lineLimit(1)
                                 Button("删除") {
@@ -1345,7 +1299,7 @@ struct SettingsView: View {
                                         pluginStatus = "删除失败：\(error.localizedDescription)"
                                     }
                                 }
-                                .font(.system(size: 10))
+                                .font(.system(size: 11))
                             }
                         }
                     }
@@ -1353,7 +1307,7 @@ struct SettingsView: View {
 
                 if !pluginStatus.isEmpty {
                     Text(pluginStatus)
-                        .font(.system(size: 10))
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1645,7 +1599,7 @@ struct SettingsView: View {
     private var aiSection: some View {
         SettingsSectionCard(
             symbol: "sparkles",
-            title: "AI 助手",
+            title: "模型与服务",
             subtitle: "接口与密钥 · 仅保存在本机",
             tint: accent
         ) {
@@ -1665,20 +1619,12 @@ struct SettingsView: View {
 
                 Toggle(isOn: $aiWebSearch) {
                     HStack(spacing: 11) {
-                        SettingsIconTile(
-                            symbol: "globe",
-                            gradient: [Color(hex: 0x0EA5E9), Color(hex: 0x8B5CF6)],
-                            size: 30,
-                            symbolSize: 13,
-                            symbolColor: .white,
-                            borderColor: .white.opacity(0.24),
-                            glowOpacity: 0.28
-                        )
+                        SettingsIconTile(symbol: "globe", tint: accent)
                         VStack(alignment: .leading, spacing: 1) {
                             Text("联网搜索（DeepSeek Search）")
-                                .font(.system(size: 12, weight: .medium))
+                                .font(.system(size: 12.5, weight: .medium))
                             Text("开启后每条消息先检索网页；Search 约 ¥5/1000 次，建议搭配「低」推理等级。")
-                                .font(.system(size: 10))
+                                .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -1730,10 +1676,10 @@ struct SettingsView: View {
                     if !aiStatus.isEmpty {
                         HStack(spacing: 4) {
                             Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 10))
+                                .font(.system(size: 11))
                                 .foregroundStyle(accent)
                             Text(aiStatus)
-                                .font(.system(size: 10))
+                                .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                         }
                         .transition(.opacity)
@@ -1748,7 +1694,7 @@ struct SettingsView: View {
                         .font(.system(size: 9.5))
                     Text("Key 只存 Keychain（由悬浮窗保管），不写入配置文件或日志。")
                 }
-                .font(.system(size: 10))
+                .font(.system(size: 11))
                 .foregroundStyle(.tertiary)
             }
         }
@@ -1840,9 +1786,9 @@ struct SettingsView: View {
                 HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("系统显示已开启但仍提示未授权？")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.system(size: 12.5, weight: .medium))
                         Text("更新后旧授权可能已失效，需要重置并重新添加 ToolboxAgent。")
-                            .font(.system(size: 10))
+                            .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -1858,7 +1804,7 @@ struct SettingsView: View {
                 }
                 if !accessibilityRepairStatus.isEmpty {
                     Text(accessibilityRepairStatus)
-                        .font(.system(size: 10))
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1912,7 +1858,7 @@ struct SettingsView: View {
                 }
 
                 Text("切换语言后需要重启工具箱；代码注释与更新记录不随语言切换。")
-                    .font(.system(size: 10))
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -1936,27 +1882,19 @@ struct SettingsView: View {
     private var dataSection: some View {
         SettingsSectionCard(
             symbol: "externaldrive.fill",
-            title: "数据与启动",
+            title: "启动与备份",
             subtitle: "备份迁移 · 开机自动运行",
             tint: accent
         ) {
             VStack(alignment: .leading, spacing: 12) {
                 Toggle(isOn: $launchAtLogin) {
                     HStack(spacing: 11) {
-                        SettingsIconTile(
-                            symbol: "power",
-                            gradient: [Color(hex: 0x30D158), Color(hex: 0x0EA5E9)],
-                            size: 30,
-                            symbolSize: 13,
-                            symbolColor: .white,
-                            borderColor: .white.opacity(0.24),
-                            glowOpacity: 0.28
-                        )
+                        SettingsIconTile(symbol: "power", tint: accent)
                         VStack(alignment: .leading, spacing: 1) {
                             Text("开机自动启动")
-                                .font(.system(size: 12, weight: .medium))
+                                .font(.system(size: 12.5, weight: .medium))
                             Text("登录 macOS 后在后台启动悬浮窗（Agent），闹钟和模板才随时可用。")
-                                .font(.system(size: 10))
+                                .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -1975,7 +1913,7 @@ struct SettingsView: View {
 
                 if !loginStatusTracker.note.isEmpty {
                     Text(loginStatusTracker.note)
-                        .font(.system(size: 10))
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -1987,9 +1925,9 @@ struct SettingsView: View {
                 HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("数据备份")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.system(size: 12.5, weight: .medium))
                         Text("导出模板 / 快捷方式 / 闹钟 / AI 对话到 JSON；不含 API Key。")
-                            .font(.system(size: 10))
+                            .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -2015,11 +1953,11 @@ struct SettingsView: View {
                                 .frame(width: 12, height: 12)
                         } else {
                             Image(systemName: transfer.isError ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
-                                .font(.system(size: 10))
+                                .font(.system(size: 11))
                                 .foregroundStyle(transfer.isError ? Color(hex: 0xFF9F0A) : Color(hex: 0x2ECC71))
                         }
                         Text(transfer.message)
-                            .font(.system(size: 10.5))
+                            .font(.system(size: 11.5))
                             .foregroundStyle(transfer.isError ? Color(hex: 0xFF9F0A) : Color.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -2094,10 +2032,10 @@ struct SettingsView: View {
             if !statusText.isEmpty {
                 HStack(spacing: 5) {
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 10))
+                        .font(.system(size: 11))
                         .foregroundStyle(accent)
                     Text(statusText)
-                        .font(.system(size: 10.5))
+                        .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -2110,13 +2048,13 @@ struct SettingsView: View {
                 Image(systemName: "lock.fill")
                     .font(.system(size: 9))
                 Text("本地保存；AI 对话会发送到你配置的服务商")
-                    .font(.system(size: 10))
+                    .font(.system(size: 11))
             }
             .foregroundStyle(.tertiary)
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 11)
-        .background(.ultraThinMaterial)
+        .background(palette.canvasTop)
         .overlay(alignment: .top) {
             Rectangle()
                 .fill(palette.divider)

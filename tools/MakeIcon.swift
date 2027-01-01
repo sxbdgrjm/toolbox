@@ -13,105 +13,50 @@ extension Color {
     }
 }
 
-/// macOS 应用图标：824×824 的圆角方块居中放在 1024 画布里，
-/// 粉色→紫色渐变 + 顶部柔光 + 白色键帽式 2×2 网格。
+/// 图形按 100 × 100 单位设计。小尺寸省略细描边，保留提手、上下箱体及锁扣。
 func iconView(size: CGFloat) -> some View {
-    let squircle = size * 0.805
-    let corner = squircle * 0.225
-    let tile = squircle * 0.19
-    let gap = squircle * 0.045
-    let tileCorner = tile * 0.20
+    let side = size * 0.805
+    let u = side / 100
+    let shell = RoundedRectangle(cornerRadius: 23 * u, style: .continuous)
+    let box = RoundedRectangle(cornerRadius: 10 * u, style: .continuous)
+    let handle = RoundedRectangle(cornerRadius: 7 * u, style: .continuous)
+    let buckle = RoundedRectangle(cornerRadius: 3 * u, style: .continuous)
+    let graphite = Color(hex: 0x122A30)
+    let pearl = Color(hex: 0xF1FFF9)
 
     return ZStack {
+        shell.fill(LinearGradient(colors: [Color(hex: 0x38565B), graphite, Color(hex: 0x091B21)],
+                                  startPoint: .topLeading, endPoint: .bottomTrailing))
+        shell.strokeBorder(Color.white.opacity(0.18), lineWidth: size > 48 ? 0.65 * u : 0)
+        handle.strokeBorder(LinearGradient(colors: [pearl, Color(hex: 0x92B6B4)],
+                                           startPoint: .top, endPoint: .bottom), lineWidth: 5.8 * u)
+            .frame(width: 33 * u, height: 23 * u).offset(y: -18 * u)
         ZStack {
-            // 底：渐变
-            RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color(hex: 0xFFA6C9),
-                            Color(hex: 0xF0568C),
-                            Color(hex: 0x9D6BFF),
-                            Color(hex: 0x7C4DFF),
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-
-            // 顶部柔光
-            RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .fill(
-                    RadialGradient(
-                        colors: [Color.white.opacity(0.42), Color.white.opacity(0.0)],
-                        center: .init(x: 0.32, y: 0.14),
-                        startRadius: 0,
-                        endRadius: squircle * 0.85
-                    )
-                )
-
-            // 底部压暗，做出体积
-            RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [Color.clear, Color(hex: 0x3B1B60, opacity: 0.28)],
-                        startPoint: .center,
-                        endPoint: .bottom
-                    )
-                )
-
-            // 内侧高光描边
-            RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.42), lineWidth: squircle * 0.008)
-
-            // 2×2 键帽
-            VStack(spacing: gap) {
-                HStack(spacing: gap) {
-                    tileView(tile, corner: tileCorner)
-                    tileView(tile, corner: tileCorner)
-                }
-                HStack(spacing: gap) {
-                    tileView(tile, corner: tileCorner)
-                    tileView(tile, corner: tileCorner)
-                }
+            box.fill(LinearGradient(colors: [Color(hex: 0x52EBD0), Color(hex: 0x0CADA3)],
+                                    startPoint: .top, endPoint: .bottom))
+            VStack(spacing: 0) {
+                LinearGradient(colors: [Color(hex: 0xB4FFEA), Color(hex: 0x60EACF)],
+                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                    .frame(height: 19 * u)
+                graphite.frame(height: 4.5 * u)
+                Spacer(minLength: 0)
+            }.clipShape(box)
+            if size > 48 {
+                box.strokeBorder(LinearGradient(colors: [.white.opacity(0.7), .clear, .white.opacity(0.24)],
+                                                startPoint: .top, endPoint: .bottom), lineWidth: 0.9 * u)
             }
-
-            // 右上角小星星
-            Image(systemName: "sparkle")
-                .font(.system(size: squircle * 0.075, weight: .bold))
-                .foregroundStyle(Color.white.opacity(0.85))
-                .offset(x: squircle * 0.318, y: -squircle * 0.30)
+            buckle.fill(graphite).frame(width: 17 * u, height: 19 * u).offset(y: -2 * u)
+            buckle.fill(LinearGradient(colors: [.white, pearl, Color(hex: 0xBCDCD9)],
+                                       startPoint: .top, endPoint: .bottom))
+                .frame(width: 11 * u, height: 13 * u).offset(y: -2 * u)
         }
-        .frame(width: squircle, height: squircle)
-        .shadow(color: Color(hex: 0x5B2A7A, opacity: 0.35), radius: size * 0.026, x: 0, y: size * 0.014)
+        .frame(width: 68 * u, height: 47 * u)
+        .shadow(color: .black.opacity(0.28), radius: 3 * u, y: 3 * u)
+        .offset(y: 7 * u)
     }
+    .frame(width: side, height: side)
+    .shadow(color: .black.opacity(0.26), radius: size * 0.026, y: size * 0.015)
     .frame(width: size, height: size)
-}
-
-func tileView(_ size: CGFloat, corner: CGFloat) -> some View {
-    ZStack {
-        RoundedRectangle(cornerRadius: corner, style: .continuous)
-            .fill(
-                LinearGradient(
-                    colors: [Color.white, Color(hex: 0xF6F0FF)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
-        RoundedRectangle(cornerRadius: corner, style: .continuous)
-            .strokeBorder(Color.white.opacity(0.85), lineWidth: size * 0.012)
-        // 顶部一点内高光
-        RoundedRectangle(cornerRadius: corner, style: .continuous)
-            .fill(
-                LinearGradient(
-                    colors: [Color.white.opacity(0.9), Color.clear],
-                    startPoint: .topLeading,
-                    endPoint: .center
-                )
-            )
-    }
-    .frame(width: size, height: size)
-    .shadow(color: Color(hex: 0x6B2E8E, opacity: 0.30), radius: size * 0.10, x: 0, y: size * 0.06)
 }
 
 @MainActor
@@ -135,18 +80,28 @@ MainActor.assumeIsolated {
     _ = NSApplication.shared
     let outDir = CommandLine.arguments.dropFirst().first ?? "."
 
+    let iconset = outDir + "/AppIcon.iconset"
+    try! FileManager.default.createDirectory(atPath: iconset, withIntermediateDirectories: true)
+    for base in [16, 32, 128, 256, 512] {
+        for scale in [1, 2] {
+            let side = CGFloat(base * scale)
+            let suffix = scale == 2 ? "@2x" : ""
+            render(iconView(size: side), width: side, height: side,
+                   path: "\(iconset)/icon_\(base)x\(base)\(suffix).png")
+        }
+    }
     render(iconView(size: 1024), width: 1024, height: 1024, path: "\(outDir)/icon-1024.png")
 
     let cover = ZStack {
         LinearGradient(
-            colors: [Color(hex: 0x14131A), Color(hex: 0x2A1E35)],
+            colors: [Color(hex: 0x102027), Color(hex: 0x254348)],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
 
         HStack(spacing: 110) {
             iconView(size: 520)
-                .shadow(color: Color(hex: 0xFF5C8A).opacity(0.35), radius: 60, y: 20)
+                .shadow(color: Color(hex: 0x36D9BE).opacity(0.35), radius: 60, y: 20)
 
             VStack(alignment: .leading, spacing: 22) {
                 Text("工具箱")

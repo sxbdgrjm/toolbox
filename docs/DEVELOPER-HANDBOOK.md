@@ -303,3 +303,7 @@ SharedKeys.ballAutoHide 默认关闭。BallDock 在显示器可用区域左右 2
 ### 悬浮窗保留原样
 
 默认卡片保持原版样式，仅在用户指定颜色或置顶时反映对应偏好。布局自检关闭跨进程通知。
+
+### 应用图标与设置配色
+
+SettingsPalette 负责设置页浅色和深色样式。accentHex 仍专用于悬浮窗。tools/MakeIcon.swift 输出 AppIcon.iconset，使用 iconutil -c icns 将其编译为 Resources/AppIcon.icns。升级包应包含主应用和 helper 的图标及本地化。
