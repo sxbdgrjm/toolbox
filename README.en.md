@@ -23,13 +23,22 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 
 - **Current version**: **v4.1.0** (2026-12-26, stable release) · **Beta channel**: **v4.2.0-beta.03** (2026-12-31, Pre-release)
 - **Version channels**: stable `vx.y.z`; beta `vx.y.z-beta.xx` (`xx` is a two-digit sequence from `01` to `99`, e.g. `v4.2.0-beta.03`)
-- **UI languages**: Simplified Chinese / English (Settings → Language; restart to apply)
+- **UI languages**: Simplified Chinese / English (Settings → General → Language; restart to apply)
 - **Tech stack**: Swift / SwiftUI / AppKit · macOS 14+ · Apple Silicon (arm64) · two processes (settings host + `LSUIElement` Agent)
 - **License**: [MIT](LICENSE) · **Changelog (Chinese)**: [CHANGELOG.md](CHANGELOG.md)
 
 > **AI disclosure**: The source code, documentation, scripts and preview images are mainly generated or assisted by an AI coding assistant (DeepSeek), then reviewed, tested and released by the author. See [AI-DISCLOSURE.md](AI-DISCLOSURE.md). Third-party tools and assets are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ---
+
+## Local candidate v4.2.0-beta.04
+
+This source build adds a new app icon and eight settings categories. The published download links below still point to previous releases.
+
+- In **Home Layout**, drag handles to reorder built-in tools within pinned and regular groups. Use the pin and color controls to customize each tool.
+- In **Text Snippets**, use Variables to insert {{date}}, {{time}}, {{input:Name}} or {{clipboard}}. Repeat a name to reuse its value. Clipboard access requires confirmation. Copy keeps the original text. Existing snippets remain literal by default.
+- **Calculator** supports powers, scientific functions in radians, five unit categories and 50 recent calculations in memory.
+- Scroll over the floating badge and click to open the selected tool, or use its context menu. Turn on edge hiding in General and drag the badge to either side of the screen. Hover over the handle to bring it back.
 
 ## Download
 
@@ -58,7 +67,7 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 - Switch in Settings → Version Management → **Receive beta updates**: enabled by default on beta builds and disabled by default on stable builds. When enabled, update checks read Pre-releases and pick the highest version by SemVer (a stable release outranks betas of the same core version).
 - Betas are for testing and may contain unfinished features; when reporting an issue, copy the log from Settings → Diagnostic Logs and attach it to GitHub Issues.
 
-> Before the first auto-paste, enable **ToolboxAgent.app** (not `Toolbox.app`) in System Settings → Privacy & Security → Accessibility. Since v4.0.4 the helper uses a fixed `identifier "local.toolbox.agent"` designated requirement; if permission was broken, use Settings → Accessibility → **Repair permission…**.
+> Before the first auto-paste, enable **ToolboxAgent.app** (not `Toolbox.app`) in System Settings → Privacy & Security → Accessibility. Since v4.0.4 the helper uses a fixed `identifier "local.toolbox.agent"` designated requirement; if permission was broken, use Settings → General → Accessibility → **Repair permission…**.
 
 > **Ad-hoc signing boundary**: without an Apple Developer certificate, the main app / helper and XPC listener can only verify `identifier "local.toolbox.main"` / `"local.toolbox.agent"` (C25-06). Any locally ad-hoc-signed program with the same bundle ID can satisfy this requirement; only install releases from this project's GitHub Releases. For stronger isolation, use a fixed signing certificate or add audit-token / PID checks to local IPC.
 
@@ -108,16 +117,16 @@ Since **v4.0.5**, Settings → Version Management → **Check GitHub Updates** r
 |---|---|---|---|
 | Text snippets | **Available** | Panel → Text Snippets | Create/edit/delete, groups, paste or copy |
 | Quick launcher | **Available** | Panel → Quick Launcher | URLs, files, folders; groups and inline edits |
-| Calculator | **Partial** | Panel → Calculator | `+ - × ÷`, %, parentheses, decimals; no scientific functions/unit conversion |
+| Calculator | **Available** | Panel → Calculator | Arithmetic, percentages, scientific functions, unit conversion, session history |
 | Timer | **Available** | Panel → Timer | Stopwatch + countdown, continues while hidden, restores across restarts |
 | Alarms | **Available** | Panel → Alarms | Countdown/scheduled, weekly repeat, custom popup, notification fallback, snooze 5/10/15 min |
 | AI assistant | **Available** | Panel → AI | Streaming, Markdown, reasoning level, web search, stop/retry, up to 100 conversations |
 | Global search | **Partial** | Panel `⌘F` | Modules/templates/launchers/themes/settings; not alarms/timers |
-| Themes | **Available** | Settings → Theme | Flat / Frosted / Custom, accent, square size, opacity, radius |
+| Themes | **Available** | Settings → Appearance | Flat / Frosted / Custom, accent, square size, opacity, radius |
 | Plugins | **Available** | Settings → Plugins | Zip plugins, declarative layouts/actions/scripts, native Swift dylibs, 9 permission categories |
 | Version management | **Available** | Settings → Version Management | `.toolboxupdate.zip`, migrations, one-step rollback within same major, GitHub updates since v4.0.5, beta channel and toggle since v4.2.0-beta.01 |
 | Diagnostic logs | **Available** | Settings → Diagnostic Logs | Local file log at `~/Library/Application Support/Toolbox/logs/toolbox.log` (512 KB rotation, about 1 MB kept); startup/update/rollback/Agent-launch events; view, copy, reveal in Finder, clear; never logs AI keys, clipboard or chats |
-| Language | **Available** | Settings → Language | Simplified Chinese / English; follow system; restart to apply |
+| Language | **Available** | Settings → General → Language | Simplified Chinese / English; follow system; restart to apply |
 
 ### Panel shortcuts
 
@@ -171,7 +180,6 @@ Plugins support 22 action kinds, declarative layouts, scripts/flows, custom home
 - **Not notarized**: ad-hoc signed, arm64-only; first launch may need right-click → Open; Gatekeeper may ask for approval.
 - **Accessibility permission**: first install requires enabling `ToolboxAgent.app` in System Settings → Accessibility; helper and app use fixed identifier designated requirements since v4.0.4.
 - **Six built-in modules**; plugins add declarative or native modules but cannot replace the panel frame/settings UI itself.
-- **Calculator** has no scientific functions or unit conversion.
 - **Global search** does not cover alarm/timer actions.
 - **Unsigned update channel**: GitHub Release packages are verified by structure + SHA-256, not by a public-key publisher signature; only import packages from the official repository.
 - Native plugins run in-process after full trust and are not crash-isolated.

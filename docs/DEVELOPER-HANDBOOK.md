@@ -41,6 +41,7 @@ toolbox/
 │   │       ├── Models.swift           # PanelModel / PanelActions / ModuleKind
 │   │       ├── PluginRunnerView.swift # 插件运行器（布局/字段/动作）
 │   │       ├── NativePluginHost.swift # 原生 dylib 加载/上下文/容器
+│   │       ├── ModulesViews.swift / UnitConverter.swift  # 计算器与换算
 │   │       ├── SearchView.swift       # 全局搜索（含插件模块）
 │   │       ├── AIChatView.swift / AIService.swift / MarkdownView.swift
 │   │       ├── Alarm* / Timer* / Paste* / Launcher*
@@ -86,7 +87,7 @@ toolbox/
 
 | 数据 | 位置 | 格式 |
 |---|---|---|
-| 配置 | `UserDefaults(local.toolbox.state)` | 标量/布尔 |
+| 配置 | `UserDefaults(local.toolbox.state)` | 标量、布尔、模块顺序数组与颜色字典 |
 | 模板 / 启动项 / 闹钟 / AI 对话 | `~/Library/Application Support/Toolbox/modules/<module>/*.json` | `{"schemaVersion":1,"data":[...]}` |
 | 插件 | `~/Library/Application Support/Toolbox/plugins/<id>/` | `plugin.json` + `values.json` + `values-<module-id>.json` + `output/` |
 | 插件 secret | Keychain（account：`plugin.<id>.<scope>.<field>`，scope = `main` / `module.<page>`） | 字符串；`values*.json` 不落盘 |
@@ -113,7 +114,7 @@ build/Toolbox.app/Contents/Library/Helper/ToolboxAgent.app/Contents/MacOS/Toolbo
 
 - 构建产物经 `build` 软链到 `~/Library/Caches/ToolboxBuild`，避开 Desktop 的 Finder 元数据破坏签名。
 - Xcode 工程：`project.yml` 仍保留双 target 供 IDE 开发；**发布/安装以 `build-app.sh` 组装的单一 Toolbox.app 为准**。
-- `--self-test` 覆盖：面板尺寸/正方形、主题、AI 会话隔离、旧数据迁移、闹钟过去时间、粘贴结果、baseURL、插件协议、布局/脚本、网络策略、流程/升级、示例插件、原生插件加载、升级包/回滚/trust/签名、Shell 执行器、计算器百分比、导出不含 Key、诊断日志格式/轮转/权限等。
+- `--self-test` 覆盖：面板尺寸/正方形、主题、AI 会话隔离、旧数据迁移、闹钟过去时间、粘贴结果、baseURL、插件协议、布局/脚本、网络策略、流程/升级、示例插件、原生插件加载、升级包/回滚/trust/签名、Shell 执行器、首页布局、动态模板、贴边与滚轮、计算器百分比与科学函数、换算、历史、导出不含 Key、诊断日志格式/轮转/权限等。
 - 自检进程会设 `TOOLBOX_DISABLE_KEYCHAIN=1`，避免 ad-hoc 重签后 Keychain ACL 弹窗卡住无 GUI 进程；正常 App 仍走 Keychain。
 
 ## 5. 新增一个内置模块
@@ -307,3 +308,7 @@ SharedKeys.ballAutoHide 默认关闭。BallDock 在显示器可用区域左右 2
 ### 应用图标与设置配色
 
 SettingsPalette 负责设置页浅色和深色样式。accentHex 仍专用于悬浮窗。tools/MakeIcon.swift 输出 AppIcon.iconset，使用 iconutil -c icns 将其编译为 Resources/AppIcon.icns。升级包应包含主应用和 helper 的图标及本地化。
+
+### Beta 4 验证注意事项
+
+签名升级测试需要从统一包运行内嵌 Agent，单独构建 Agent 缺少宿主。设置预览使用 --self-test，分别指定环境变量 TOOLBOX_LANGUAGE=zh-Hans 和 TOOLBOX_LANGUAGE=en，结果会覆盖同名文件。预览中自定义主题页与深色模式分别为 preview-settings-custom.png、preview-settings-dark.png。模板数据读写兼容旧版本，但旧版本重新保存会丢弃新增动态标志。
