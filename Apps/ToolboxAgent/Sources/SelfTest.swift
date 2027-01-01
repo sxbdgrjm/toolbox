@@ -212,6 +212,7 @@ enum SelfTest {
         check("github update parsing", testGitHubUpdateParsing())
         check("github update hardening", testGitHubUpdateHardening())
         check("beta update channel", testBetaUpdateChannel())
+        check("github update fallback", testGitHubUpdateFallback())
         check("app log store", testAppLogStore())
         check("shell executor", testShellExecutor())
 
@@ -2504,6 +2505,84 @@ enum SelfTest {
             && stableBeatsBeta && stableUserNoBeta
             && prereleaseIgnored && betaMarkedStableRejected && badPathRejected
         print("[selftest] beta update channel -> \(ok ? "OK" : "FAIL") (semver=\(semverOK), invalid=\(invalidRejected), selected=\(betaSelected), sameBeta=\(noUpdateAtSameBeta), stableBeatsBeta=\(stableBeatsBeta), stableUserNoBeta=\(stableUserNoBeta), stableReject=\(prereleaseIgnored && betaMarkedStableRejected), badPath=\(badPathRejected), parseError=\(String(describing: parseError)))")
+        return ok
+    }
+
+    /// Beta 5 回归：GitHub API 限流/不可达时，用 Release Atom 源确认“已是最新版”或提示手动下载。
+    private static func testGitHubUpdateFallback() -> Bool {
+        guard let beta04 = SemVer("4.2.0-beta.04") else { return false }
+        let atom = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <title>Release notes from toolbox</title>
+          <entry>
+            <id>tag:github.com,2008:Repository/1/v4.2.0-beta.04</id>
+            <link rel="alternate" type="text/html" href="https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.04"/>
+            <title>Toolbox v4.2.0-beta.04</title>
+          </entry>
+          <entry>
+            <link rel="alternate" type="text/html" href="https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.03"/>
+            <title>Toolbox v4.2.0-beta.03</title>
+          </entry>
+          <entry>
+            <link rel="alternate" type="text/html" href="https://github.com/sxbdgrjm/toolbox/releases/tag/v4.1.0"/>
+            <title>Toolbox v4.1.0</title>
+          </entry>
+          <entry>
+            <link rel="alternate" type="text/html" href="https://github.com/other/toolbox/releases/tag/v9.9.9"/>
+            <title>Other v9.9.9</title>
+          </entry>
+        </feed>
+        """
+        var parsedTags: [String] = []
+        var atomParseOK = false
+        do {
+            parsedTags = try GitHubUpdateService.parseReleaseTagsFromAtom(Data(atom.utf8))
+            atomParseOK = parsedTags == ["v4.2.0-beta.04", "v4.2.0-beta.03", "v4.1.0"]
+        } catch {
+            atomParseOK = false
+        }
+        var malformedRejected = false
+        do { _ = try GitHubUpdateService.parseReleaseTagsFromAtom(Data("not xml".utf8)) } catch { malformedRejected = true }
+        var foreignFeedRejected = false
+        do {
+            _ = try GitHubUpdateService.parseReleaseTagsFromAtom(
+                Data("<feed><entry><link href=\"https://github.com/other/toolbox/releases/tag/v1.0.0\"/></entry></feed>".utf8)
+            )
+        } catch { foreignFeedRejected = true }
+
+        func fallback(_ current: String, _ beta: Bool) -> GitHubUpdateCheckResult? {
+            try? GitHubUpdateService.fallbackResult(
+                tags: parsedTags,
+                currentVersion: current,
+                includeBeta: beta,
+                reason: "rate limited"
+            )
+        }
+        let betaLatest = fallback("4.2.0-beta.04", true) == .upToDate(viaFallback: true)
+        let betaLatestNoBeta = fallback("4.2.0-beta.04", false) == .upToDate(viaFallback: true)
+        let betaOlderManual = fallback("4.2.0-beta.03", true) == .manualUpdate(
+            version: beta04,
+            tag: "v4.2.0-beta.04",
+            reason: "rate limited"
+        )
+        let stableUserNoBeta = fallback("4.1.0", false) == .upToDate(viaFallback: true)
+        let stableUserBeta = fallback("4.1.0", true) == .manualUpdate(
+            version: beta04,
+            tag: "v4.2.0-beta.04",
+            reason: "rate limited"
+        )
+        let fallbackErrors = GitHubUpdateService.shouldUseAtomFallback(GitHubUpdateError.rateLimited)
+            && GitHubUpdateService.shouldUseAtomFallback(GitHubUpdateError.network("offline"))
+            && GitHubUpdateService.shouldUseAtomFallback(GitHubUpdateError.httpStatus(503))
+            && !GitHubUpdateService.shouldUseAtomFallback(GitHubUpdateError.invalidRelease("bad"))
+            && !GitHubUpdateService.shouldUseAtomFallback(GitHubUpdateError.invalidCurrentVersion)
+        let page = GitHubUpdateService.releasePageURL(forTag: "v4.2.0-beta.04")?.absoluteString
+                == "https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.04"
+            && GitHubUpdateService.releasePageURL(forTag: "v4.2.0-beta.04/../../evil") == nil
+        let ok = atomParseOK && malformedRejected && foreignFeedRejected && betaLatest && betaLatestNoBeta
+            && betaOlderManual && stableUserNoBeta && stableUserBeta && fallbackErrors && page
+        print("[selftest] github update fallback -> \(ok ? "OK" : "FAIL") (parse=\(atomParseOK), malformed=\(malformedRejected), foreign=\(foreignFeedRejected), latest=\(betaLatest && betaLatestNoBeta), manual=\(betaOlderManual), stable=\(stableUserNoBeta && stableUserBeta), errors=\(fallbackErrors), page=\(page))")
         return ok
     }
 

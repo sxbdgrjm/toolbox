@@ -21,8 +21,8 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 
 > Toolbox keeps templates, launcher entries, timers, alarms and chat history on your Mac. AI conversations and web search are sent only to the provider you configure, and only when you press Send.
 
-- **Current version**: **v4.1.0** (2026-12-26, stable release) · **Beta channel**: **v4.2.0-beta.04** (2027-01-01, Pre-release)
-- **Version channels**: stable `vx.y.z`; beta `vx.y.z-beta.xx` (`xx` is a two-digit sequence from `01` to `99`, e.g. `v4.2.0-beta.04`)
+- **Current version**: **v4.1.0** (2026-12-26, stable release) · **Beta channel**: **v4.2.0-beta.05** (2027-01-01, Pre-release)
+- **Version channels**: stable `vx.y.z`; beta `vx.y.z-beta.xx` (`xx` is a two-digit sequence from `01` to `99`, e.g. `v4.2.0-beta.05`)
 - **UI languages**: Simplified Chinese / English (Settings → General → Language; restart to apply)
 - **Tech stack**: Swift / SwiftUI / AppKit · macOS 14+ · Apple Silicon (arm64) · two processes (settings host + `LSUIElement` Agent)
 - **License**: [MIT](LICENSE) · **Changelog (Chinese)**: [CHANGELOG.md](CHANGELOG.md)
@@ -43,14 +43,14 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 
 **Requirements**: macOS 14 or later, Apple Silicon (arm64). The build is ad-hoc signed and not notarized. If Gatekeeper blocks the first launch, right-click `Toolbox.app` → **Open**, or use System Settings → Privacy & Security → **Open Anyway**.
 
-### Beta channel (v4.2.0-beta.04)
+### Beta channel (v4.2.0-beta.05)
 
-**[View Beta v4.2.0-beta.04 on GitHub (Pre-release)](https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.04)**
+**[View Beta v4.2.0-beta.05 on GitHub (Pre-release)](https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.05)**
 
 | File | Purpose |
 |---|---|
-| `Toolbox-4.2.0-beta.04-macOS-arm64.zip` | **Use this to enter the beta for the first time**: unzip and move `Toolbox.app` into Applications to replace the stable app (your data and settings are kept) |
-| `Toolbox-4.2.0-beta.04.toolboxupdate.zip` | In-app or manual update for Beta 1, Beta 2 and Beta 3. Use the full app to replace an earlier local build of Beta 4. |
+| `Toolbox-4.2.0-beta.05-macOS-arm64.zip` | **Use this to enter the beta for the first time**: unzip and move `Toolbox.app` into Applications to replace the stable app (your data and settings are kept) |
+| `Toolbox-4.2.0-beta.05.toolboxupdate.zip` | In-app or manual update for Beta 1–Beta 4. Use the full app to replace an earlier local build of Beta 5. |
 | `SHA256SUMS.txt` | SHA-256 checksums |
 
 - **v4.1.0 and earlier cannot parse `x.y.z-beta.xx` versions and do not check Pre-releases**: install the full app zip manually to enter the beta channel for the first time; after a beta-aware build is installed, later beta updates work in-app.
@@ -61,6 +61,13 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 > Before the first auto-paste, enable **ToolboxAgent.app** (not `Toolbox.app`) in System Settings → Privacy & Security → Accessibility. Since v4.0.4 the helper uses a fixed `identifier "local.toolbox.agent"` designated requirement; if permission was broken, use Settings → General → Accessibility → **Repair permission…**.
 
 > **Ad-hoc signing boundary**: without an Apple Developer certificate, the main app / helper and XPC listener can only verify `identifier "local.toolbox.main"` / `"local.toolbox.agent"` (C25-06). Any locally ad-hoc-signed program with the same bundle ID can satisfy this requirement; only install releases from this project's GitHub Releases. For stronger isolation, use a fixed signing certificate or add audit-token / PID checks to local IPC.
+
+### What's new in v4.2.0-beta.05
+
+- **Visible alerts when an update check fails**: connection failures, GitHub API rate limits and other errors now show the reason in an alert with **Retry**, **Open Releases Page** and **Close** actions, instead of only updating the status line and log.
+- **Up-to-date confirmation even when the API is rate-limited**: when the GitHub API is unavailable, Toolbox falls back to the Release Atom feed, which does not consume API quota, to confirm the current version. It shows "You're on the latest version" as usual when already up to date.
+- If the releases page shows a newer version while the API is unavailable, Toolbox explicitly offers to open the releases page instead of downloading an asset that has not been verified by the API.
+- SelfTest now covers 52 checks, including Atom parsing, channel selection and manual-download prompts; see [CHANGELOG.md](CHANGELOG.md) for details.
 
 ### What's new in v4.2.0-beta.04
 

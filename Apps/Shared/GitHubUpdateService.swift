@@ -11,6 +11,16 @@ struct GitHubUpdate: Equatable {
     let size: Int
 }
 
+/// 检查更新的结果：正常走 GitHub API；API 限流或不可达时用 Release Atom 源兜底确认版本。
+enum GitHubUpdateCheckResult: Equatable {
+    /// 当前已是最新版；`viaFallback` 为 true 表示 API 失败后经发布页 Atom 源确认。
+    case upToDate(viaFallback: Bool)
+    /// API 正常，发现可自动下载的升级包。
+    case update(GitHubUpdate)
+    /// 发布页显示有更新，但 API 不可用，无法取得资产清单；需要用户手动打开发布页下载。
+    case manualUpdate(version: SemVer, tag: String, reason: String)
+}
+
 enum GitHubUpdateError: LocalizedError {
     case network(String)
     case rateLimited
@@ -118,12 +128,16 @@ enum GitHubUpdateService {
     static let repository = "sxbdgrjm/toolbox"
     static let latestReleaseURL = URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
     static let releasesListURL = URL(string: "https://api.github.com/repos/\(repository)/releases")!
+    /// Release Atom 源：不走 api.github.com，不消耗 GitHub API 匿名配额，用于 API 限流/不可达时兜底确认版本。
+    static let releasesAtomURL = URL(string: "https://github.com/\(repository)/releases.atom")!
     static let releaseDownloadPrefix = "/\(repository)/releases/download/"
     static let maxDownloadBytes = UpdatePackage.maxArchiveBytes
     /// latest Release JSON 的响应大小上限（防止异常大响应整体进内存）。
     static let maxReleaseBytes = 1024 * 1024
     /// Release 列表 JSON 的响应大小上限（Beta 通道需要读取多个 Release）。
     static let maxReleaseListBytes = 4 * 1024 * 1024
+    /// Release Atom 响应大小上限。
+    static let maxAtomBytes = 2 * 1024 * 1024
     static let maxRedirects = 5
 
     private struct ReleasePayload: Decodable {
@@ -195,6 +209,166 @@ enum GitHubUpdateService {
         let url = components?.url ?? urlWithCacheBuster(releasesListURL)
         let data = try await fetch(url: url, currentVersion: currentVersion, maxBytes: maxReleaseListBytes, session: session)
         return try parseBetaReleases(data, currentVersion: currentVersion)
+    }
+
+    /// 检查更新：优先使用 GitHub API；API 被限流或不可达时用 Release Atom 源确认是否已是最新版。
+    /// 这样即使匿名 API 配额用尽，已是最新的用户仍能看到“当前已经是最新版”，而不是只收到配额错误。
+    /// 若 Atom 源显示存在更新但 API 不可用，返回 `manualUpdate`，由界面提示打开发布页手动下载。
+    static func checkForUpdate(
+        currentVersion: String,
+        includeBeta: Bool = false,
+        session: URLSession = .shared
+    ) async throws -> GitHubUpdateCheckResult {
+        do {
+            if let update = try await latest(currentVersion: currentVersion, includeBeta: includeBeta, session: session) {
+                return .update(update)
+            }
+            return .upToDate(viaFallback: false)
+        } catch {
+            let apiError = error
+            guard shouldUseAtomFallback(apiError) else { throw apiError }
+            AppLog.warning("Update", "GitHub API 检查失败，尝试用 Release Atom 源确认版本：\(apiError.localizedDescription)")
+            let tags: [String]
+            do {
+                tags = try await fetchReleaseTagsFromAtom(currentVersion: currentVersion, session: session)
+            } catch {
+                AppLog.warning("Update", "Release Atom 兜底也失败：\(error.localizedDescription)")
+                throw apiError
+            }
+            do {
+                let result = try fallbackResult(
+                    tags: tags,
+                    currentVersion: currentVersion,
+                    includeBeta: includeBeta,
+                    reason: apiError.localizedDescription
+                )
+                switch result {
+                case .upToDate:
+                    AppLog.info("Update", "Release Atom 兜底确认：当前 v\(currentVersion) 已是最新版")
+                case .manualUpdate(let version, let tag, _):
+                    AppLog.info("Update", "Release Atom 兜底发现新版本 v\(version)（tag \(tag)），但 API 不可用，改为提示手动下载")
+                case .update:
+                    break
+                }
+                return result
+            } catch {
+                AppLog.warning("Update", "Release Atom 结果无法解析：\(error.localizedDescription)")
+                throw apiError
+            }
+        }
+    }
+
+    /// 哪些 API 错误值得尝试 Atom 兜底：限流、网络/HTTP 故障、无 Release 或响应过大；解析/版本错误不兜底。
+    static func shouldUseAtomFallback(_ error: Error) -> Bool {
+        guard let updateError = error as? GitHubUpdateError else { return false }
+        switch updateError {
+        case .rateLimited, .network, .httpStatus, .releaseTooLarge, .noRelease:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// 纯解析函数：从 Release Atom 源链接中提取本仓库的 release tag（忽略其他仓库链接与重复项）。
+    static func parseReleaseTagsFromAtom(_ data: Data) throws -> [String] {
+        let parser = XMLParser(data: data)
+        let delegate = AtomReleaseTagParser(repository: repository)
+        parser.delegate = delegate
+        parser.shouldProcessNamespaces = false
+        guard parser.parse() else {
+            throw GitHubUpdateError.invalidRelease("Release Atom 无法解析：\(parser.parserError?.localizedDescription ?? "未知错误")")
+        }
+        guard !delegate.tags.isEmpty else {
+            throw GitHubUpdateError.invalidRelease("Release Atom 中未找到版本标签")
+        }
+        return delegate.tags
+    }
+
+    /// 纯函数：根据 Atom 中的 tag 确定兜底结果。只用于 API 不可用时的“是否已是最新版”判断，
+    /// 或在确有更新时提示手动打开发布页；不用于自动下载。
+    static func fallbackResult(
+        tags: [String],
+        currentVersion: String,
+        includeBeta: Bool,
+        reason: String
+    ) throws -> GitHubUpdateCheckResult {
+        guard let current = SemVer(currentVersion) else {
+            throw GitHubUpdateError.invalidCurrentVersion
+        }
+        var sawValidVersion = false
+        var selected: (version: SemVer, tag: String)?
+        for rawTag in tags {
+            let tag = rawTag.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawVersion = versionString(fromTag: tag)
+            guard let version = SemVer(rawVersion) else { continue }
+            sawValidVersion = true
+            if !includeBeta && version.isBeta { continue }
+            guard version > current else { continue }
+            if let existing = selected, !(version > existing.version) { continue }
+            selected = (version, tag)
+        }
+        guard sawValidVersion else {
+            throw GitHubUpdateError.invalidRelease("Release Atom 未包含有效版本")
+        }
+        if let selected {
+            return .manualUpdate(version: selected.version, tag: selected.tag, reason: reason)
+        }
+        return .upToDate(viaFallback: true)
+    }
+
+    /// 从固定仓库的 Release Atom 源读取 tag；不访问 api.github.com，不消耗 API 配额。
+    private static func fetchReleaseTagsFromAtom(currentVersion: String, session: URLSession) async throws -> [String] {
+        var components = URLComponents(url: releasesAtomURL, resolvingAgainstBaseURL: false)
+        components?.queryItems = [URLQueryItem(name: "t", value: String(Int(Date().timeIntervalSince1970)))]
+        let url = components?.url ?? releasesAtomURL
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 20
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        request.setValue("application/atom+xml", forHTTPHeaderField: "Accept")
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        request.setValue("Toolbox/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+
+        let redirectGuard = GitHubRedirectGuard(policy: .releaseAPI)
+        let bytes: URLSession.AsyncBytes
+        let response: URLResponse
+        do {
+            (bytes, response) = try await session.bytes(for: request, delegate: redirectGuard)
+        } catch {
+            throw GitHubUpdateError.network(error.localizedDescription)
+        }
+        if let rejected = redirectGuard.rejectedURL {
+            throw GitHubUpdateError.untrustedRedirect(rejected.host ?? rejected.absoluteString)
+        }
+        guard let http = response as? HTTPURLResponse else {
+            throw GitHubUpdateError.network("响应格式无效")
+        }
+        guard (200...299).contains(http.statusCode) else {
+            throw GitHubUpdateError.network("发布页返回 HTTP \(http.statusCode)")
+        }
+        if http.expectedContentLength > Int64(maxAtomBytes) {
+            throw GitHubUpdateError.releaseTooLarge
+        }
+        var data = Data()
+        data.reserveCapacity(Int(min(Int64(maxAtomBytes), max(http.expectedContentLength, 64 * 1024))))
+        do {
+            for try await byte in bytes {
+                guard data.count < maxAtomBytes else { throw GitHubUpdateError.releaseTooLarge }
+                data.append(byte)
+            }
+        } catch let error as GitHubUpdateError {
+            throw error
+        } catch {
+            throw GitHubUpdateError.network(error.localizedDescription)
+        }
+        return try parseReleaseTagsFromAtom(data)
+    }
+
+    /// 发布页地址（只接受合法 SemVer tag，避免把任意文本拼进 URL）。
+    static func releasePageURL(forTag tag: String) -> URL? {
+        let trimmed = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard SemVer(versionString(fromTag: trimmed)) != nil else { return nil }
+        return URL(string: "https://github.com/\(repository)/releases/tag/\(trimmed)")
     }
 
     private static func urlWithCacheBuster(_ base: URL) -> URL {
@@ -473,5 +647,33 @@ enum GitHubUpdateService {
         } catch {
             throw GitHubUpdateError.network(error.localizedDescription)
         }
+    }
+}
+
+/// 解析 Release Atom 中的 `<link href="https://github.com/<repo>/releases/tag/<tag>">`。
+private final class AtomReleaseTagParser: NSObject, XMLParserDelegate {
+    private let linkPrefix: String
+    private(set) var tags: [String] = []
+
+    init(repository: String) {
+        self.linkPrefix = "/\(repository)/releases/tag/"
+    }
+
+    func parser(
+        _ parser: XMLParser,
+        didStartElement elementName: String,
+        namespaceURI: String?,
+        qualifiedName qName: String?,
+        attributes attributeDict: [String: String] = [:]
+    ) {
+        guard elementName == "link",
+              let href = attributeDict["href"],
+              let url = URL(string: href),
+              url.scheme?.lowercased() == "https",
+              url.host?.lowercased() == "github.com",
+              url.path.hasPrefix(linkPrefix) else { return }
+        let tag = String(url.path.dropFirst(linkPrefix.count))
+        guard !tag.isEmpty, !tag.contains("/"), !tags.contains(tag) else { return }
+        tags.append(tag)
     }
 }

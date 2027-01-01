@@ -62,33 +62,44 @@ final class UpdateController: ObservableObject {
             guard let self else { return }
             var downloadDirectory: URL?
             do {
-                guard let update = try await GitHubUpdateService.latest(
+                let result = try await GitHubUpdateService.checkForUpdate(
                     currentVersion: current,
                     includeBeta: includeBeta
-                ) else {
+                )
+                switch result {
+                case .upToDate(let viaFallback):
                     self.isCheckingGitHub = false
                     self.status = L10n.format("当前已经是最新版 v%@", current)
-                    AppLog.info("Update", "检查完成：当前 v\(current) 已是最新版（Beta 通道：\(includeBeta ? "开启" : "关闭")）")
-                    self.showAlreadyLatestAlert(currentVersion: current, includeBeta: includeBeta)
+                    AppLog.info("Update", "检查完成：当前 v\(current) 已是最新版（Beta 通道：\(includeBeta ? "开启" : "关闭")，来源：\(viaFallback ? "Release Atom 兜底" : "GitHub API")）")
+                    self.showAlreadyLatestAlert(currentVersion: current, includeBeta: includeBeta, viaFallback: viaFallback)
                     return
+                case .manualUpdate(let version, let tag, let reason):
+                    self.isCheckingGitHub = false
+                    self.status = L10n.format("发现新版本 v%@，但 GitHub API 暂时不可用，请打开发布页手动下载", version.description)
+                    AppLog.warning("Update", "Release Atom 兜底发现新版本 v\(version)（tag \(tag)），但 GitHub API 不可用：\(reason)")
+                    self.showManualUpdateAlert(version: version.description, tag: tag, reason: reason)
+                    return
+                case .update(let update):
+                    self.status = L10n.format("发现 v%@，正在下载升级包…", update.version.description)
+                    AppLog.info("Update", "发现新版本 v\(update.version.description)（tag v\(update.tag)，资产 \(update.assetName)）")
+                    let directory = FileManager.default.temporaryDirectory
+                        .appendingPathComponent("toolbox-github-update-\(UUID().uuidString)", isDirectory: true)
+                    downloadDirectory = directory
+                    AppLog.info("Update", "开始下载升级包 v\(update.version.description)（\(update.assetName)）")
+                    let fileURL = try await GitHubUpdateService.download(update, to: directory)
+                    let downloadedBytes = (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? NSNumber)?.int64Value ?? 0
+                    AppLog.info("Update", "升级包下载完成：\(fileURL.lastPathComponent)（\(downloadedBytes) 字节），准备校验")
+                    self.isCheckingGitHub = false
+                    // C27-01：临时目录生命周期交给 importPackage 的后台 Task；这里不能再提前删除。
+                    self.importPackage(from: fileURL, cleanupDirectory: directory)
+                    downloadDirectory = nil
                 }
-                self.status = L10n.format("发现 v%@，正在下载升级包…", update.version.description)
-                AppLog.info("Update", "发现新版本 v\(update.version.description)（tag v\(update.tag)，资产 \(update.assetName)）")
-                let directory = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("toolbox-github-update-\(UUID().uuidString)", isDirectory: true)
-                downloadDirectory = directory
-                AppLog.info("Update", "开始下载升级包 v\(update.version.description)（\(update.assetName)）")
-                let fileURL = try await GitHubUpdateService.download(update, to: directory)
-                let downloadedBytes = (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? NSNumber)?.int64Value ?? 0
-                AppLog.info("Update", "升级包下载完成：\(fileURL.lastPathComponent)（\(downloadedBytes) 字节），准备校验")
-                self.isCheckingGitHub = false
-                // C27-01：临时目录生命周期交给 importPackage 的后台 Task；这里不能再提前删除。
-                self.importPackage(from: fileURL, cleanupDirectory: directory)
-                downloadDirectory = nil
             } catch {
                 self.isCheckingGitHub = false
                 self.status = L10n.format("检查 GitHub 更新失败：%@", error.localizedDescription)
                 AppLog.error("Update", "检查 GitHub 更新失败（\(type(of: error))）：\(error.localizedDescription)")
+                // 连接失败/API 异常必须给出可见提示，不能只更新底部状态。
+                self.showCheckFailedAlert(error)
             }
             if let downloadDirectory {
                 try? FileManager.default.removeItem(at: downloadDirectory)
@@ -235,15 +246,57 @@ final class UpdateController: ObservableObject {
     }
 
     /// 检查完成后给出明确的“当前已经是最新版”提示，而不只是底部一行小字。
-    private func showAlreadyLatestAlert(currentVersion: String, includeBeta: Bool) {
+    private func showAlreadyLatestAlert(currentVersion: String, includeBeta: Bool, viaFallback: Bool = false) {
         let alert = NSAlert()
         alert.messageText = "当前已经是最新版"
-        alert.informativeText = includeBeta
+        var text = includeBeta
             ? L10n.format("工具箱 v%@ 当前已经是最新版（已包含测试版）。", currentVersion)
             : L10n.format("工具箱 v%@ 当前已经是最新版。", currentVersion)
+        if viaFallback {
+            text += "\n" + L10n.t("GitHub API 暂时不可用，已通过发布页确认版本。")
+        }
+        alert.informativeText = text
         alert.addButton(withTitle: "好")
         alert.alertStyle = .informational
         alert.runModal()
+    }
+
+    /// 检查失败必须弹窗提示；可重试或打开发布页手动下载。
+    private func showCheckFailedAlert(_ error: Error) {
+        let alert = NSAlert()
+        alert.messageText = "检查 GitHub 更新失败"
+        alert.informativeText = L10n.format("%@\n\n请检查网络连接或代理后重试；也可以打开发布页手动下载升级包。", error.localizedDescription)
+        alert.addButton(withTitle: "重试")
+        alert.addButton(withTitle: "打开发布页")
+        alert.addButton(withTitle: "关闭")
+        alert.alertStyle = .warning
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            checkGitHubUpdate()
+        case .alertSecondButtonReturn:
+            openReleasesPage()
+        default:
+            break
+        }
+    }
+
+    /// API 限流/不可达，但发布页显示有更新：明确提示手动下载，不自动下载未经 API 校验的资产。
+    private func showManualUpdateAlert(version: String, tag: String, reason: String) {
+        let alert = NSAlert()
+        alert.messageText = L10n.format("发现新版本 v%@", version)
+        alert.informativeText = L10n.format("GitHub API 暂时不可用，无法自动下载升级包。请打开发布页手动下载，或稍后重试。\n\n原因：%@", reason)
+        alert.addButton(withTitle: "打开发布页")
+        alert.addButton(withTitle: "关闭")
+        alert.alertStyle = .informational
+        if alert.runModal() == .alertFirstButtonReturn {
+            openReleasesPage(tag: tag)
+        }
+    }
+
+    private func openReleasesPage(tag: String? = nil) {
+        let url = tag.flatMap { GitHubUpdateService.releasePageURL(forTag: $0) }
+            ?? URL(string: "https://github.com/\(GitHubUpdateService.repository)/releases")
+        if let url { NSWorkspace.shared.open(url) }
     }
 
     private enum InstallChoice {
