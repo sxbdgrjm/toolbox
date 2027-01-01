@@ -167,6 +167,14 @@ enum SelfTest {
               plan?.render(values: ["X": "{{time}}"], clipboard: "{{date}}") == "{{time}} {{time}} {{date}} {{other}}" &&
               plan?.render(values: ["X": "x"], clipboard: nil) == nil &&
               plan?.render(values: ["X": "x"], clipboard: String(repeating: "a", count: 1_048_576)) == nil)
+        check("unit conversion", ConversionKind.length.convert(1, from: 3, to: 0) == 1000 &&
+              ConversionKind.temperature.convert(32, from: 1, to: 0) == 0 &&
+              ConversionKind.temperature.convert(0, from: 0, to: 1) == 32 &&
+              ConversionKind.data.convert(1, from: 3, to: 1) == 1_048_576 &&
+              ConversionKind.length.convert(.infinity, from: 1, to: 0) == nil)
+        let recent = CalculationHistory()
+        for n in 1...51 { recent.append(.init(expression: String(n), result: String(n))) }
+        check("calculator history", recent.entries.count == 50 && recent.entries.first?.expression == "2")
         check("calculator percentage", testCalculatorPercentage())
         check("height migration", testHeightMigration())
         check("export excludes key", testExportExcludesKey())
@@ -525,6 +533,8 @@ enum SelfTest {
             return nil
         }
         let cases: [(String, Double)] = [
+            ("sin(π/2)+cos(0)", 2), ("sqrt(9)+ln(e)+log(100)", 6),
+            ("2^3^2", 512), ("-2^2", -4), ("2^-2", 0.25),
             ("50%", 0.5),
             ("200+10%", 220),
             ("200-10%", 180),
@@ -540,6 +550,9 @@ enum SelfTest {
                 ok = false
                 print("[selftest] calc \(expression): \(actual) expected \(expected) -> FAIL")
             }
+        }
+        for invalid in ["ln(0)", "sqrt(-1)", "tan(π/2)", "2^", String(repeating: "2^", count: 100) + "1"] {
+            if value(invalid) != nil { ok = false }
         }
         print("[selftest] calc percentage -> \(ok ? "OK" : "FAIL")")
         return ok

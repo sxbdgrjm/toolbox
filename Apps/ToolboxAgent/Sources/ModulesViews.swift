@@ -9,54 +9,99 @@ struct CalculatorView: View {
 
     @State private var expression = ""
     @State private var result = ""
-    @State private var history: [CalcHistoryEntry] = []
+    @ObservedObject var history: CalculationHistory
+    @State private var mode: Mode = .normal
+    private enum Mode: String, CaseIterable {
+        case normal = "标准", science = "科学", units = "换算", recent = "历史"
+    }
     @State private var evaluationToken = 0
     @FocusState private var focused: Bool
 
-    private let maxHistory = 6
-
-    private let keys: [[String]] = [
-        ["C", "⌫", "(", ")"],
-        ["7", "8", "9", "÷"],
-        ["4", "5", "6", "×"],
-        ["1", "2", "3", "−"],
-        ["0", ".", "%", "+"],
-    ]
+    private var keys: [[String]] {
+        mode == .science ? [
+            ["sin(", "cos(", "tan(", "π", "⌫"],
+            ["sqrt(", "ln(", "log(", "^", "C"],
+            ["7", "8", "9", "(", ")"],
+            ["4", "5", "6", "×", "÷"],
+            ["1", "2", "3", "+", "−"],
+            ["0", ".", "%", "e", "="]
+        ] : [
+            ["C", "⌫", "(", ")", "÷"],
+            ["7", "8", "9", "%", "×"],
+            ["4", "5", "6", "±", "−"],
+            ["1", "2", "3", ".", "+"],
+            ["0", "="]
+        ]
+    }
 
     private let operators: Set<String> = ["÷", "×", "−", "+", "%"]
 
     var body: some View {
-        VStack(spacing: 10) {
-            display
-
-            VStack(spacing: 6) {
-                ForEach(keys, id: \.self) { row in
-                    HStack(spacing: 6) {
-                        ForEach(row, id: \.self) { key in
-                            CalcKey(
-                                label: key,
-                                theme: theme,
-                                kind: operators.contains(key) ? .operator : .digit,
-                                action: { tap(key) }
-                            )
-                        }
-                    }
+        VStack(spacing: 8) {
+            Picker("", selection: $mode) {
+                ForEach(Mode.allCases, id: \.self) { item in
+                    Text(item.rawValue).tag(item)
                 }
-                CalcKey(label: "=", theme: theme, kind: .equals, action: { tap("=") })
+            }.labelsHidden().pickerStyle(.segmented)
+            if mode == .units {
+                UnitConverterView(theme: theme)
+            } else if mode == .recent {
+                historyList
+            } else {
+                ScrollView {
+                    VStack(spacing: 6) {
+                        display
+                        ForEach(keys, id: \.self) { row in
+                            HStack(spacing: 6) {
+                                ForEach(row, id: \.self) { key in
+                                    CalcKey(label: key, theme: theme,
+                                            kind: key == "=" ? .equals : operators.contains(key) ? .operator : .digit,
+                                            action: { tap(key) })
+                                }
+                            }
+                        }
+                        if mode == .science {
+                            Text("三角函数使用弧度 · log 为常用对数")
+                                .font(.caption).foregroundStyle(theme.secondaryText)
+                        }
+                    }.padding(.bottom, 6)
+                }
+                .scrollBounceBehavior(.basedOnSize)
             }
-
-            Text("支持 + − × ÷ %（百分比）与括号 · 全部本地运算")
-                .font(.system(size: 9.5, design: theme.fontDesign))
-                .foregroundStyle(theme.tertiaryText)
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 10)
-        .padding(.bottom, 10)
+        .padding(.horizontal, 14).padding(.top, 8)
         .frame(maxHeight: .infinity, alignment: .top)
         .onAppear {
             onBecomeKey()
-            DispatchQueue.main.async {
-                focused = true
+            DispatchQueue.main.async { focused = true }
+        }
+    }
+
+    private var historyList: some View {
+        VStack {
+            HStack {
+                Text("本次运行 · 最多 50 条").font(.caption).foregroundStyle(theme.secondaryText)
+                Spacer()
+                Button("清空") { history.entries.removeAll() }.disabled(history.entries.isEmpty)
+            }
+            ScrollView {
+                LazyVStack {
+                    ForEach(history.entries.reversed()) { entry in
+                        Button {
+                            expression = entry.expression
+                            result = entry.result
+                            mode = .normal
+                            focused = true
+                        } label: {
+                            HStack {
+                                Text(verbatim: entry.expression).lineLimit(1).foregroundStyle(theme.secondaryText)
+                                Spacer()
+                                Text(verbatim: entry.result).foregroundStyle(theme.primaryText)
+                            }
+                            .font(.body.monospaced()).padding(10).cardSurface(theme, radius: 9)
+                        }.buttonStyle(.plain)
+                    }
+                }
             }
         }
     }
@@ -86,25 +131,6 @@ struct CalculatorView: View {
                 }
                 .help("点击复制结果")
 
-            if !history.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 5) {
-                        ForEach(history.suffix(5)) { entry in
-                            Button(entry.text) {
-                                expression = entry.expression
-                                focused = true
-                            }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 9.5, design: .monospaced))
-                            .foregroundStyle(theme.tertiaryText)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(theme.chipBackground))
-                        }
-                    }
-                }
-                .frame(height: 18)
-            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -128,6 +154,8 @@ struct CalculatorView: View {
             evaluationToken &+= 1
         case "⌫":
             if !expression.isEmpty { expression.removeLast() }
+        case "±":
+            if !expression.isEmpty { expression = "-(" + expression + ")" }
         case "=":
             evaluate()
         case "×": expression.append("×")
@@ -145,7 +173,7 @@ struct CalculatorView: View {
         // 求值放到后台：超长输入 / 深括号不会卡住主线程，也不会在 UI 线程上栈溢出。
         Task { @MainActor in
             let outcome = await Calc.evaluateAsync(snapshot)
-            guard token == evaluationToken else { return }
+            guard token == evaluationToken, snapshot == self.expression else { return }
             apply(outcome, expression: snapshot)
         }
     }
@@ -155,9 +183,6 @@ struct CalculatorView: View {
         case .value(let value):
             result = Calc.format(value)
             history.append(CalcHistoryEntry(expression: expression, result: result))
-            if history.count > maxHistory {
-                history.removeFirst(history.count - maxHistory)
-            }
         case .error(let message):
             result = message
         }
@@ -165,12 +190,20 @@ struct CalculatorView: View {
 }
 
 /// 计算器历史项：用独立 UUID 作为 `ForEach` 身份，重复计算同一算式也不会产生重复 ID。
-private struct CalcHistoryEntry: Identifiable, Equatable {
+final class CalculationHistory: ObservableObject {
+    @Published var entries: [CalcHistoryEntry] = []
+    func append(_ entry: CalcHistoryEntry) {
+        entries.append(entry)
+        if entries.count > 50 { entries.removeFirst() }
+    }
+}
+
+struct CalcHistoryEntry: Identifiable, Equatable {
     let id = UUID()
     let expression: String
     let result: String
 
-    var text: String { "\(expression) = \(result)" }
+
 }
 
 private struct CalcKey: View {
@@ -320,24 +353,45 @@ enum Calc {
             guard nestingDepth <= maxNestingDepth else { throw CalcError.tooDeep }
             skipWhitespace()
             guard let char = peek() else { throw CalcError.invalid }
-            if char == "(" {
-                advance()
-                let inner = try expression()
-                skipWhitespace()
-                guard peek() == ")" else { throw CalcError.invalid }
-                advance()
-                return (inner, false)
-            }
-            if char == "-" {
+            if char == "-" || char == "+" {
                 advance()
                 let rhs = try primary()
-                return (-rhs.value, rhs.isPercent)
+                return (char == "-" ? -rhs.value : rhs.value, rhs.isPercent)
             }
-            if char == "+" {
+            var value: Double
+            if char == "π" || char == "e" {
+                value = char == "π" ? .pi : exp(1)
                 advance()
-                return try primary()
+            } else if char == "(" || char.isLetter {
+                var name = ""
+                while index < source.endIndex, source[index].isLetter {
+                    name.append(source[index]); advance()
+                }
+                guard peek() == "(" else { throw CalcError.invalid }
+                advance()
+                let argument = try expression()
+                guard peek() == ")" else { throw CalcError.invalid }
+                advance()
+                switch name {
+                case "": value = argument
+                case "sin": value = sin(argument)
+                case "cos": value = cos(argument)
+                case "tan" where abs(cos(argument)) > 1e-14: value = tan(argument)
+                case "sqrt" where argument >= 0: value = sqrt(argument)
+                case "log" where argument > 0: value = log10(argument)
+                case "ln" where argument > 0: value = log(argument)
+                default: throw CalcError.invalid
+                }
+            } else {
+                guard let parsed = number() else { throw CalcError.invalid }
+                value = parsed
             }
-            guard var value = number() else { throw CalcError.invalid }
+            if peek() == "^" {
+                advance()
+                let exponent = try primary()
+                value = pow(value, exponent.value)
+            }
+            guard value.isFinite else { throw CalcError.invalid }
             var isPercent = false
             skipWhitespace()
             if peek() == "%" {
@@ -408,7 +462,7 @@ enum Calc {
         if value == value.rounded(), abs(value) < 1e15 {
             return String(Int64(value))
         }
-        return String(format: "%.8g", value)
+        return String(format: "%.12g", value)
     }
 }
 

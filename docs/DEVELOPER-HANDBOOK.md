@@ -291,3 +291,7 @@ HomeLayout 在 ModuleCatalog.swift 定义。共享偏好 module.home.order、pin
 ### 动态模板
 
 TextTemplate.isDynamic 缺省为 false，旧数据保持字面语义。TemplatePlan 单次展开 {{date}}、{{time}}、{{input:姓名}} 与 {{clipboard}}，最多 256 个变量，原文与结果各限 1 MiB。字段按名称去重。只有确认后才读剪贴板，填充值不写入模板或日志，沿用 PasteService。
+
+### 计算器
+
+Calc 仍用受限递归下降，幂右结合，三角函数以弧度计算，ln、log 分别为自然和常用对数。ConversionKind 统一处理线性换算和温度偏移。CalculationHistory 归 PanelModel 持有，仅留在内存，不随收起丢失。

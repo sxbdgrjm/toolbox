@@ -7,6 +7,7 @@ import SwiftUI
 // MARK: - 状态
 
 final class PanelModel: ObservableObject {
+    let calculationHistory = CalculationHistory()
     @Published var accessibilityGranted: Bool = false
     @Published var statusText: String?
     @Published var hasAPIKey: Bool = false

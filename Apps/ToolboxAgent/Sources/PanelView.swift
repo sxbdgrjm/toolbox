@@ -737,7 +737,7 @@ struct ExpandedView: View {
         case .launcher:
             return L10n.format("%lld 个启动项", launcherStore.entries.count)
         case .calculator:
-            return "本地运算"
+            return "计算与换算"
         case .timer:
             return "秒表 · 倒计时"
         case .alarm:
@@ -767,7 +767,7 @@ struct ExpandedView: View {
                 onShow: actions.showPanel
             )
         case .calculator:
-            CalculatorView(theme: theme, onBecomeKey: actions.becomeKey)
+            CalculatorView(theme: theme, onBecomeKey: actions.becomeKey, history: model.calculationHistory)
         case .timer:
             TimerView(theme: theme, onBecomeKey: actions.becomeKey)
         case .alarm:
@@ -792,7 +792,7 @@ struct ExpandedView: View {
         switch model.activeModule {
         case .paste: return "拖动标题移动 · 点「粘贴」插入模板"
         case .launcher: return "拖动标题移动 · 点条目打开"
-        case .calculator: return "拖动标题移动 · 支持 + − × ÷ 与百分比"
+        case .calculator: return "点击结果复制 · 选择历史记录回填算式"
         case .timer: return "拖动标题移动 · 面板收起后继续计时"
         case .alarm: return "拖动标题移动 · 到点从右上角滑入提醒"
         case .ai: return "Enter 发送 · ⇧Enter 换行"
