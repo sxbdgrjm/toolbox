@@ -275,3 +275,11 @@ PanelView 点击插件卡片
 - 跨进程事件统一登记到 `SharedKeys`；
 - 不在视图 `body` 里做 Keychain / 磁盘重活，用缓存 + 通知刷新；
 - 安全相关（shell、密钥、剪贴板）必须显式提示与降级。
+
+## Beta 4 开发说明
+
+[本轮开发与验证记录](BETA4.md)
+
+### 设置导航
+
+SettingsView.Page 负责导航。新增设置需在 Page、侧栏图标及内容分支中注册。表单状态由外层 SettingsView 保持，切页仅重置滚动位置。MainPreview 用隔离环境逐页出图。

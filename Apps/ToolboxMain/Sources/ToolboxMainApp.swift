@@ -14,6 +14,7 @@ struct ToolboxMainApp: App {
         Window(LocalizedStringKey(L10n.t("工具箱设置")), id: "settings") {
             SettingsView()
         }
+        .defaultSize(width: 810, height: 660)
         .windowResizability(.contentSize)
         .commands {
             CommandGroup(replacing: .newItem) {}
@@ -416,7 +417,25 @@ final class PanelStateTracker: ObservableObject {
 }
 
 struct SettingsView: View {
-    /// 预览渲染用：临时放大窗口高度以一次截出全部设置分区；正式运行保持 nil。
+    enum Page: String, CaseIterable {
+        case general = "通用", home = "首页布局", appearance = "外观", ai = "AI 助手"
+        case plugins = "插件", data = "数据与启动", updates = "版本管理", logs = "诊断日志"
+
+        var symbol: String {
+            switch self {
+            case .general: return "gearshape"
+            case .home: return "square.grid.2x2"
+            case .appearance: return "paintpalette"
+            case .ai: return "sparkles"
+            case .plugins: return "puzzlepiece.extension"
+            case .data: return "externaldrive"
+            case .updates: return "arrow.triangle.2.circlepath"
+            case .logs: return "waveform.path.ecg"
+            }
+        }
+    }
+
+    @State var page: Page = .general
     var previewHeight: CGFloat? = nil
 
     @Environment(\.openWindow) private var openWindow
@@ -478,16 +497,45 @@ struct SettingsView: View {
     private var accent: Color { Color(hexString: accentHex) }
 
     var body: some View {
-        ZStack {
-            canvas
-
+        HStack(spacing: 0) {
+            sidebar
+            Divider()
             VStack(spacing: 0) {
-                header
-                scrollBody
+                HStack {
+                    Text(page.rawValue).font(.system(size: 22, weight: .bold))
+                    Spacer()
+                    panelStatusBadge
+                }
+                .padding(.horizontal, 26).padding(.vertical, 21)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        switch page {
+                        case .general:
+                            panelSection
+                            languageSection
+                            permissionSection
+                        case .home: moduleSection
+                        case .appearance:
+                            themeSection
+                            appearanceSection
+                            if themeKind == .custom { customSection }
+                        case .plugins: pluginSection
+                        case .ai: aiSection
+                        case .data: dataSection
+                        case .updates: versionSection
+                        case .logs: logSection
+                        }
+                    }
+                    .padding(.horizontal, 26).padding(.bottom, 24)
+                }
+                .id(page)
                 footer
             }
+            .background(palette.canvasTop)
         }
-        .frame(width: 560, height: previewHeight ?? 680)
+        .frame(minWidth: 772, idealWidth: 810, maxWidth: 1060,
+               minHeight: 520, idealHeight: previewHeight ?? 660, maxHeight: 1000)
+        .onChange(of: page) { _, _ in statusText = "" }
         .onAppear {
             if !MainPreview.isRendering {
                 MainAppDelegate.openSettingsWindow = { [openWindow] in openWindow(id: "settings") }
@@ -528,97 +576,45 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: 画布
-
-    private var canvas: some View {
-        ZStack {
-            LinearGradient(
-                colors: [palette.canvasTop, palette.canvasBottom],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            RadialGradient(
-                colors: [accent.opacity(colorScheme == .dark ? 0.16 : 0.10), Color.clear],
-                center: UnitPoint(x: 0.10, y: 0.0),
-                startRadius: 8,
-                endRadius: 420
-            )
-            RadialGradient(
-                colors: [Color(hex: 0x8B5CF6).opacity(colorScheme == .dark ? 0.10 : 0.055), Color.clear],
-                center: UnitPoint(x: 0.95, y: 0.55),
-                startRadius: 8,
-                endRadius: 360
-            )
-        }
-        .ignoresSafeArea()
-    }
-
-    // MARK: 头部
-
-    private var header: some View {
-        HStack(spacing: 13) {
-            logo
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 7) {
-                    Text("工具箱")
-                        .font(.system(size: 20, weight: .bold))
-                    Text("v\(update.currentVersion)")
-                        .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(palette.fieldFill))
-                        .overlay(Capsule().strokeBorder(palette.fieldStroke, lineWidth: 0.75))
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 9) {
+                Image(nsImage: NSApplication.shared.applicationIconImage)
+                    .resizable().frame(width: 40, height: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("工具箱").font(.system(size: 16, weight: .bold))
+                    Text(verbatim: "v" + update.currentVersion)
+                        .font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
                 }
-                Text("模块 · 主题 · 悬浮窗")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
             }
-
-            Spacer(minLength: 12)
-
-            panelStatusBadge
+            .padding(.leading, 5).padding(.bottom, 19)
+            ForEach(Page.allCases, id: \.self) { item in
+                if item == .ai || item == .data {
+                    Divider().padding(.vertical, 9).padding(.horizontal, 10)
+                }
+                Button {
+                    page = item
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: item.symbol)
+                            .frame(width: 19).foregroundStyle(page == item ? Color.accentColor : .secondary)
+                        Text(item.rawValue)
+                        Spacer(minLength: 0)
+                    }
+                    .font(.system(size: 13, weight: page == item ? .semibold : .regular))
+                    .padding(.horizontal, 12).frame(height: 36)
+                    .background(page == item ? Color.accentColor.opacity(0.14) : .clear,
+                                in: RoundedRectangle(cornerRadius: 8))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(page == item ? .isSelected : [])
+            }
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 22)
-        .padding(.top, 18)
-        .padding(.bottom, 16)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(palette.divider)
-                .frame(height: 0.5)
-        }
-    }
-
-    private var logo: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [accent, accent.opacity(0.70)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.42), Color.white.opacity(0.02)],
-                        startPoint: .topLeading,
-                        endPoint: .center
-                    )
-                )
-            Image(systemName: "square.grid.2x2.fill")
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(.white)
-                .shadow(color: .black.opacity(0.16), radius: 1.5, x: 0, y: 1)
-        }
-        .frame(width: 48, height: 48)
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.28), lineWidth: 0.75)
-        )
-        .shadow(color: accent.opacity(0.30), radius: 10, x: 0, y: 4)
+        .padding(.horizontal, 13).padding(.vertical, 20)
+        .frame(width: 190)
+        .background(.regularMaterial)
     }
 
     private var panelStatusBadge: some View {
@@ -642,33 +638,6 @@ struct SettingsView: View {
         .background(Capsule().fill(palette.fieldFill))
         .overlay(Capsule().strokeBorder(palette.fieldStroke, lineWidth: 0.75))
         .animation(.easeInOut(duration: 0.2), value: visible)
-    }
-
-    // MARK: 滚动内容
-
-    private var scrollBody: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                themeSection
-                if themeKind == .custom {
-                    customSection
-                }
-                appearanceSection
-                moduleSection
-                pluginSection
-                versionSection
-                logSection
-                panelSection
-                aiSection
-                permissionSection
-                languageSection
-                dataSection
-            }
-            .padding(.horizontal, 22)
-            .padding(.top, 18)
-            .padding(.bottom, 22)
-        }
-        .scrollIndicators(.automatic)
     }
 
     // MARK: 主题
@@ -1092,15 +1061,6 @@ struct SettingsView: View {
                     Spacer(minLength: 0)
                 }
 
-                HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: "accessibility")
-                        .font(.system(size: 10))
-                        .padding(.top, 1)
-                    Text("自动粘贴需要 macOS 辅助功能权限；首次使用会在悬浮窗内提示，按提示授权即可。")
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .font(.system(size: 10.5))
-                .foregroundStyle(.secondary)
             }
         }
     }

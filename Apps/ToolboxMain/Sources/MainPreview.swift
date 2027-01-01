@@ -33,11 +33,13 @@ enum MainPreview {
         }
         resetPreviewDefaults(themeKind: "frosted")
         let normal = render(name: "preview-settings.png", height: 680)
-        let long = render(name: "preview-settings-long.png", height: 1400)
+        let pages = SettingsView.Page.allCases.dropFirst().map { page in
+            render(name: "preview-settings-\(String(describing: page)).png", height: 660, page: page)
+        }
 
         resetPreviewDefaults(themeKind: "custom")
-        let custom = render(name: "preview-settings-custom.png", height: 1400)
-        return normal && long && custom
+        let custom = render(name: "preview-settings-custom.png", height: 940, page: .appearance)
+        return normal && pages.allSatisfy { $0 } && custom
     }
 
     private static func resetPreviewDefaults(themeKind: String) {
@@ -49,11 +51,11 @@ enum MainPreview {
     }
 
     @MainActor
-    private static func render(name: String, height: CGFloat) -> Bool {
-        let size = CGSize(width: 560, height: height)
+    private static func render(name: String, height: CGFloat, page: SettingsView.Page = .general) -> Bool {
+        let size = CGSize(width: 810, height: height)
         let content = ZStack {
             Color(white: 0.80)
-            SettingsView(previewHeight: height)
+            SettingsView(page: page, previewHeight: height)
                 .frame(width: size.width, height: size.height)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .shadow(color: .black.opacity(0.22), radius: 20, y: 10)

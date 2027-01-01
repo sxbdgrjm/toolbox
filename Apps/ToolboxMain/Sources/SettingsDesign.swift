@@ -111,10 +111,10 @@ struct SettingsSectionCard<Content: View>: View {
                 )
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 14, weight: .semibold))
                     if !subtitle.isEmpty {
                         Text(subtitle)
-                            .font(.system(size: 10.5))
+                            .font(.system(size: 11.5))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -123,22 +123,9 @@ struct SettingsSectionCard<Content: View>: View {
 
             content
         }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [palette.cardTop, palette.cardBottom],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .shadow(color: palette.cardShadow, radius: 12, x: 0, y: 4)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(palette.cardStroke, lineWidth: 0.75)
-        )
+        .padding(18)
+        .background(palette.cardTop, in: RoundedRectangle(cornerRadius: 13))
+        .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(palette.cardStroke, lineWidth: 1))
     }
 }
 
