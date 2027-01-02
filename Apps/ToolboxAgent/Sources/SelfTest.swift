@@ -3860,7 +3860,13 @@ enum SelfTest {
               rows[2].detail.contains("cancelled=true"),
               let id = rows[0].detail.split(separator: " ").first(where: { $0.hasPrefix("id=") }) else { return false }
         let matches = LogEntry.filter(rows, level: .error, query: String(id.dropFirst(3)))
-        return LogEntry.copyText(matches) == rows[0].line
+        // 三位数字搜索除 HTTP 状态码外，还应匹配请求编号与退出码；耗时仍不参与。
+        let synthetic = LogEntry.parse("2027-01-02 12:00:00.000 [ERROR] [Detail] op=plugin.shell id=208BF1D2-BAE http=200 exit=127 ms=429 result=failed timeout=false cancelled=false")
+        let numericSearchOK = LogEntry.filter(synthetic, level: nil, query: "208").count == 1
+            && LogEntry.filter(synthetic, level: nil, query: "127").count == 1
+            && LogEntry.filter(synthetic, level: nil, query: "429").isEmpty
+        return numericSearchOK
+            && LogEntry.copyText(matches) == rows[0].line
             && LogEntry.filter(rows, level: nil, query: "429").count == 1
             && LogEntry.filter(rows, level: .info, query: "429").isEmpty
             && LogEntry.filter(rows, level: .warning, query: " AI.Chat ").count == 1

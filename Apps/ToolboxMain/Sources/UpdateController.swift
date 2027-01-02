@@ -311,12 +311,12 @@ final class UpdateController: ObservableObject {
         var lines = ["v\(plan.currentVersion) → v\(plan.newVersion)"]
         if !plan.notes.isEmpty { lines.append(plan.notes) }
         var counts: [String] = []
-        if plan.fileCount > 0 { counts.append("核心文件 \(plan.fileCount)") }
-        if plan.pluginCount > 0 { counts.append("插件 \(plan.pluginCount)") }
-        if plan.removePluginCount > 0 { counts.append("移除插件 \(plan.removePluginCount)") }
-        if plan.migrationCount > 0 { counts.append("数据迁移 \(plan.migrationCount)") }
+        if plan.fileCount > 0 { counts.append(L10n.format("核心文件 %lld", plan.fileCount)) }
+        if plan.pluginCount > 0 { counts.append(L10n.format("插件 %lld", plan.pluginCount)) }
+        if plan.removePluginCount > 0 { counts.append(L10n.format("移除插件 %lld", plan.removePluginCount)) }
+        if plan.migrationCount > 0 { counts.append(L10n.format("数据迁移 %lld", plan.migrationCount)) }
         if !counts.isEmpty { lines.append(counts.joined(separator: " · ")) }
-        lines.append(plan.isMajor ? "不可回滚" : "可回滚到 v\(plan.currentVersion)")
+        lines.append(plan.isMajor ? L10n.t("不可回滚") : L10n.format("可回滚到 v%@", plan.currentVersion))
         alert.informativeText = lines.joined(separator: "\n")
         alert.addButton(withTitle: "安装并重启")
         alert.addButton(withTitle: "仅安装")

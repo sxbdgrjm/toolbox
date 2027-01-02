@@ -34,7 +34,16 @@ enum MainPreview {
         resetPreviewDefaults(themeKind: "frosted")
         if L10n.effectiveLanguage == .en {
             let required = SettingsView.Page.allCases.map(\.rawValue) + ["已同步最新 AI 配置", "系统登录项：已生效", "基础设置", "功能扩展", "系统与维护"]
-            guard required.allSatisfy({ L10n.t($0) != $0 }) else {
+            // 版本管理页的状态/确认弹窗不走预览画面，单独核对英文键，避免再次出现中文状态。
+            let updateKeys = [
+                "正在校验升级包…", "正在安装 v%@ 并重新签名…", "已安装 v%@，正在重启…",
+                "已安装 v%@，重启失败；请手动退出后重新打开", "已安装 v%@，重启后生效",
+                "正在回滚到 v%@…", "已回滚到 v%@，正在重启…",
+                "已回滚到 v%@，重启失败；请手动退出后重新打开", "已回滚到 v%@，重启后生效",
+                "核心文件 %lld", "插件 %lld", "移除插件 %lld", "数据迁移 %lld", "退出码",
+            ]
+            guard required.allSatisfy({ L10n.t($0) != $0 }),
+                  updateKeys.allSatisfy({ L10n.t($0) != $0 }) else {
                 print("[preview] missing English settings translation")
                 return false
             }

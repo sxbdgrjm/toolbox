@@ -174,7 +174,10 @@ enum Keychain {
         let trace = AppLog.trace(.keyGet)
         defer { trace?.finish() }
         let result = getValue(account: account)
+        // 未配置 Key 是正常状态（本机 endpoint 或测试连接空字段），记为 missing/INFO，
+        // 不能每次请求都产生一条 keychain.get 失败的错误日志。
         trace?.success = result != nil
+        trace?.missing = result == nil
         return result
     }
 

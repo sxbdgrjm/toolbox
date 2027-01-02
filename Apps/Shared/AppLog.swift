@@ -294,7 +294,10 @@ struct LogEntry: Identifiable {
         let http = term.count == 3 && term.allSatisfy(\.isNumber)
         return rows.filter { row in
             guard level == nil || row.level == level else { return false }
-            if http { return row.detail.contains("http=\(term)") || row.detail.contains("HTTP \(term)") }
+            if http {
+                return row.detail.contains("http=\(term)") || row.detail.contains("HTTP \(term)")
+                    || row.detail.contains("exit=\(term)") || row.detail.contains("id=\(term)")
+            }
             return term.isEmpty || row.detail.localizedCaseInsensitiveContains(term)
         }
     }

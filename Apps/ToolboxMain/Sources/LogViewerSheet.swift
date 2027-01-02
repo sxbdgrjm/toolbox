@@ -119,7 +119,7 @@ struct DiagnosticLogView: View {
                         .help("在 Finder 中显示").accessibilityLabel("在 Finder 中显示")
                     Button { confirmClear = true } label: { Image(systemName: "trash") }
                         .buttonStyle(.bordered)
-                        .help("清空日志").accessibilityLabel("清空日志").disabled(entries.isEmpty)
+                        .help("清空日志").accessibilityLabel("清空日志").disabled(entries.isEmpty && AppLog.totalBytes() == 0)
                     Spacer(minLength: 2)
                     Text(status.isEmpty ? "仅本机 · 512 KB 轮转" : status)
                         .font(.callout).foregroundStyle(.secondary).lineLimit(1)

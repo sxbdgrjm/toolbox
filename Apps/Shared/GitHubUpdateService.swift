@@ -195,20 +195,38 @@ enum GitHubUpdateService {
         }
         // GitHub 的 releases/latest 可能被 CDN 短暂缓存；带一个时间戳绕过缓存，
         // 保证刚发布的版本能立即被检查到。
+        let trace = AppLog.trace(.githubAPI)
+        defer { trace?.finish() }
         let url = urlWithCacheBuster(latestReleaseURL)
-        let data = try await fetch(url: url, currentVersion: currentVersion, maxBytes: maxReleaseBytes, session: session)
-        return try parseLatestRelease(data, currentVersion: currentVersion)
+        do {
+            let data = try await fetch(url: url, currentVersion: currentVersion, maxBytes: maxReleaseBytes, session: session, trace: trace)
+            let update = try parseLatestRelease(data, currentVersion: currentVersion)
+            trace?.success = true
+            return update
+        } catch {
+            trace?.record(error)
+            throw error
+        }
     }
 
     private static func latestIncludingBeta(currentVersion: String, session: URLSession) async throws -> GitHubUpdate? {
+        let trace = AppLog.trace(.githubAPI)
+        defer { trace?.finish() }
         var components = URLComponents(url: releasesListURL, resolvingAgainstBaseURL: false)
         components?.queryItems = [
             URLQueryItem(name: "per_page", value: "30"),
             URLQueryItem(name: "t", value: String(Int(Date().timeIntervalSince1970))),
         ]
         let url = components?.url ?? urlWithCacheBuster(releasesListURL)
-        let data = try await fetch(url: url, currentVersion: currentVersion, maxBytes: maxReleaseListBytes, session: session)
-        return try parseBetaReleases(data, currentVersion: currentVersion)
+        do {
+            let data = try await fetch(url: url, currentVersion: currentVersion, maxBytes: maxReleaseListBytes, session: session, trace: trace)
+            let update = try parseBetaReleases(data, currentVersion: currentVersion)
+            trace?.success = true
+            return update
+        } catch {
+            trace?.record(error)
+            throw error
+        }
     }
 
     /// 检查更新：优先使用 GitHub API；API 被限流或不可达时用 Release Atom 源确认是否已是最新版。
@@ -388,10 +406,9 @@ enum GitHubUpdateService {
         url: URL,
         currentVersion: String,
         maxBytes: Int,
-        session: URLSession
+        session: URLSession,
+        trace: DiagnosticTrace?
     ) async throws -> Data {
-        let trace = AppLog.trace(.githubAPI)
-        defer { trace?.finish() }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.timeoutInterval = 20
@@ -439,7 +456,7 @@ enum GitHubUpdateService {
             trace?.record(error)
             throw GitHubUpdateError.network(error.localizedDescription)
         }
-        trace?.success = true
+        // 成功与否必须等调用方完成 JSON 解析后再标记，避免 200 解析失败时明细先记成 ok。
         return data
     }
 

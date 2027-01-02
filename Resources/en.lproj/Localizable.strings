@@ -731,7 +731,7 @@
 "超时" = "Timed out";
 "已取消" = "Cancelled";
 "未找到" = "Not found";
-"退出码" = "Exit";
+"退出码" = "Exit code";
 
 /* Beta 7 */
 "系统登录项操作失败：%@" = "Could not update the login item: %@";
@@ -745,3 +745,15 @@
 "还没有插件" = "No plugins yet";
 "选择插件包即可为悬浮窗添加模块或操作。" = "Import a plugin to add modules or actions to the panel.";
 "已切换主题：%@" = "Theme changed to %@";
+
+"正在校验升级包…" = "Validating the update package…";
+"正在安装 v%@ 并重新签名…" = "Installing v%@ and re-signing…";
+"已安装 v%@，正在重启…" = "Installed v%@. Restarting…";
+"已安装 v%@，重启失败；请手动退出后重新打开" = "Installed v%@, but restarting failed. Quit and reopen Toolbox manually.";
+"正在回滚到 v%@…" = "Rolling back to v%@…";
+"已回滚到 v%@，正在重启…" = "Rolled back to v%@. Restarting…";
+"已回滚到 v%@，重启失败；请手动退出后重新打开" = "Rolled back to v%@, but restarting failed. Quit and reopen Toolbox manually.";
+"核心文件 %lld" = "Core files: %lld";
+"插件 %lld" = "Plugins: %lld";
+"移除插件 %lld" = "Plugins to remove: %lld";
+"数据迁移 %lld" = "Migrations: %lld";

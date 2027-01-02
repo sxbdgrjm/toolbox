@@ -540,7 +540,8 @@ struct SettingsView: View {
         .onReceive(panelState.$revision) { _ in
             reloadAppearanceState()
         }
-        .onReceive(aiConfigTracker.$revision) { _ in
+        // @Published 订阅时会立即发送初值 0；忽略它，避免首次打开 AI 页就显示“已同步最新 AI 配置”。
+        .onReceive(aiConfigTracker.$revision.dropFirst()) { _ in
             reloadAIConfigFromDefaults()
         }
         .onChange(of: pluginStore.nativePluginChanged) { _, changed in
