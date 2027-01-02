@@ -1,6 +1,6 @@
-# Toolbox 发版工作流（v4.0.5 起）
+# Toolbox 发布流程
 
-目标：**一次发版同时上传完整 App 包和升级 zip；上传完成后清理本机打包产物**。GitHub Release 是唯一发布源，应用内更新直接读取它。
+GitHub Releases 是工具箱的发布渠道。每次发布都要上传完整应用包、升级包和校验文件。公开下载验证通过后，再清理本次生成的临时文件。
 
 ## 0. 版本与发布通道
 
@@ -20,8 +20,8 @@
 
 ## 1. 版本与构建
 
-1. 改 `VERSION`（正式版 `x.y.z`，Beta 为 `x.y.z-beta.xx`），同步 `CHANGELOG.md`、README 的版本/下载表/路线图；
-2. 版本号 / 构建号只有 `VERSION` 一个来源：`build-main.sh` 与 `build-agent.sh` 会把产物里两份 `Info.plist` 的 `CFBundleShortVersionString` 与 `CFBundleVersion` 都写成 `VERSION`（如 `4.0.9` 或 `4.2.0-beta.01`），`build-app.sh` 再兜底写一次主 App；两份源 `Info.plist` 保持与 `VERSION` 同步即可（Xcode 构建直接使用源 plist）。`CFBundleVersion` 不再使用 `409` 这类手工数字，也不再用 `major*10000+minor*100+patch`（`4.1.100` 会与 `4.2.0` 碰撞）；
+1. 更新 `VERSION`，同步两份源 Info.plist、`CHANGELOG.md` 和中英文 README。正式版更新下载链接，Beta 版保留正式版入口。
+2. 构建脚本以 `VERSION` 为准。主程序和 Agent 的 `CFBundleShortVersionString` 与 `CFBundleVersion` 均使用完整版本号，包括 Beta 后缀。用 Xcode 构建时也应检查两份源 Info.plist。
 3. 构建并自检：
 
 ```bash
@@ -32,29 +32,33 @@ codesign --verify --deep --strict build/Toolbox.app
 codesign -d -r- build/Toolbox.app/Contents/Library/Helper/ToolboxAgent.app
 ```
 
-辅助功能权限只与 helper 的 `identifier "local.toolbox.agent"` designated requirement 绑定；保持 v4.0.4 以来的签名规则，不要退回 ad-hoc cdhash 签名。
+检查 Agent 的指定要求是否为 `identifier "local.toolbox.agent"`，并用同一命令检查主程序的 `local.toolbox.main`。固定标识有助于减少升级后重复请求辅助功能授权的情况。
 
-## 2. 准备两个发布资产
+## 2. 准备两个 ZIP 包和校验文件
 
-命名必须固定，应用内更新按这个规则选择资产：
+应用内更新按版本号和文件名查找升级包。发布时请使用下列名称。
 
 | 资产 | 必需 | 说明 |
 |---|---|---|
-| `Toolbox-<version>.toolboxupdate.zip` | 是 | 应用内更新/手动导入用；只含 `update.json` 与 `payload/` 内容 |
+| `Toolbox-<version>.toolboxupdate.zip` | 是 | 供应用内更新和手动导入，包含 `update.json` 和清单引用的文件 |
 | `Toolbox-<version>-macOS-arm64.zip` | 是 | 完整 `Toolbox.app`（首次安装用；GitHub Release 不能直接放目录，所以 `.app` 放进 zip） |
-| `SHA256SUMS.txt` | 建议 | 两个 zip 的 SHA-256 |
+| `SHA256SUMS.txt` | 是 | 两个 zip 的 SHA-256 |
 
-生成升级包（只放本次变更的核心文件；不要放整个 App 或用户数据。**改了语言资源时必须同时放两份**：`Contents/Resources/en.lproj/Localizable.strings` 和 `Contents/Library/Helper/ToolboxAgent.app/Contents/Resources/en.lproj/Localizable.strings`；只放外层会导致升级后主设置页英文、悬浮面板仍中文 — v4.0.7 的教训）：
+以 v4.2.0 为例，在临时目录准备 `payload/Contents/`，放入相对最低支持版本所需的全部变更文件。排除用户数据和应用签名目录。若语言资源有变动，主程序与 Agent 的英文资源必须同时更新。详见[升级包规范](UPGRADE-PACKAGE.md)。
 
 ```bash
-# 见 tools/make_update_package.py 的 --payload 结构；输出到临时目录，不要提交 git
-# --build 仅作为历史元数据保留（可选），不再决定 CFBundleVersion；构建号统一取 VERSION 的点分版本。
-python3 tools/make_update_package.py --version 4.0.5 --name "Toolbox 4.0.5" \
-  --payload /tmp/payload-4.0.5 --build 405 --min-version 4.0.0 \
-  --out /tmp/Toolbox-4.0.5.toolboxupdate.zip
+# 先准备 /tmp/payload-4.2.0/Contents/，将输出写到仓库以外。
+python3 tools/make_update_package.py --version 4.2.0 --name "Toolbox 4.2.0" \
+  --payload /tmp/payload-4.2.0 --min-version 4.1.0 \
+  --out /tmp/Toolbox-4.2.0.toolboxupdate.zip
 ```
 
-完整 App 包用 `ditto -c -k --norsrc --keepParent build/Toolbox.app ...zip`（不要带 `__MACOSX` AppleDouble；用 `unzip` 解压后也要能通过 codesign）。
+在仓库根目录生成完整应用包和校验文件。生成前请确认输出目录中没有同名旧文件。
+
+```bash
+ditto -c -k --norsrc --keepParent build/Toolbox.app /tmp/Toolbox-4.2.0-macOS-arm64.zip
+(cd /tmp && shasum -a 256 Toolbox-4.2.0-macOS-arm64.zip Toolbox-4.2.0.toolboxupdate.zip > SHA256SUMS.txt)
+```
 
 > **不要**把发布用 zip/app 提交到 Git；`.gitignore` 已忽略 `build/`、`.build/` 等构建产物（`docs/plugins/` 的示例 zip 是例外，需要入库）。Release 附件是发布渠道。
 
@@ -62,22 +66,17 @@ python3 tools/make_update_package.py --version 4.0.5 --name "Toolbox 4.0.5" \
 
 ### 正式版（vx.y.z）
 
-1. 提交并推送源码（例如 `feat(update): v4.0.5 GitHub 更新`），打/推 tag `v4.0.5`；
-2. 在 GitHub 创建对应 Release，标题 `Toolbox v4.0.5`，正文写更新内容和安装/权限说明；**不要勾选 Pre-release**；
-3. 同时上传：
-   - `Toolbox-4.0.5.toolboxupdate.zip`（应用内更新必需）
-   - `Toolbox-4.0.5-macOS-arm64.zip`（完整 App）
-   - `SHA256SUMS.txt`
-4. 确认 Release 不是 draft，且 `https://api.github.com/repos/sxbdgrjm/toolbox/releases/latest` 返回的是新 tag；
-5. 下载新 Release 的两个 zip 做一次校验：
+1. 确认 `VERSION`、两份源 Info.plist、变更记录和中英文 README 一致。发布提交后，为该提交创建并推送对应标签，如 `v4.2.0`。
+2. 创建 Release 草稿，填写更新内容、系统要求、适用的旧版本及安装说明。按第 2 节上传三个附件，并核对版本号和摘要。
+3. 发布时关闭 Pre-release，将正式版设为 Latest。确认 `/releases/latest` 返回对应标签，且 `draft` 和 `prerelease` 均为 `false`。
+4. 从公开发布页重新下载三个附件，在下载目录运行以下命令。解压后还需检查 Agent 签名，并按最低支持版本验证升级和回滚。
 
 ```bash
 shasum -a 256 -c SHA256SUMS.txt
-# 解压完整 App 后
+unzip "Toolbox-4.2.0-macOS-arm64.zip"
 codesign --verify --deep --strict Toolbox.app
+codesign --verify --deep --strict Toolbox.app/Contents/Library/Helper/ToolboxAgent.app
 ```
-
-正式版用户的应用内更新只读取 **latest Release**，拒绝任何 prerelease 或 Beta tag。
 
 ### Beta 测试版（vx.y.z-beta.xx）
 
@@ -87,7 +86,7 @@ codesign --verify --deep --strict Toolbox.app
 4. 校验 Beta Release：`GET /repos/sxbdgrjm/toolbox/releases?per_page=30` 中能看到该 tag 且 `prerelease=true`，同时 `/releases/latest` 仍是正式版 tag；
 5. 用上一个支持 Beta 的版本（例如 v4.2.0-beta.01 之后发布 `v4.2.0-beta.02` 时）打开设置 → 版本管理，开启「接收 Beta 测试版更新」后检查更新，应选择该 Beta；再用正式版默认关闭开关，检查更新不应拿到 Beta。
 
-> **首个 Beta 的引导限制**：v4.1.0 及更早版本不认识 `-beta.xx` 版本号，也不检查 Pre-release，因此无法通过应用内更新或导入升级包进入第一个 Beta（`v4.2.0-beta.01`）。首次进入 Beta 必须下载完整 App zip 手动覆盖安装；从 `v4.2.0-beta.01` 起，后续 Beta 更新走应用内 Beta 通道。首个 Beta 的升级包仍按规范上传，供后续测试版间升级与资产校验使用。
+> **旧版兼容性**　v4.1.0 及更早版本无法识别 Beta 版本号。使用 v4.1.0 的用户可先更新到 v4.2.0 正式版，再开启测试版通道。v4.2.0 各 Beta 可直接升级到 v4.2.0 正式版，反向操作会被视为降级。
 
 > 升级包资源检查：解压 `Toolbox-<version>.toolboxupdate.zip` 后确认同时存在
 > `payload/Contents/Resources/en.lproj/Localizable.strings` 与
@@ -96,32 +95,12 @@ codesign --verify --deep --strict Toolbox.app
 
 ## 4. 上传后清理本机打包文件
 
-**上传并校验完成后**，删除本机可再生成的打包/构建产物，释放磁盘；保留源码、`/Applications/Toolbox.app` 和用户数据。
+确认 GitHub 上的三个附件都能下载，校验、升级与回滚测试均通过，再清理本次生成的临时目录、ZIP 和构建副本。先核对实际路径，尤其要检查 `build` 软链接指向的位置。可用 `./build-app.sh` 重新构建。
 
-```bash
-# 项目内构建产物（build 软链指向 ~/Library/Caches/ToolboxBuild）
-rm -rf .build
-rm -rf ~/Library/Caches/ToolboxBuild/*
-# 升级包 / App 包临时文件（按实际路径）
-rm -rf /tmp/toolbox-release-* /tmp/Toolbox-*.zip /tmp/payload-*
-# 桌面上由本次发布生成的 zip（不要删用户的插件或无关文件）
-rm -f ~/Desktop/Toolbox-*.toolboxupdate.zip ~/Desktop/Toolbox-*-macOS-arm64.zip
-```
+保留源码、文档与示例插件、已安装的 `/Applications/Toolbox.app`、安装备份和 `~/Library/Application Support/Toolbox/` 下的用户数据及回滚快照。保留 GitHub 上历次发布的附件。
 
-保留：
+## 5. 应用内更新行为
 
-- 源码和 `docs/assets`（仓库内容）；
-- `/Applications/Toolbox.app`（你正在使用的 App）；
-- `~/Library/Application Support/Toolbox/`（更新状态、回滚快照、用户数据/插件）；
-- 旧 Release 的 GitHub 附件（不需要本机副本）。
-
-清理后重新运行 `./build-app.sh` 可以完整重建；因此不要把清理当成删除源码。
-
-## 5. 应用内更新行为（给用户）
-
-- 设置 → 版本管理 →「检查 GitHub 更新」；
-- 读取 `releases/latest`，比较 SemVer；只有版本更高时才显示下载；
-- 下载 `Toolbox-<version>.toolboxupdate.zip` 到临时目录，校验 zip 结构、`update.json` 及每个文件的 SHA-256；
-- 弹出确认（安装并重启 / 仅安装 / 取消）；**不会静默安装**；
-- 失败时状态栏会给出原因，用户仍可手动「导入升级包…」；
-- GitHub API 匿名配额、网络不可达或脚本权限不足时，不影响手动导入。
+- 在「设置 → 版本管理」点击「检查 GitHub 更新」。未开启测试版通道时只查询最新正式版，开启后还会比较符合版本规则的预发布版。已保存的选择优先于版本默认值。
+- 检测到新版本后，工具箱下载匹配的升级包，检查 ZIP 结构、清单及文件哈希。用户可以选择「安装并重启」「仅安装」或「取消」。
+- GitHub API 限流或不可用时，工具箱会尝试通过 Release Atom 订阅源确认版本。若订阅源显示有更新，界面会提示用户到发布页手动下载，再选择「导入升级包…」。

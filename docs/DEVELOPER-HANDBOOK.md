@@ -1,11 +1,8 @@
 # 工具箱开发手册
 
-> **这份文档给“工具箱源代码开发者”（贡献者）看**：改 Swift 代码、加内置模块、调数据与构建、发版本。
+> 本手册面向维护 Toolbox 源码的开发者，介绍项目结构、本地构建、调试和发布流程。开发独立插件请阅读[插件开发手册](PLUGIN-AUTHORING-GUIDE.md)。
 >
-> 只想做插件、不改源代码？请看 [插件开发手册](PLUGIN-AUTHORING-GUIDE.md)。
->
-> 目标：30 分钟内跑起来，并按统一规范扩展。
-> 相关文档：[插件协议](PLUGIN-SPEC.md) · [插件开发手册](PLUGIN-AUTHORING-GUIDE.md) · [变更记录](../CHANGELOG.md) · [README](../README.md)
+> [项目首页](../README.md) · [插件协议](PLUGIN-SPEC.md) · [升级包规范](UPGRADE-PACKAGE.md) · [发布流程](RELEASE.md) · [变更记录](../CHANGELOG.md)
 
 ---
 
@@ -65,7 +62,7 @@ toolbox/
 │   └── promo/
 ├── VERSION                          # 单一版本源（build-app 写入 Info.plist）
 ├── CHANGELOG.md
-├── README.md / CHANGELOG.md
+├── README.md / README.en.md
 ├── build-app.sh / run-app.sh
 ├── build-agent.sh / build-main.sh / install-apps.sh
 ├── project.yml                      # IDE 参考；发布以 build-app.sh 为准
@@ -90,7 +87,7 @@ toolbox/
 | 配置 | `UserDefaults(local.toolbox.state)` | 标量、布尔、模块顺序数组与颜色字典 |
 | 模板 / 启动项 / 闹钟 / AI 对话 | `~/Library/Application Support/Toolbox/modules/<module>/*.json` | `{"schemaVersion":1,"data":[...]}` |
 | 插件 | `~/Library/Application Support/Toolbox/plugins/<id>/` | `plugin.json` + `values.json` + `values-<module-id>.json` + `output/` |
-| 插件 secret | Keychain（account：`plugin.<id>.<scope>.<field>`，scope = `main` / `module.<page>`） | 字符串；`values*.json` 不落盘 |
+| 插件 secret | Keychain（account：`plugin.<id>.<scope>.<field>`，scope = `main` / `module.<page>`） | 密钥值不写入 `values*.json` |
 | 完全信任 | defaults `plugin.<id>.trusted` | 布尔；用户本地授权，重新导入/卸载清除 |
 | API Key | Keychain（`local.toolbox.ai` / `apiKey`） | 字符串 |
 | 备份 | `~/Library/Application Support/Toolbox/backups/installs.noindex/` | Beta 7 起由安装脚本保存的旧 App，早期备份仍在上级目录 |
@@ -112,7 +109,7 @@ build/Toolbox.app/Contents/MacOS/Toolbox --self-test
 build/Toolbox.app/Contents/Library/Helper/ToolboxAgent.app/Contents/MacOS/ToolboxAgent --self-test
 ```
 
-- 构建产物经 `build` 软链到 `~/Library/Caches/ToolboxBuild`，避开 Desktop 的 Finder 元数据破坏签名。
+- 默认构建目录为 `build/`。若仓库位于同步目录，可将 `build` 链接到本机缓存目录，避免同步服务添加 Finder 元数据导致签名失败。
 - Xcode 工程：`project.yml` 仍保留双 target 供 IDE 开发；**发布/安装以 `build-app.sh` 组装的单一 Toolbox.app 为准**。
 - `--self-test` 覆盖：面板尺寸/正方形、主题、AI 会话隔离、旧数据迁移、闹钟过去时间、粘贴结果、baseURL、插件协议、布局/脚本、网络策略、流程/升级、示例插件、原生插件加载、升级包/回滚/trust/签名、Shell 执行器、首页布局、动态模板、贴边与滚轮、计算器百分比与科学函数、换算、历史、导出不含 Key、诊断日志格式/轮转/权限等。
 - 自检进程会设 `TOOLBOX_DISABLE_KEYCHAIN=1`，避免 ad-hoc 重签后 Keychain ACL 弹窗卡住无 GUI 进程；正常 App 仍走 Keychain。
@@ -160,7 +157,7 @@ PanelView 点击插件卡片
 - **Shell**：`PluginShellRunner` 用 `posix_spawn + POSIX_SPAWN_SETPGROUP`，30s 对组 SIGTERM、35s SIGKILL，1MB 截断，cwd 固定插件 `output/`；
 - 本机 HTTP：Toolbox.app 与内嵌 helper 的 Info.plist 已加 `NSAllowsLocalNetworking`，信任模式可访问 `localhost` / `.local`；
 - **文件**：`read_file` 弹用户选择器 + 5MB；`write_file` 只允许 `output/` 相对路径，并解析 symlink 防越界；
-- **secret**：Keychain `plugin.<id>.<scope>.<field>`（主页面 / 模块页面隔离，兼容迁移旧键）；defaults 存存在标记；清空输入会删除 Keychain 旧值并回读确认；
+- **secret**：Keychain `plugin.<id>.<scope>.<field>`（主页面 / 模块页面隔离，兼容迁移旧键）；偏好中仅保存是否已设置的标记。清空输入后尝试删除旧值并回读确认。
 - **完全信任**：`PluginStore.isTrusted/setTrusted`，只由用户在导入勾选或设置页按钮授予；Runner 用它放开文件任意路径、本机/内网 HTTP、重定向、Shell 确认和任意 URL scheme，标准模式边界不变；
 - **校验**：`validate()` 严格（layout 必须覆盖字段、动作 id 全树唯一、数量/深度/权限）；导入与加载同一套规则，不兼容旧格式；
 - **导入**：确认页列权限/动作/域名/快捷指令；新插件默认停用；覆盖已有插件仅当原本启用且本次没有任何新增权限才保留启用；2MB 上限；备份保留 3 份；
@@ -197,7 +194,7 @@ PanelView 点击插件卡片
 
 插件开发者教程见 [插件开发手册](PLUGIN-AUTHORING-GUIDE.md)，不要在这份手册里写面向普通用户的步骤。
 
-## 6.5 升级包系统（v4.0.0 / v4.0.1）
+## 6.5 升级包系统
 
 - `Apps/Shared/UpdatePackage.swift`：SemVer、`update.json` 模型、安全 zip 解压、哈希/路径/版本/迁移校验；`looksLikeUpdate` 用于和插件 zip 共入口区分；
 - `Apps/Shared/UpdateManager.swift`：`plan` → 快照 `Toolbox.app`/插件目录/迁移数据 → 应用 core 文件（只允许 `Contents/`）→ 安装插件（`preserveTrust`）→ 应用迁移 → 改 Info.plist 版本 → codesign+verify → 记录状态；失败恢复；`rollback` 恢复快照；
@@ -205,24 +202,17 @@ PanelView 点击插件卡片
 - `Apps/ToolboxMain/Sources/UpdateController.swift`：设置页版本管理；v4.0.1 起安装确认合并重启选择「安装并重启 / 仅安装 / 取消」、回滚「回滚并重启 / 仅回滚 / 取消」，不再弹第二次重启框；`isUpdating` 期间抑制原生插件重复提示；界面不写死版本规则，只按当前状态/`plan.isMajor` 动态显示；`UpdateManager` 不依赖 UI；
 - 升级包内插件禁止 `postInstall`；`removePlugins` 走 `PluginStore.removeForUpdate`（保留 Keychain；常规开关状态由升级快照恢复）；
 - 升级联动插件：`installPreparedPackage(preserveTrust:true)` 只在旧版本已信任且权限未增加时保留信任；升级/移除插件会快照 `plugin.<id>.*` 状态键，回滚恢复 enabled/pinned/trusted/lastUsed；原生插件升级后重启；
-- 版本/发版：`VERSION` 是单一版本源，`build-app.sh` 写入主 App 与 helper 的 Info.plist；`CHANGELOG.md` 记录；`make_update_package.py` 生成升级包；**交付升级时只在桌面放 zip，由用户导入版本管理，不自动应用**；
+- `VERSION` 是构建版本号的来源。使用 `tools/make_update_package.py` 生成升级包，和完整应用包一同发布到 GitHub。用户可在「版本管理」检查更新或导入升级包，安装前必须确认。
+
 - 规范：[UPGRADE-PACKAGE.md](UPGRADE-PACKAGE.md)；生成工具：`tools/make_update_package.py`；
 - 测试：SelfTest 的 `update system` / `update plugins/trust` / `update signed bundle` 覆盖哈希、版本、回滚、迁移、失败恢复与真实 codesign 更新。
 
-## 6.6 ad-hoc 签名与辅助功能 TCC（重要）
+## 6.6 应用签名与辅助功能授权
 
-- **根因**：ad-hoc 签名的 designated requirement 是裸 `cdhash`；`cdhash` 会把 `Info.plist`、helper 二进制和资源一起封签。改动 helper 的 Info/重新编译 helper 都会让原 Accessibility 授权条目静默失效（系统设置看起来仍开启，但 `AXIsProcessTrusted()` 为 false）。
-- **规则**：
-  - 只改主 App 的更新 **不要带** `Contents/Library/Helper/ToolboxAgent.app` 的二进制、Info 或资源；`UpdateManager.patchInfoVersion` 只写主 App 的 Info；
-  - 只有 Agent 代码真正变更时才同时带 helper 二进制 + helper Info（及资源），并预期用户需要重新授权；
-  - `build-app.sh` 不再随主版本覆盖 helper 的 `CFBundleShortVersionString`；helper Info 独立维护；
-  - 升级包要修复老授权时，可以特意携带旧版 helper 二进制 + Info（如 4.0.2 携带 4.0.0 helper）。
-- **授权失效处理**：设置页「辅助功能」区提供「打开系统设置」「修复授权…」；后者执行 `tccutil reset Accessibility local.toolbox.agent` 并引导用 `−` 删除旧条目、`+` 添加 `/Applications/Toolbox.app/Contents/Library/Helper/ToolboxAgent.app`、重新开启开关。
-- **系统设置 URL**：macOS 27 使用 `x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility`，旧 URL 回退；`Permissions.openAccessibilitySettings()` 封装。
-- **ad-hoc 稳定方案（v4.0.4 起）**：显式嵌入 `designated => identifier "local.toolbox.agent"`（helper）与 `identifier "local.toolbox.main"`（主 App）。`build-app.sh` / `install-apps.sh` 先签 helper 再签外层（外层不再 `--deep`）；`UpdateManager.signAndVerify` 同步。TCC 条目在授权时保存该 identifier requirement，之后 helper 代码再变也能匹配；代价是只按 bundle id 识别（同 bundle id 的 ad-hoc 包可继承授权）。Developer ID 仍是更安全的根治方案（本机 `security find-identity` 为 0）。
-- **切换代价**：旧 TCC 条目仍是 cdhash requirement，升到 4.0.4 后需要最后一次重新授权；之后 helper 更新不再失效。
-- **bootstrap 坑（v4.0.2 → v4.0.3）**：升级由当前运行的旧主 App 执行，旧 `UpdateManager` 仍会改 helper Info。4.0.2 被 4.0.1 应用后 helper 签名失效（`Info.plist=not bound`，CDHash 仍旧但无效）；4.0.3 由已更新的 4.0.2 应用，包内带旧的 4.0.0 helper 二进制+Info，升级后直接验 helper 的 `codesign --verify` 通过。以后发涉及 helper 的修复包，必须考虑“执行升级的旧版本行为”，并在临时副本验证 helper 签名。
-- **TCC 列表中的两个 app**：`/Applications` 只有一个 `Toolbox.app`；`Contents/Library/Helper/ToolboxAgent.app` 是内嵌 helper，TCC 按 bundle 展示为第二个条目。真正需要辅助功能的是 **ToolboxAgent.app**；Toolbox.app 只是设置外壳。修复授权会清理两者的旧条目，重新添加时只需添加 ToolboxAgent。
+- 目前发布一个 `Toolbox.app`。内嵌的 `Contents/Library/Helper/ToolboxAgent.app` 负责自动粘贴，需要辅助功能权限。设置窗口和悬浮窗分别运行，系统可能分别列出两个程序。
+- 完整构建时，`build-main.sh` 和 `build-agent.sh` 都从 `VERSION` 写入版本号。`build-app.sh` 先签 Agent，再签外层应用，最后校验。两个程序的指定要求分别使用 `local.toolbox.agent` 和 `local.toolbox.main`。
+- 应用内更新时，`UpdateManager.patchInfoVersion` 只改外层应用的版本。需要更新 Agent 时，将对应的可执行文件、Info.plist 和变更资源一起放入升级包。共享语言资源有变化时，主程序和 Agent 都要打包。请用受支持旧版本的副本实际验证。
+- 固定标识有助于减少重新签名后的授权变化。若仍无法自动粘贴，使用「设置 → 通用 → 修复授权…」，随后在 macOS 辅助功能列表中重新允许内嵌的 ToolboxAgent。早期版本的签名迁移记录见[变更日志](../CHANGELOG.md)。
 
 ## 7. UI 规范
 
@@ -249,12 +239,9 @@ PanelView 点击插件卡片
 
 ## 8.5 发版与升级包流程
 
-1. 修改 `VERSION`（如 4.0.2）与 `CHANGELOG.md`；
-2. `./build-app.sh`，确认主 App/helper 版本与签名；
-3. 小更新：用 `tools/make_update_package.py` 把新的 `Contents/MacOS/Toolbox`、helper、资源等打进 `.toolboxupdate.zip`；
-4. 把 **一个 zip 放桌面**，不要替用户应用；由用户在设置→版本管理→导入升级包，自己选择「安装并重启 / 仅安装」；
-5. 同 major 更新保留最近一个回滚点，v5 大更新不可回滚；发大版本前提醒用户；
-6. 切到新版后验证版本号、插件、migrate 数据和回滚；更新插件时不要在升级包里放 `postInstall`。
+1. 同步 `VERSION`、两份源 Info.plist、变更记录和中英文 README。确认最低可升级版本与目标版本。
+2. 构建并校验主程序和 Agent。用旧版副本安装升级包，再核对版本、签名、插件和迁移数据。同一主版本内还要验证单步回滚。
+3. 按[发布流程](RELEASE.md)上传完整应用包、升级包和校验文件。回下载检验后，再清理本次生成的临时文件。
 
 ## 9. 发布检查单
 
@@ -264,7 +251,7 @@ PanelView 点击插件卡片
 - [ ] `install-apps.sh` 后从 `/Applications` 启动；
 - [ ] README / CHANGELOG / PLUGIN-SPEC / 插件开发手册 / 开发手册 与实现一致；
 - [ ] 修改 `VERSION` + `CHANGELOG.md`，`build-app.sh` 写出的主 App/helper Info.plist 版本一致；
-- [ ] 小更新：`make_update_package.py` 生成 zip → 只放桌面，由用户自己导入；不要自动安装；
+- [ ] 在 GitHub 核验发布通道、附件名和 SHA-256，确认应用内检查更新与手动导入都可用。
 - [ ] 升级包 self-test（update system / plugins/trust / signed bundle）通过；
 - [ ] git 工作区干净。
 
@@ -277,13 +264,9 @@ PanelView 点击插件卡片
 - 不在视图 `body` 里做 Keychain / 磁盘重活，用缓存 + 通知刷新；
 - 安全相关（shell、密钥、剪贴板）必须显式提示与降级。
 
-## Beta 4 开发说明
+## 11. 悬浮窗实现与回归检查
 
-[本轮开发与验证记录](BETA4.md)
-
-### 设置导航
-
-SettingsView.Page 负责导航。新增设置需在 Page、侧栏图标及内容分支中注册。表单状态由外层 SettingsView 保持，切页仅重置滚动位置。MainPreview 用隔离环境逐页出图。
+以下说明总结了 v4.2.0 开发期间的实现细节。早期设计和测试过程见 [Beta 4 开发记录](BETA4.md)。当前设置窗口的实现见第 14 节。
 
 ### 首页布局
 
@@ -301,7 +284,7 @@ Calc 仍用受限递归下降，幂右结合，三角函数以弧度计算，ln�
 
 SharedKeys.ballAutoHide 默认关闭。BallDock 在显示器可用区域左右 22 pt 内吸附，离开 0.8 秒后将窗口收至 16 pt 宽，悬停恢复，避免跨屏覆盖。保留展开前停靠点，拖动展开面板后解除。滚轮忽略惯性，仅遍历已开启的内置模块。
 
-### 悬浮窗保留原样
+### 卡片外观
 
 默认卡片保持原版样式，仅在用户指定颜色或置顶时反映对应偏好。布局自检关闭跨进程通知。
 
@@ -309,36 +292,36 @@ SharedKeys.ballAutoHide 默认关闭。BallDock 在显示器可用区域左右 2
 
 设置页跟随 macOS 系统外观。accentHex 仍专用于悬浮窗。tools/MakeIcon.swift 输出 AppIcon.iconset，使用 iconutil -c icns 将其编译为 Resources/AppIcon.icns。升级包应包含主应用和 helper 的图标及本地化。
 
-### Beta 4 验证注意事项
+### 自检环境
 
 签名升级测试需要从统一包运行内嵌 Agent，单独构建 Agent 缺少宿主。设置预览使用 --self-test，分别指定环境变量 TOOLBOX_LANGUAGE=zh-Hans 和 TOOLBOX_LANGUAGE=en，结果会覆盖同名文件。预览中自定义主题页与深色模式分别为 preview-settings-custom.png、preview-settings-dark.png。模板数据读写兼容旧版本，但旧版本重新保存会丢弃新增动态标志。
 
-### 修订一 · 拖动
+### 拖动
 
 ModuleReorder 为每个窗口维护独立的命中区域。ModuleDragSurface 在窗口坐标中处理左键事件，超过 5 pt 判为拖动。落点使用静止的槽位，避免拖动的卡片遮挡目标。未命中取消，不打开卡片。
 
-### 修订一 · 控件与设置
+### 控件与设置
 
 ToolSegments 遵从减少动态效果与减少透明度偏好。支持时用 glassEffect，旧系统回退材质，扁平主题使用中性色。侧栏图标直接读取 Bundle.main 内的 AppIcon.icns。设置自检在隔离偏好上模拟拖动名称，面板自检验证实际 NSWindow 事件。
 
-### 修订一 · 预览对比度
+### 预览对比度
 
 设置页使用系统侧栏和表单，悬浮窗的分段选择保留可见底色。检查 preview-settings、preview-settings-dark、preview-settings-flat 和两种计算器预览，确保选中项、图标在离屏快照中均清晰。
 
-### 修订一 · 回归检查
+### 回归检查
 
 - 分段选择动画为 0.17 秒。语言状态在构造时初始化，设置预览等待 0.30 秒后截图，避免在首帧切换中截取半途位置。
 - 运行面板自检时核查 module drag 的 moved、cancel 和 click。滚动容器可能返回超出单个槽位的 visibleRect，落点须取它与 bounds 的交集。设置自检应输出 module row drag moved=true。
-- 在非 iCloud 同步的临时目录合并和签名两个程序，避免同步服务回写 FinderInfo。两个压缩包需重新生成校验值。修订一沿用 Beta 4 版本号，只在较早版本的独立副本上验证升级与回退。
+- 在非 iCloud 同步的临时目录合并和签名两个程序，避免同步服务回写 FinderInfo。两个压缩包需重新生成校验值。在受支持的旧版本副本上验证升级与回滚。
 
 
-## 悬浮窗本地化（Beta 10）
+## 12. 悬浮窗本地化
 
 - 用户可见的固定提示使用 `L10n.t`，动态消息使用 `L10n.format`，在拼接文件名、状态码或错误详情前翻译格式串。第三方返回内容和用户数据不得作为格式串。
 - 分别使用 `TOOLBOX_LANGUAGE=en` 和 `TOOLBOX_LANGUAGE=zh-Hans` 跑主程序与内嵌 Agent 自检。确认 `agent localization` 通过，升级包里两个进程的英文资源一致。系统和第三方错误可能保留来源语言。
 - 日志脱敏自检覆盖 `accessKey` 和 `authKey` 及其常见变体。调用方仍须避免传入凭据和业务数据。
 
-## 诊断日志（Beta 9）
+## 13. 诊断日志
 
 - 两个进程使用共享偏好 `SharedKeys.detailedDiagnostics`，默认关闭。通过 `AppLog.trace` 建立每次操作独占的记录，在所有返回路径结束时调用一次 `finish()`。关闭后正在执行的操作也会在入队前复查开关。
 - 操作名仅用 `DiagnosticOperation` 和内置动作类型。请求编号由本机生成。不得传入用户输入、密钥、账号、插件字段值、命令、输出、响应正文或原始错误。原生插件只接受 NativeLogEvent 中的四种固定事件，必须完整匹配。脱敏规则仅作第二层保护。
@@ -348,7 +331,7 @@ ToolSegments 遵从减少动态效果与减少透明度偏好。支持时用 gla
 - 详细事件在后台串行队列写入，跨进程锁仍保护轮转和追加。读取、清空与正常退出按队列顺序等待已提交事件。异常退出可能丢失尚未写入的末尾记录。无法解析的行只展示和复制警告占位。
 - 诊断自检使用独立偏好域，覆盖默认关闭、开启、进行中关闭、文件锁竞争、先脱敏再截断与跨文件残行。插件 HTTP 在完成回调中统一判定结果，60 秒保护定时器只请求取消。
 
-## Beta 8 设置窗口
+## 14. 设置窗口
 
 - 在 `SettingsView.Page` 定义页面，并在 `sidebar` 和右侧内容分支注册。侧栏采用 `List(selection:)` 和系统侧栏样式，表单使用 `Form`、`Section` 和 `.grouped`。日志页保留单独滚动区，确保筛选栏和底部按钮始终可见。
 - 设置页使用系统颜色，跟随 macOS 浅色和深色外观。悬浮窗的强调色和主题预览独立，切换时不更改设置窗口的样式。

@@ -1,8 +1,8 @@
 # 工具箱插件协议（schemaVersion = 1）
 
-> 一个插件就是一个 **zip 包**：根目录 `plugin.json` + `scripts/main.swift` + 任意资源。
-> 宿主渲染声明式界面；脚本只在 `run_script` / `postInstall` 且完全信任时执行。
-> 面向插件作者的教程见 [插件开发手册](PLUGIN-AUTHORING-GUIDE.md)；改源代码看 [开发手册](DEVELOPER-HANDBOOK.md)。
+> 插件以 ZIP 分发，必须包含 `plugin.json`。脚本、原生动态库和资源文件按需添加。工具箱根据清单渲染界面，并检查每个动作声明的权限。
+>
+> 从[插件开发手册](PLUGIN-AUTHORING-GUIDE.md)了解如何制作插件。修改宿主代码前请阅读[开发手册](DEVELOPER-HANDBOOK.md)。
 
 ---
 
@@ -31,6 +31,8 @@
 ---
 
 ## 2. 顶层字段
+
+下文中以字段名开头的 JSON 片段用于补充清单。把它们合并到 `plugin.json` 的最外层对象，避免重复定义同名字段。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -78,7 +80,7 @@
 | `defaultValue` | String | 否 | 默认值；toggle 用 `"true"` / `"false"` |
 | `options` | [String] | select 必填 | 下拉选项 |
 
-`secret` 字段的值只存 Keychain（按主页面 / 模块页面隔离，不写 `values.json`），清空输入会真正删除旧 secret，插件卸载时一并删除全部页面 secret。ad-hoc 构建本地重签后，系统可能弹一次钥匙串授权；拒绝后 secret 读取为空，需要重新输入。字段 `id` 不能使用保留字：`output` / `date` / `time` / `datetime` / `clipboard` / `uuid` / `home` / `username` / `os` / `app_version`。
+`secret` 字段的值只存 Keychain（按主页面 / 模块页面隔离，不写 `values.json`），清空输入后，工具箱会尝试删除旧值并回读确认。卸载插件时也会尝试清理各页面的密钥。ad-hoc 构建本地重签后，系统可能弹一次钥匙串授权；拒绝后 secret 读取为空，需要重新输入。字段 `id` 不能使用保留字：`output` / `date` / `time` / `datetime` / `clipboard` / `uuid` / `home` / `username` / `os` / `app_version`。
 
 ---
 
@@ -384,20 +386,17 @@
 
 ## 7. 分享与导入
 
-1. 作者：把 `plugin.json`、`scripts/main.swift` 和资源打成 zip，发给对方；
-2. 用户 2：主 App → 插件 →「导入插件包…」选择 zip；
-3. 宿主严格校验 schemaVersion、包路径、id 格式、字段/动作 id 唯一、权限、动作必填字段、layout 字段覆盖；
-4. 成功后出现在首页卡片、设置页列表，可启用/停用/导出/删除；
-5. 安装位置：`~/Library/Application Support/Toolbox/plugins/<id>/`，目录名必须等于 `manifest.id`，否则会作为加载失败处理；
-6. zip ≤ 50MB（解压 100MB / 2000 文件）；新导入的插件**默认停用**，需在设置页手动开启；**没有旧格式兼容**，加载与导入都走同一套严格校验。
+1. 将 `plugin.json` 放在 ZIP 根目录，或放在唯一的顶层文件夹中。只附带运行所需的脚本、动态库和资源。压缩包上限 50 MB，解压后上限 100 MB，最多 2,000 个条目。
+2. 在「设置 → 插件 → 导入插件 / 升级包…」选择 ZIP。宿主会检查路径、协议版本、标识符、权限、字段、动作和布局。确认页列出权限、域名和快捷指令。原生插件必须在此时获得「完全信任」。
+3. 新插件默认停用。导入后在插件列表启用，即可从首页打开。插件安装在 `~/Library/Application Support/Toolbox/plugins/<id>/`。目录名必须与 `manifest.id` 一致。
 
-同名 `id` 再次导入会覆盖，旧版本备份为 `plugin.json.bak-<时间戳>`。若新版本新增了任何权限（不再只限 `shell` / `files` / `network` / `shortcuts`），会强制停用，需要用户重新确认。导入确认页会递归列出嵌套动作里的域名与快捷指令。
+再次导入相同 `id` 的插件会替换原版本。只有此前已启用且没有新增权限的插件会保持启用。手动导入时重新确认信任，随应用升级包更新时适用第 9 节的保留规则。
 
 ---
 
 ## 7.1 输出限制
 
-输出区最多显示前 200KB；Markdown 模式最多显示前 50KB。复制按钮始终复制完整内容。
+输出区最多显示前 200,000 个字符，Markdown 模式最多显示前 50,000 个字符。「复制输出」复制运行器保留的内容。若命令执行阶段已截断输出，复制无法恢复被截掉的部分。
 
 ## 7.2 zip 插件包（唯一格式）
 
@@ -417,7 +416,7 @@ my-plugin.zip
 - 任意文件类型都会原样解压到插件目录，可用 `{{plugin_dir}}` 访问；
 - 限制：zip ≤ 50MB、解压后 ≤ 100MB、文件数 ≤ 2000；拒绝 `..`、绝对路径、符号链接；
 - 包内 `postInstall` 指向的脚本只有在**导入时勾选完全信任**才会执行，需要声明 `shell` 权限；按扩展名选择解释器（`.py`→python3、`.js`→node、`.swift`→swift、`.rb`→ruby，其他按 sh），可用于编译 Swift、复制资源或修改宿主文件；
-- 修改 `Toolbox.app` 会破坏 ad-hoc 签名；设置 `resignHost: true` 可在安装脚本成功后自动重新签名。
+- 修改 `Toolbox.app` 会破坏 ad-hoc 签名；如需修改，请在清单中设置 `resignHost: true`。安装脚本运行后，即使执行失败或超时，只要插件未被替换，宿主仍会尝试重新签名并验证。
 
 ## 7.3 插件自定义模块（modules）
 
@@ -493,15 +492,10 @@ swiftc -emit-library -o native/MyPlugin.dylib \
 
 ## 8. 安全边界
 
-- `network` 权限的语义是「可访问公网域名」，不是「绝对禁止内网」；
-- `secret` 字段只存 Keychain，卸载时删除；
-- 加载失败的插件目录可在设置页直接删除；
-
-- 标准声明式插件不能加载动态库、不能执行 Swift 代码，只能组合声明式动作；**完全信任后的原生插件（预编译 dylib）与 `run_script` 是明确例外**；
-- 网络请求由宿主发起，目标由插件声明；
-- `shell` 有显式权限 + 每次确认；`write_file` / `read_file` 只能访问用户有权限的路径；
-- 通知、朗读、打开应用都需要对应权限声明；
-- 插件包默认导出排除 `values.json`、`values-*.json`、`output/` 等本机数据（显式勾选包含用户数据时除外）；**API Key 永远不会写进插件**。
+- 清单决定插件申请的权限，「完全信任」决定宿主如何限制这些动作。两项检查都适用。标准模式下 `shell` 仍能执行命令，但每次都要用户确认。
+- `run_script` 和 `postInstall` 需要声明 `shell` 权限并获得完全信任。`native` 动态库与 ToolboxAgent 同进程运行，拥有该进程的访问能力。插件崩溃可能导致悬浮窗退出。
+- `secret` 字段存入钥匙串。用户在插件列表卸载时，宿主会尝试删除该插件的密钥。应用升级包通过 `removePlugins` 移除插件时会保留密钥，以便恢复。
+- 导出的 ZIP 默认排除 `values.json`、`values-*.json` 和 `output/`。宿主不会附加自己的 AI 密钥。分享前请检查清单、脚本和资源中是否含有作者写入的凭据。
 
 ---
 
@@ -518,7 +512,7 @@ swiftc -emit-library -o native/MyPlugin.dylib \
 | `open_url` | 仅 http/https/mailto | 任意 URL scheme |
 
 - 导入插件时勾选「完全信任」；设置页插件行可随时开启/撤销；
-- 重新导入同一插件会**清除信任**，必须重新授权；卸载也会清除；
+- 手动重新导入会清除旧授权，须在本次导入中重新确认。随应用升级包更新时，仅当插件原已受信任且未新增权限时才保留信任。卸载会清除信任。
 - 信任状态只存本机，不随插件文件导出；
 - 相对路径始终以插件 `output/` 为基准；要用任意路径请写绝对路径或 `~/...`；
 - 只对你自己编写或完全信任作者的插件开启。

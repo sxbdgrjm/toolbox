@@ -1,31 +1,24 @@
 # 工具箱插件开发手册
 
-> 给做插件的人：不需要改工具箱源代码，也不需要 Xcode。
-> 一个插件就是一个 **zip 包**，里面有 `plugin.json`、脚本和资源文件；工具箱导入后渲染界面、执行脚本。
+> 适用于 Toolbox v4.2.0 正式版，插件协议版本为 1。本文以 Swift 脚本为例，介绍如何创建、测试和分享插件。
 >
-> 协议完整字段：[PLUGIN-SPEC.md](PLUGIN-SPEC.md) · 升级包规范：[UPGRADE-PACKAGE.md](UPGRADE-PACKAGE.md) · 示例包：[docs/plugins/](plugins/) · Word 版：[PLUGIN-AUTHORING-GUIDE.docx](PLUGIN-AUTHORING-GUIDE.docx)
+> [完整协议](PLUGIN-SPEC.md) · [示例插件](plugins/) · [原生插件 SDK](plugin-sdk/) · [升级包规范](UPGRADE-PACKAGE.md) · [Word 版手册](PLUGIN-AUTHORING-GUIDE.docx)
 
----
+## 0. 选择插件类型
 
-## 0. 先说清楚插件是什么
+- **声明式插件**用 `plugin.json` 描述字段、按钮和操作。只用内置动作时，编写 JSON 即可。可以用 `modules` 添加多个首页模块。
+- **脚本插件**通过 `run_script` 调用包内脚本。运行环境需要能找到对应的解释器。例如，本手册的示例需要 Swift 命令行工具。
+- **原生插件**通过预编译的 arm64 动态库提供自定义界面，与悬浮窗在同一进程运行。
 
-插件不是只能加一个按钮的配置。它可以：
-
-- 自定义首页卡片、字段、按钮、布局和输出区；
-- **新增自己的首页模块**（`modules`），让工具箱多出新的页面；
-- 带 `scripts/main.swift`、Python、Shell、任意资源文件；
-- 在全信任模式下读写任意文件、访问本机/内网 HTTP、执行脚本；
-- 通过 `postInstall` 安装脚本修改工具箱本体（可选自动重新签名）。
-
----
+包内脚本和原生代码需要「完全信任」。普通表单和内置动作通常无需开启这项授权。
 
 ## 1. 包结构
 
 ```
 MyPlugin.zip
-├── plugin.json              # 必需，必须在根目录
+├── plugin.json              # 必需，建议放在根目录
 ├── scripts/
-│   ├── main.swift           # 约定位置：主程序 / 原生插件源码
+│   ├── main.swift           # 可选，示例使用的 Swift 脚本
 │   └── install.sh           # 可选：postInstall 安装脚本
 ├── native/
 │   └── MyPlugin.dylib       # 可选：原生 Swift 插件
@@ -44,14 +37,14 @@ MyPlugin.zip
 
 ---
 
-## 2. 五分钟写第一个插件
+## 2. 用 Swift 生成问候语
 
-### 2.1 plugin.json
+### 2.1 创建 plugin.json
 
 ```json
 {
   "schemaVersion": 1,
-  "id": "com.example.hello",
+  "id": "com.example.swifthello",
   "name": "Hello Plugin",
   "version": "1.0.0",
   "author": "you",
@@ -99,19 +92,20 @@ print(resource)
 
 ### 2.3 打包导入
 
-1. 把文件夹压成 zip；
-2. 打开 `Toolbox.app` → 设置 → 插件 → 导入插件包…；
-3. 选择 zip，勾选「完全信任」（`run_script` 必须）；
-4. 导入后启用，打开卡片运行。
+1. 把 `plugin.json` 和 `scripts/` 一起压缩成 ZIP。示例会尝试读取 `resources/hello.txt`，可以附上这个文件，也可以省略。
+2. 打开「设置 → 插件 → 导入插件 / 升级包…」，选择 ZIP。核对权限和脚本源码。这个示例使用 `run_script`，运行时需要「完全信任」。
+3. 在插件列表启用 Hello Plugin，打开首页卡片，点「Run main.swift」。保留默认输入时，输出区第一行应为 `Hello, World!`。
 
 ---
 
 ## 3. plugin.json 字段
 
+后文以字段名开头的 JSON 片段需合并到 `plugin.json` 的最外层对象中。已有同名字段时，请合并内容，避免重复定义。
+
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `schemaVersion` | Int | 是 | 当前 `1` |
-| `id` | String | 是 | 小写反向域名，如 `com.example.hello` |
+| `id` | String | 是 | 小写反向域名，如 `com.example.swifthello` |
 | `name` | String | 是 | 显示名 |
 | `version` | String | 是 | 版本号 |
 | `author` / `description` | String | 否 | 作者 / 说明 |
@@ -223,7 +217,7 @@ print(resource)
 
 ---
 
-## 5.5 原生 Swift 插件（真正自定义 UI）
+## 5.1 用原生 Swift 插件自定义界面
 
 如果声明式字段/布局不够，插件可以携带预编译 dylib，直接用 SwiftUI / AppKit 做界面。
 
@@ -288,7 +282,7 @@ swiftc -emit-library -o native/MyNativePlugin.dylib \
 
 更新/替换原生插件后，设置页会检测到 dylib 变化并询问是否重启工具箱；点「现在重启」会同时重启设置 App 和 Agent，选「稍后」则本次不再提醒。
 
-## 5.6 通过升级包发布插件更新
+## 5.2 通过升级包发布插件更新
 
 Toolbox v4.0.0+ 的升级包可以带 `plugins/*.zip`，一次更新同时升级多个插件：
 
@@ -296,7 +290,7 @@ Toolbox v4.0.0+ 的升级包可以带 `plugins/*.zip`，一次更新同时升级
 - 升级包里的插件 zip **不能带 `postInstall`**（升级包按声明式规则执行，不跑安装脚本）；
 - 新插件默认停用，需要用户自行开启；已有插件更新时，若旧版本已信任且权限没有增加，会保留信任；权限增加则要求重新信任；
 - 原生插件同样可以随升级包更新；更新后需要重启工具箱（升级确认/重启流程会处理）；
-- 回滚会恢复更新前的插件文件及 enabled / pinned / trusted 状态；移除插件不会删 Keychain 密钥；
+- 通过升级包移除插件时保留钥匙串中的密钥。回滚会恢复更新前的插件文件和启用、置顶、信任状态。
 - 插件版本（`plugin.json` 的 `version`）继续由作者自行维护；升级包的版本号是 Toolbox 的 `version`。
 
 ## 6. 自由布局（layout）
@@ -347,50 +341,41 @@ zip 包可以带安装脚本，只有导入时勾选「完全信任」才执行�
 
 ### 7.2 修改工具箱本体
 
-安装脚本可以修改 `Toolbox.app` 内的文件。修改后在 `plugin.json` 加：
+如果安装脚本会修改 `Toolbox.app`，请在打包前将以下字段加入 `plugin.json`。
 
 ```json
 "resignHost": true
 ```
 
-脚本成功后工具箱会自动 `codesign --deep` 重新签名；不加则不会重签，需要你自己处理签名。
+启用此选项后，只要安装脚本已运行且插件仍是同一版本，工具箱就会尝试为内嵌 Agent 和主程序重新签名并验证，即使脚本报错或超时也会尝试。请分别检查脚本结果和签名状态。
 
 > 修改宿主属于高风险操作，只对可信插件开启；ad-hoc 签名下重新签名仍可能影响辅助功能等系统授权。
 
 ---
 
-## 8. 导入、升级、分享
+## 8. 导入、升级与分享
 
-- 导入：设置 → 插件 → 导入插件包… → 选择 `.zip` / `.toolboxplugin.zip`；
-- 新插件默认停用，导入确认页会列出权限、动作、域名、安装脚本；覆盖已有插件时，只有原本已启用且本次没有任何新增权限才会保留启用；
-- 重新导入会清除「完全信任」，需要重新授权；
-- 升级保持 `id` 不变、提升 `version`；旧 `values.json`、全部 `values-<module-id>.json` 与 `output/` 都会保留；
-- 分享整个 zip 即可；导出默认排除 `values*.json` / `output/`，不要手动包含个人 Key、私有路径或用户数据。
-
----
+- **导入**　在「设置 → 插件 → 导入插件 / 升级包…」选择 ZIP。确认页会列出权限、操作、域名和安装脚本。新插件默认停用，启用后才会出现在首页。
+- **手动更新**　保持插件 `id` 不变，提高 `version`，重新导入。工具箱会保留本机字段值和 `output/`。如果新增了权限，插件将停用。重新导入需重新确认「完全信任」。
+- **分享**　用插件列表中的「导出」生成 ZIP。默认排除 `values*.json` 和 `output/`。分享前还要检查清单、脚本和资源中是否包含密钥、私人路径或用户数据。
 
 ## 9. 权限与安全
 
-- 标准模式：公网 HTTP、用户选文件、插件 output/ 写文件、Shell 每次确认；
-- 完全信任：任意路径、本机/内网 HTTP、Shell 免确认、`run_script`、`postInstall`；
-- 信任是用户本地授权，不随插件导出；重新导入/卸载清除；
-- 标准声明式插件不能加载动态库或注入 Swift 代码；完全信任后的原生插件（dylib）与 `run_script` / Shell 是明确例外；
-- 修改宿主会破坏 ad-hoc 签名，`resignHost` 可自动重签。
-
----
+- 标准模式下，`http` 仅允许公网请求，`read_file` 由用户选文件，`write_file` 仅写入插件的 `output/`，`shell` 逐次确认。
+- 「完全信任」允许访问本机和内网、按路径读写文件、免确认执行 Shell 命令。实际访问仍受 macOS 权限限制。插件仍需声明相应权限。
+- 信任状态仅保存在本机。包含原生模块的插件须在导入时授予「完全信任」。安装脚本也只在本次导入已授权时执行。
 
 ## 10. 排错
 
 ### 用诊断日志定位失败的动作
 
-从工具箱 v4.2.0-beta.06 起，可在「设置 → 诊断日志」开启「详细诊断」。Beta 10 可在设置侧栏的「系统与维护」分组找到诊断日志。详细诊断默认关闭，排查完成后可以关掉。
+1. 在「设置 → 诊断日志」开启「详细诊断」，复现问题后刷新列表。按级别筛选，或用请求编号定位单次操作。
+2. 搜索 `plugin.http` 查看网络请求，输入 `429` 查找限流响应。搜索 `plugin.shell`、`plugin.run_script` 或 `plugin.postInstall` 查看退出码、超时和取消状态。
+3. 点「复制筛选结果」，分享前检查内容。排查完成后关闭详细诊断。该功能默认关闭。
 
-- 先开启详细诊断，再执行一次出错的动作。回到日志页点刷新，按错误或警告筛选。
-- 搜索 \`plugin.http\` 查看网络请求。输入 \`429\` 查找限流响应。用请求编号查找同一条记录，避免把相邻请求混淆。
-- 搜索 \`plugin.shell\`、\`plugin.run_script\` 或 \`plugin.postInstall\` 查看命令、包内脚本或安装脚本的结果。查看退出码时也要核对是否超时或被取消。
-- 点「复制筛选结果」只复制匹配的记录。分享前检查文本。日志省略命令、输出、密钥和剪贴板正文，旧版或不完整的记录只显示警告，复制时也会隐藏原文。
-- 从 Beta 9 起，原生插件可在就绪时调用 `context.log("toolbox.ready")`，开始、完成或失败时分别传入 `toolbox.started`、`toolbox.completed`、`toolbox.failed`。开启详细诊断后搜索 `plugin.native.`。失败事件标为错误。仅接受完整匹配的事件名，附带参数或其他文本都会被丢弃。请勿传入用户数据。
-- 从 Beta 10 起，插件运行器的权限、文件、粘贴和脚本提示会跟随工具箱语言。插件提供的标题和脚本输出请由作者自行本地化。宿主日志会过滤 `accessKey` 与 `authKey` 等字段，插件仍应避免输出任何凭据。
+原生插件可调用 `context.log("toolbox.ready")`。开始、完成和失败时分别传入 `toolbox.started`、`toolbox.completed` 和 `toolbox.failed`。搜索 `plugin.native.` 即可查看。事件名必须完整匹配，附带参数或其他文字的消息会被丢弃。
+
+宿主会隐藏无法解析的日志行，并过滤 `accessKey`、`authKey` 等凭据。插件应避免输出任何密钥或用户数据。运行器提示跟随工具箱的界面语言，插件提供的标题、按钮和输出由插件作者负责本地化。
 
 ### 常见问题
 
@@ -402,16 +387,16 @@ zip 包可以带安装脚本，只有导入时勾选「完全信任」才执行�
 | 资源读不到 | 用 `TOOLBOX_PLUGIN_DIR` / `{{plugin_dir}}` 拼接，注意包内相对路径 |
 | 首页没有模块 | 检查 `modules`、模块 id 唯一、插件已启用 |
 | 安装脚本没跑 | 必须导入时勾选完全信任；看设置页状态 |
-| 修改宿主后打不开 | 加 `resignHost: true`，或手动 `codesign --force --deep --sign - Toolbox.app` |
+| 修改宿主后打不开 | 先恢复可用的应用副本，再按第 7 节检查脚本和重签结果 |
 
 ---
 
 ## 11. 发布清单
 
 - [ ] `id` 唯一、小写反向域名；
-- [ ] `scripts/main.swift` 路径与动作一致；
+- [ ] 如有脚本，确认路径与动作声明一致。
 - [ ] 资源路径全部相对包目录；
 - [ ] 只声明必要权限；
-- [ ] 自己在 `.toolboxplugin.zip` 里完整导入测试过；
-- [ ] 没有把个人 Key / 隐私写进脚本或资源；
-- [ ] 需要宿主修改时明确告知用户「完全信任」风险。
+- [ ] 已从最终的 `.toolboxplugin.zip` 导入插件并测试各项操作。
+- [ ] 已检查清单、脚本和资源，确认不含个人密钥或隐私数据。
+- [ ] 需要修改工具箱本体时，明确告知用户「完全信任」风险。

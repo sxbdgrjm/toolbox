@@ -201,11 +201,11 @@ def main():
 
     sub = doc.add_paragraph()
     sub.paragraph_format.space_after = Pt(2)
-    set_run(sub.add_run("zip 插件包 · scripts/main.swift · 自定义模块 · 宿主修改"), size=13, color=ACCENT)
+    set_run(sub.add_run("插件清单 · Swift 示例 · 权限与信任 · 排错"), size=13, color=ACCENT)
 
     meta = doc.add_paragraph()
     meta.paragraph_format.space_after = Pt(14)
-    set_run(meta.add_run("第 2.5 版　2027 年 1 月 2 日　更新至 Toolbox v4.2.0-beta.10"), size=9.5, color=MUTED)
+    set_run(meta.add_run("第 2.6 版　2027 年 1 月 2 日　适用于 Toolbox v4.2.0 正式版"), size=9.5, color=MUTED)
 
     rule = doc.add_paragraph()
     rule.paragraph_format.space_after = Pt(12)
@@ -221,8 +221,8 @@ def main():
 
     body(
         doc,
-        "这份手册写给做插件的人：不需要改工具箱源代码。一个插件就是一个 zip 包，"
-        "里面有 plugin.json、scripts/main.swift 和任意资源文件；工具箱负责渲染界面、执行脚本。",
+        "插件以 ZIP 文件分发，必须包含 plugin.json。脚本、动态库和资源文件按需添加。"
+        "本手册以一个生成问候语的 Swift 插件为例，介绍从创建到分享的完整过程。",
         size=11,
     )
     i = 0
@@ -292,9 +292,9 @@ def main():
         i += 1
 
     heading(doc, "预览", 1)
-    body(doc, "插件首页卡片与运行器示例").paragraph_format.keep_with_next = True
-    image(doc, "docs/assets/preview-plugin-home.png", 5.4, "首页卡片（modules 会额外增加卡片）")
-    image(doc, "docs/assets/preview-plugin-runner.png", 5.2, "插件页面由字段、动作和 layout 渲染")
+    body(doc, "下图展示示例包 com.example.hello.toolboxplugin.zip。它用内置动作生成问候语，无需运行第 2 节的 Swift 脚本。").paragraph_format.keep_with_next = True
+    image(doc, "docs/assets/preview-plugin-home.png", 5.4, "启用插件后，点首页的「问候生成器」卡片。")
+    image(doc, "docs/assets/preview-plugin-runner.png", 5.2, "输入名字后，点「预览问候」查看结果，或点「复制问候」写入剪贴板。")
 
     doc.save(str(OUT))
     print("saved", OUT)
