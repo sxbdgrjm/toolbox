@@ -7,7 +7,8 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 DEST="/Applications"
 SRC="$ROOT/build/Toolbox.app"
 TARGET="$DEST/Toolbox.app"
-BACKUP_ROOT="$HOME/Library/Application Support/Toolbox/backups"
+# 旧应用保留供恢复，避免 Spotlight 将副本列为可启动的应用。
+BACKUP_ROOT="$HOME/Library/Application Support/Toolbox/backups/installs.noindex"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 PB=/usr/libexec/PlistBuddy
 

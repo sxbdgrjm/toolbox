@@ -732,3 +732,16 @@
 "已取消" = "Cancelled";
 "未找到" = "Not found";
 "退出码" = "Exit";
+
+/* Beta 7 */
+"系统登录项操作失败：%@" = "Could not update the login item: %@";
+"系统登录项：已生效" = "Login item enabled";
+"系统登录项：等待在 系统设置 → 通用 → 登录项 中批准" = "Approval needed in System Settings → General → Login Items.";
+"系统登录项：当前 App 尚未注册（请从 /Applications 运行）" = "Login item not registered. Open Toolbox from Applications.";
+"已同步最新 AI 配置" = "AI settings synced";
+"基础设置" = "Preferences";
+"功能扩展" = "Tools";
+"系统与维护" = "System";
+"还没有插件" = "No plugins yet";
+"选择插件包即可为悬浮窗添加模块或操作。" = "Import a plugin to add modules or actions to the panel.";
+"已切换主题：%@" = "Theme changed to %@";

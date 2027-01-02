@@ -24,8 +24,8 @@
 
 > **AI 生成声明**：本项目代码、文档、脚本与预览图主要由 AI 编程助手（DeepSeek）生成/辅助编写，经作者审阅、测试与修改。详见 [AI-DISCLOSURE.md](AI-DISCLOSURE.md)；第三方组件与素材见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-- **当前版本**：**v4.1.0**（2026-12-26 正式版） · **Beta 测试版**：**v4.2.0-beta.06**（2027-01-02 Pre-release）
-- **版本通道**：正式版 `vx.y.z`；测试版 `vx.y.z-beta.xx`（`xx` 为 `01`–`99` 两位序号，如 `v4.2.0-beta.06`）
+- **当前版本**：**v4.1.0**（2026-12-26 正式版） · **Beta 测试版**：**v4.2.0-beta.07**（2027-01-02 Pre-release）
+- **版本通道**：正式版 `vx.y.z`；测试版 `vx.y.z-beta.xx`（`xx` 为 `01`–`99` 两位序号，如 `v4.2.0-beta.07`）
 - **技术栈**：Swift / SwiftUI / AppKit · 部署目标 macOS 14+ · 双进程（设置主 App + LSUIElement Agent）
 - **主题**：扁平化 / 毛玻璃 / 自定义；展开态为**正方形**，边长 360–640（默认 428），不透明度、圆角可调
 - **界面语言**：简体中文 / English（设置 → 通用 → 语言，重启后生效）
@@ -45,24 +45,34 @@
 
 **系统要求**：macOS 14 或更高 · Apple Silicon（arm64）。当前为 ad-hoc 签名、未公证；从互联网下载后首次打开如被 Gatekeeper 拦截，请右键 `Toolbox.app` →「打开」，或到「系统设置 → 隐私与安全性」点「仍要打开」。
 
-### Beta 测试版（v4.2.0-beta.06）
+### Beta 测试版（v4.2.0-beta.07）
 
-**[→ 查看 Beta v4.2.0-beta.06（GitHub Pre-release）](https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.06)**
+**[→ 查看 Beta v4.2.0-beta.07（GitHub Pre-release）](https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.07)**
 
 | 文件 | 用途 |
 |---|---|
-| `Toolbox-4.2.0-beta.06-macOS-arm64.zip` | **首次进入 Beta 请用这个**：解压后把 `Toolbox.app` 拖进「应用程序」覆盖安装（用户数据与设置保留） |
-| `Toolbox-4.2.0-beta.06.toolboxupdate.zip` | 供 Beta 1～Beta 5 用户在应用内更新或手动导入。同版本早期本地候选包请用完整 App 覆盖 |
+| `Toolbox-4.2.0-beta.07-macOS-arm64.zip` | **首次进入 Beta 请用这个**：解压后把 `Toolbox.app` 拖进「应用程序」覆盖安装（用户数据与设置保留） |
+| `Toolbox-4.2.0-beta.07.toolboxupdate.zip` | 供 Beta 1～Beta 6 用户在应用内更新或手动导入。同版本早期本地候选包请用完整 App 覆盖 |
 | `SHA256SUMS.txt` | 两个 zip 的 SHA-256 校验值 |
 
 - **v4.1.0 及更早版本不识别 `x.y.z-beta.xx` 版本号，也不会自动检查 Pre-release**：首次进入 Beta 需用完整 App zip 手动覆盖安装；安装好支持 Beta 的版本后，后续 Beta 更新可在应用内完成；
 - Beta Release 在 GitHub 标为 **Pre-release**，不会占用 `/releases/latest`；未开启测试版的正式版用户不会收到 Beta；
 - 设置 → 版本管理 → **接收 Beta 测试版更新** 开关：Beta 版本首次启动默认开启，正式版默认关闭；开启后会读取 Pre-release 并按版本号选择最高可用版本（同核心版本正式版高于 Beta）；
-- Beta 仅用于测试，可能包含未完成功能；遇到问题请在 设置 → 诊断日志 中复制日志并附到 GitHub Issues。
+- Beta 仅用于测试，可能包含未完成功能；遇到问题请在「设置 → 诊断日志」筛选并复制相关记录，检查隐私后再附到 GitHub Issues。
 
 > 首次使用自动粘贴前，请在「系统设置 → 隐私与安全性 → 辅助功能」中开启 **ToolboxAgent.app**（不是 Toolbox.app）。v4.0.4 起 helper 使用固定 `identifier "local.toolbox.agent"` 签名规则；如授权曾经失效，请用 设置 → 通用 → 辅助功能 →「修复授权…」。
 
 > **ad-hoc 签名边界**：当前没有 Apple Developer 证书，主 App / helper 和 XPC 监听端只能校验 `identifier "local.toolbox.main"` / `"local.toolbox.agent"`（C25-06）。本机任何 ad-hoc 签名且 bundle id 相同的程序都可能满足该要求；请只从本项目 GitHub Release 获取 App。需要更强隔离时，应使用固定签名证书，或在本地 IPC 叠加 audit token / PID 校验。
+
+### v4.2.0-beta.07 测试版更新
+
+- 设置的八个页面共用悬浮侧栏，按「基础设置」「功能扩展」「系统与维护」分组。macOS 26 及以上在导航和操作按钮上使用 Liquid Glass，macOS 14、15 沿用系统毛玻璃材质。开启「减少透明度」后切换到实色背景。
+- 修复英文界面里 AI 同步提示和系统登录项状态夹杂中文的问题。诊断页的级别筛选、搜索与复制操作沿用 Beta 6 的规则。
+- 源码安装脚本把新备份放到 `backups/installs.noindex/`，减少旧版应用出现在系统搜索中的情况。已有备份原样保留。
+
+![浅色设置窗口](docs/assets/beta7-settings.png)
+
+[深色设置](docs/assets/beta7-settings-dark.png) · [首页布局](docs/assets/beta7-settings-home.png) · [诊断日志](docs/assets/beta7-settings-logs.png) · [插件开发手册](docs/PLUGIN-AUTHORING-GUIDE.md)
 
 ### v4.2.0-beta.06 测试版更新
 
@@ -285,7 +295,8 @@ MyPlugin.zip
 | v4.2.0-beta.03 | 修复 Beta 2 报告 5 项和候选版复查 9 项，44 项自检 | Pre-release |
 | v4.2.0-beta.04 | 新设置与图标；首页布局、模板动态变量、计算器科学/换算/历史、悬浮球增强；51 项自检 | 上一测试版·Pre-release |
 | v4.2.0-beta.05 | 检查更新失败弹窗提示；API 限流时用 Release Atom 兜底确认最新版；52 项自检 | 上一测试版·Pre-release |
-| v4.2.0-beta.06 | 详细诊断、隐私过滤、设置侧栏与内嵌日志页；55 项自检 | **当前测试版·Pre-release** |
+| v4.2.0-beta.06 | 详细诊断、隐私过滤、设置侧栏与内嵌日志页；55 项自检 | 已发布 |
+| v4.2.0-beta.07 | Liquid Glass 设置窗口、英文状态提示修复与安装备份目录调整 | **当前测试版·Pre-release** |
 | v4.x | 后续小更新（同 major，可回滚） | 规划中 |
 | v5.0.0 | 下一个大版本（安装后不可回滚） | 规划中 |
 
@@ -336,7 +347,7 @@ codesign --verify --deep --strict /Applications/Toolbox.app
 
 | 计算器 | AI 助手 | 设置 |
 |---|---|---|
-| ![calc](docs/assets/preview-module-calculator.png) | ![ai](docs/assets/preview-module-ai.png) | ![settings](docs/assets/preview-settings.png) |
+| ![calc](docs/assets/preview-module-calculator.png) | ![ai](docs/assets/preview-module-ai.png) | ![settings](docs/assets/beta7-settings.png) |
 
 | 插件卡片 | 插件运行器 |
 |---|---|

@@ -31,7 +31,7 @@ struct DiagnosticLogView: View {
         let rows = LogEntry.filter(entries, level: level, query: query)
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
-                SettingsIconTile(symbol: "waveform.path.ecg", tint: palette.sidebarTint(.logs))
+                SettingsIconTile(symbol: "waveform.path.ecg", tint: palette.active)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("详细诊断").font(.headline)
                     Text("记录操作、耗时和结果，不记录密钥、对话或剪贴板内容。")
@@ -42,18 +42,16 @@ struct DiagnosticLogView: View {
                     .help("默认关闭，开启后仅记录后续操作。")
             }
             .padding(14)
-            .background(palette.cardTop, in: RoundedRectangle(cornerRadius: 13))
-            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(palette.cardStroke))
+            .settingsSurface()
             VStack(spacing: 0) {
                 VStack(spacing: 10) {
                     HStack(spacing: 12) {
-                        Picker("日志级别", selection: $level) {
-                            Text("全部").tag(nil as LogLevel?)
-                            ForEach(LogLevel.allCases, id: \.self) { value in
-                                Text(value.title).tag(Optional(value))
-                            }
+                        ToolSegments(options: [nil] + LogLevel.allCases.map { Optional($0) }, selection: $level) {
+                            $0?.title ?? "全部"
                         }
-                        .labelsHidden().pickerStyle(.segmented).frame(maxWidth: 300)
+                        .frame(maxWidth: 300)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel("日志级别")
                         .help("按日志级别筛选")
                         Spacer(minLength: 4)
                         Text(L10n.format("%lld / %lld 条", rows.count, entries.count))
@@ -70,9 +68,9 @@ struct DiagnosticLogView: View {
                             }.buttonStyle(.plain).accessibilityLabel("清除").help("清除")
                         }
                     }
-                    .padding(.horizontal, 10).frame(height: 32)
-                    .background(palette.fieldFill, in: RoundedRectangle(cornerRadius: 8))
-                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(searching ? palette.accent : palette.fieldStroke))
+                    .padding(.horizontal, 12).frame(height: 33)
+                    .background(palette.fieldFill, in: Capsule())
+                    .overlay(Capsule().strokeBorder(searching ? palette.accent : palette.fieldStroke))
                 }.padding(14)
                 Divider()
                 HStack(spacing: 10) {
@@ -108,10 +106,13 @@ struct DiagnosticLogView: View {
                 Divider()
                 HStack(spacing: 10) {
                     Button { revision += 1 } label: { Image(systemName: "arrow.clockwise") }
+                        .modifier(SettingsButtonStyle(prominent: false))
                         .help("刷新").accessibilityLabel("刷新").keyboardShortcut("r")
                     Button { revealInFinder() } label: { Image(systemName: "folder") }
+                        .modifier(SettingsButtonStyle(prominent: false))
                         .help("在 Finder 中显示").accessibilityLabel("在 Finder 中显示")
                     Button { confirmClear = true } label: { Image(systemName: "trash") }
+                        .modifier(SettingsButtonStyle(prominent: false))
                         .help("清空日志").accessibilityLabel("清空日志").disabled(entries.isEmpty)
                     Spacer(minLength: 2)
                     Text(status.isEmpty ? "仅本机 · 512 KB 轮转" : status)
@@ -122,13 +123,12 @@ struct DiagnosticLogView: View {
                         status = board.setString(LogEntry.copyText(rows), forType: .string) ? "已复制筛选结果" : "复制失败"
                     } label: {
                         Label("复制筛选结果", systemImage: "doc.on.doc")
-                    }.buttonStyle(.borderedProminent).disabled(rows.isEmpty)
+                    }.modifier(SettingsButtonStyle(prominent: true)).disabled(rows.isEmpty)
                         .help("仅复制当前显示的日志")
                 }.padding(12)
             }
-            .background(palette.cardTop, in: RoundedRectangle(cornerRadius: 13))
-            .clipShape(RoundedRectangle(cornerRadius: 13))
-            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(palette.cardStroke))
+            .clipShape(RoundedRectangle(cornerRadius: 21, style: .continuous))
+            .settingsSurface()
         }
         .onChange(of: level) { _, _ in status = "" }
         .onChange(of: query) { _, _ in status = "" }

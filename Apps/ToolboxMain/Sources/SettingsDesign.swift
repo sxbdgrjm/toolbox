@@ -45,8 +45,16 @@ struct SettingsPalette {
     }
 
     var accent: Color { Color(nsColor: .controlAccentColor) }
-    var canvasTop: Color { isDark ? Color(hex: 0x1E1E20) : Color(hex: 0xF5F5F7) }
-    var cardTop: Color { isDark ? Color(hex: 0x2A2A2D) : .white }
+    var canvasTop: Color { Color(hex: isDark ? 0x121923 : 0xEFF4FA) }
+    var aqua: Color { Color(hex: isDark ? 0x087579 : 0x65DCCF) }
+    var sky: Color { Color(hex: isDark ? 0x156BB5 : 0x7DB8FF) }
+    var iris: Color { Color(hex: isDark ? 0x594397 : 0xB7A6FF) }
+    var shadow: Color { isDark ? .black : Color(hex: 0x23395C) }
+    var active: Color { Color(hex: isDark ? 0x94D3FF : 0x094D99) }
+    var selection: Color { Color(hex: isDark ? 0x284D72 : 0xD6EBFF) }
+    var online: Color { Color(hex: isDark ? 0x49DEAC : 0x028469) }
+    var offline: Color { Color(hex: isDark ? 0xFDC077 : 0xAA5D0A) }
+    var cardTop: Color { isDark ? Color(hex: 0x232B38) : .white }
     var cardStroke: Color { Color.primary.opacity(isDark ? 0.11 : 0.075) }
 
     var divider: Color { Color.primary.opacity(isDark ? 0.10 : 0.065) }
@@ -66,7 +74,9 @@ struct SettingsIconTile: View {
             .font(.system(size: size * 0.46, weight: .medium))
             .foregroundStyle(tint)
             .frame(width: size, height: size)
-            .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: size * 0.29))
+            .background(tint.opacity(0.12), in: Circle())
+            .overlay(Circle().strokeBorder(tint.opacity(0.14), lineWidth: 0.7))
+            .accessibilityHidden(true)
     }
 }
 
@@ -78,8 +88,6 @@ struct SettingsSectionCard<Content: View>: View {
     let subtitle: String
     let tint: Color
     private let content: Content
-
-    @Environment(\.colorScheme) private var scheme
 
     init(
         symbol: String,
@@ -95,29 +103,25 @@ struct SettingsSectionCard<Content: View>: View {
         self.content = content()
     }
 
-    private var palette: SettingsPalette { SettingsPalette(scheme) }
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 10) {
-                SettingsIconTile(symbol: symbol, tint: tint)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
-                        .font(.system(size: 14, weight: .semibold))
+        VStack(alignment: .leading, spacing: 17) {
+            HStack(spacing: 11) {
+                SettingsIconTile(symbol: symbol, tint: tint, size: 34)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.system(size: 15, weight: .semibold))
+                        .accessibilityAddTraits(.isHeader)
                     if !subtitle.isEmpty {
-                        Text(subtitle)
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.secondary)
+                        Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 0)
             }
-
             content
         }
         .padding(19)
-        .background(palette.cardTop, in: RoundedRectangle(cornerRadius: 13))
-        .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(palette.cardStroke, lineWidth: 1))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .settingsSurface()
     }
 }
 
@@ -314,9 +318,11 @@ struct SettingsThemePreviewCard: View {
                     Text(kind.displayName)
                         .font(.system(size: 12.5, weight: .semibold, design: titleDesign))
                     Text(kind.tagline)
-                        .font(.system(size: 9.5, design: titleDesign))
+                        .font(.system(size: 10.5, design: titleDesign))
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(2, reservesSpace: true)
+                        .minimumScaleFactor(0.9)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
                 selectionIndicator
@@ -540,72 +546,44 @@ struct SettingsThemePreviewCard: View {
 
 // MARK: - 胶囊主按钮
 
-struct SettingsPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-    }
-}
-
 struct SettingsActionPill: View {
     let title: String
     let symbol: String
     let tint: Color
     let action: () -> Void
 
-    @State private var hover = false
-
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: symbol)
-                    .font(.system(size: 11, weight: .semibold))
                 Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-            }
-            .foregroundStyle(SettingsContrast.foreground(on: tint))
-            .padding(.horizontal, 15)
-            .padding(.vertical, 7)
-            .background(tint, in: RoundedRectangle(cornerRadius: 8))
-            .brightness(hover ? 0.04 : 0)
-            .scaleEffect(hover ? 1.02 : 1)
+            }.font(.system(size: 12, weight: .semibold))
+                .padding(.horizontal, 5).padding(.vertical, 2)
         }
-        .buttonStyle(SettingsPressStyle())
-        .onHover { hover = $0 }
-        .animation(.easeOut(duration: 0.15), value: hover)
+        .modifier(SettingsButtonStyle(prominent: true))
+        .controlSize(.large)
+        .tint(tint).fixedSize().help(L10n.t(title))
     }
 }
-
-// MARK: - 幽灵按钮
 
 struct SettingsGhostButton: View {
     let title: String
     let symbol: String
     let action: () -> Void
 
-    @Environment(\.colorScheme) private var scheme
-    @State private var hover = false
-
-    private var palette: SettingsPalette { SettingsPalette(scheme) }
-
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: symbol)
-                    .font(.system(size: 9.5, weight: .semibold))
                 Text(title)
-                    .font(.system(size: 11.5, weight: .medium))
-            }
-            .foregroundStyle(hover ? palette.accent : Color.primary.opacity(0.82))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(palette.fieldFill.opacity(hover ? 1 : 0.65), in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(palette.fieldStroke, lineWidth: 0.75))
+            }.font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 11).frame(height: 29)
+                .settingsSurface(.control, radius: 15)
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .onHover { hover = $0 }
-        .animation(.easeOut(duration: 0.15), value: hover)
+        .fixedSize().help(L10n.t(title))
     }
 }
 
@@ -620,34 +598,133 @@ struct SettingsReasoningPicker: View {
     }
 }
 
-/// 侧栏材质跟随系统，扁平主题与减少透明度设置优先。
-struct SettingsSidebarSurface: ViewModifier {
-    var flat: Bool
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.colorScheme) private var scheme
+/// 窗口底层只负责取景。前景文字独立绘制，不参与玻璃的自适应着色。
+private struct SettingsBackdrop: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.blendingMode = .behindWindow
+        view.material = .underWindowBackground
+        view.state = .followsWindowActiveState
+        return view
+    }
 
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 21, style: .continuous)
-        if flat || reduceTransparency {
-            content.background(SettingsPalette(scheme).cardTop, in: shape)
-                .overlay(shape.strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.7))
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+}
+
+struct SettingsCanvas: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    var body: some View {
+        let palette = SettingsPalette(scheme)
+        ZStack {
+            if opaque {
+                palette.canvasTop
+            } else {
+                SettingsBackdrop()
+                palette.canvasTop.opacity(0.52)
+                GeometryReader { proxy in
+                    let w = proxy.size.width, h = proxy.size.height
+                    let glow = palette.isDark ? 0.38 : 0.34
+                    RadialGradient(colors: [palette.aqua.opacity(glow), .clear],
+                                   center: .init(x: 0.10, y: 0.04), startRadius: 0, endRadius: w * 0.54)
+                    RadialGradient(colors: [palette.iris.opacity(glow), .clear],
+                                   center: .init(x: 1, y: 0.12), startRadius: 0, endRadius: w * 0.52)
+                    RadialGradient(colors: [palette.sky.opacity(glow), .clear],
+                                   center: .init(x: 0.36, y: 1.1), startRadius: 0, endRadius: w * 0.64)
+                    // 一道折光沿窗口下缘延伸，滚动时与内容保持独立。
+                    Path { path in
+                        path.move(to: CGPoint(x: -2, y: h * 0.64))
+                        path.addCurve(to: CGPoint(x: w + 2, y: h * 0.35),
+                                      control1: CGPoint(x: w * 0.54, y: h * 1.12),
+                                      control2: CGPoint(x: w * 0.67, y: h * 0.43))
+                        path.addLine(to: CGPoint(x: w + 2, y: h + 2))
+                        path.addLine(to: CGPoint(x: -2, y: h + 2))
+                        path.closeSubpath()
+                    }
+                    .fill(LinearGradient(colors: [palette.sky.opacity(0.12), .clear, palette.aqua.opacity(0.24)],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .blur(radius: 9)
+                }.clipped()
+            }
+        }.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+/// 原生 Liquid Glass 用于悬浮导航与操作层，阅读区域使用稳定的半透明表面。
+struct SettingsSurface: ViewModifier {
+    enum Layer { case navigation, content, control }
+    let layer: Layer
+    let radius: CGFloat
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    @ViewBuilder private func surface(_ shape: RoundedRectangle, _ palette: SettingsPalette) -> some View {
+        if opaque {
+            shape.fill(palette.cardTop)
+        } else if layer == .content {
+            shape.fill(palette.cardTop.opacity(palette.isDark ? 0.70 : 0.64))
         } else {
             #if compiler(>=6.2)
             if #available(macOS 26.0, *) {
-                // 将材质置于内容背后，避免玻璃的自适应着色改变侧栏文字对比度。
-                content.background {
-                    shape.fill(SettingsPalette(scheme).cardTop.opacity(0.55))
-                        .glassEffect(.regular, in: shape)
-                        .overlay(shape.strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.7))
-                }
+                shape.fill(palette.cardTop.opacity(palette.isDark ? 0.24 : 0.28))
+                    .glassEffect(.regular, in: shape)
             } else {
-                content.background(.regularMaterial, in: shape)
+                shape.fill(.thinMaterial)
             }
             #else
-            content.background(.regularMaterial, in: shape)
+            shape.fill(.thinMaterial)
             #endif
         }
+    }
+
+    func body(content: Content) -> some View {
+        let palette = SettingsPalette(scheme)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let shadow = palette.isDark ? 0.19 : 0.075
+        content.background {
+            surface(shape, palette)
+                .overlay(shape.strokeBorder(
+                    LinearGradient(colors: [Color.white.opacity(palette.isDark ? 0.22 : 0.9), palette.cardStroke,
+                                            Color.white.opacity(palette.isDark ? 0.10 : 0.5)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.9))
+                .shadow(color: palette.shadow.opacity(opaque ? 0 : shadow),
+                        radius: layer == .navigation ? 14 : 8, y: layer == .navigation ? 6 : 3)
+                .allowsHitTesting(false)
+        }
+        .overlay {
+            if contrast == .increased || opaque {
+                shape.strokeBorder(.primary.opacity(0.26), lineWidth: 1).allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+extension View {
+    func settingsSurface(_ layer: SettingsSurface.Layer = .content, radius: CGFloat = 21) -> some View {
+        modifier(SettingsSurface(layer: layer, radius: radius))
+    }
+}
+
+struct SettingsButtonStyle: ViewModifier {
+    var prominent: Bool
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @ViewBuilder func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26.0, *), !opaque {
+            if prominent { content.buttonStyle(.glassProminent) }
+            else { content.buttonStyle(.glass) }
+        } else {
+            standard(content)
+        }
+        #else
+        standard(content)
+        #endif
+    }
+
+    @ViewBuilder private func standard(_ content: Content) -> some View {
+        if prominent { content.buttonStyle(.borderedProminent).buttonBorderShape(.capsule) }
+        else { content.buttonStyle(.bordered).buttonBorderShape(.capsule) }
     }
 }
 

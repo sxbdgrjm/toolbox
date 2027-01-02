@@ -68,6 +68,7 @@ def heading(doc, text, level=1):
         bold=True,
         color=INK if level == 1 else ACCENT,
     )
+    p.paragraph_format.keep_with_next = True
     p.paragraph_format.space_before = Pt(14 if level == 1 else 10)
     p.paragraph_format.space_after = Pt(6)
     return p
@@ -88,6 +89,7 @@ def code_block(doc, text):
     p.paragraph_format.space_after = Pt(8)
     p.paragraph_format.left_indent = Inches(0.08)
     p.paragraph_format.right_indent = Inches(0.08)
+    p.paragraph_format.keep_together = True
     p.paragraph_format.line_spacing = 1.12
     shade(p, CODE_BG)
     lines = text.rstrip("\n").split("\n")
@@ -112,6 +114,7 @@ def table(doc, headers, rows):
     t = doc.add_table(rows=1, cols=len(headers))
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
     t.style = "Table Grid"
+    t.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
     hdr = t.rows[0].cells
     for i, h in enumerate(headers):
         set_cell_bg(hdr[i], HEAD_BG)
@@ -119,7 +122,9 @@ def table(doc, headers, rows):
         para.paragraph_format.space_after = Pt(2)
         set_run(para.add_run(h), size=9.2, bold=True, color=INK)
     for row in rows:
-        cells = t.add_row().cells
+        row_obj = t.add_row()
+        row_obj._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
+        cells = row_obj.cells
         for i, value in enumerate(row[: len(headers)]):
             para = cells[i].paragraphs[0]
             para.paragraph_format.space_after = Pt(2)
@@ -136,6 +141,7 @@ def image(doc, relative_path, width=6.0, caption=None):
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p.paragraph_format.space_before = Pt(6)
     p.paragraph_format.space_after = Pt(4)
+    p.paragraph_format.keep_with_next = bool(caption)
     p.add_run().add_picture(str(path), width=Inches(width))
     if caption:
         c = doc.add_paragraph()
@@ -199,7 +205,7 @@ def main():
 
     meta = doc.add_paragraph()
     meta.paragraph_format.space_after = Pt(14)
-    set_run(meta.add_run("版本 2.1 · 2026-12-18 · 适用于工具箱 v4.0.0+"), size=9.5, color=MUTED)
+    set_run(meta.add_run("第 2.2 版　2027 年 1 月 2 日　更新至 Toolbox v4.2.0-beta.07"), size=9.5, color=MUTED)
 
     rule = doc.add_paragraph()
     rule.paragraph_format.space_after = Pt(12)
@@ -265,7 +271,9 @@ def main():
             i += 1
             continue
         if stripped.startswith("- [ ] "):
-            bullet(doc, "☐ " + clean_inline(stripped[6:]))
+            item = body(doc, "☐  " + clean_inline(stripped[6:]), size=10, space_after=2)
+            item.paragraph_format.line_spacing = 1.1
+            item.paragraph_format.keep_with_next = i + 1 < len(lines) and lines[i + 1].startswith("- [ ] ")
             i += 1
             continue
         if stripped.startswith("- "):
@@ -284,7 +292,7 @@ def main():
         i += 1
 
     heading(doc, "预览", 1)
-    body(doc, "插件首页卡片与运行器示例：")
+    body(doc, "插件首页卡片与运行器示例").paragraph_format.keep_with_next = True
     image(doc, "docs/assets/preview-plugin-home.png", 5.4, "首页卡片（modules 会额外增加卡片）")
     image(doc, "docs/assets/preview-plugin-runner.png", 5.2, "插件页面由字段、动作和 layout 渲染")
 

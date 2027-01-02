@@ -32,6 +32,13 @@ enum MainPreview {
             try? FileManager.default.removeItem(at: root)
         }
         resetPreviewDefaults(themeKind: "frosted")
+        if L10n.t("工具箱设置") == "Toolbox Settings" {
+            let required = ["已同步最新 AI 配置", "系统登录项：已生效", "基础设置", "功能扩展", "系统与维护"]
+            guard required.allSatisfy({ L10n.t($0) != $0 }) else {
+                print("[preview] missing English settings translation")
+                return false
+            }
+        }
         let normal = render(name: "preview-settings.png", height: 680)
         let pages = SettingsView.Page.allCases.dropFirst().map { page in
             render(name: "preview-settings-\(String(describing: page)).png", height: 660, page: page)
@@ -49,6 +56,8 @@ enum MainPreview {
 
     private static func resetPreviewDefaults(themeKind: String) {
         previewDefaults?.removePersistentDomain(forName: previewSuiteName)
+        previewDefaults?.set("enabled", forKey: "launchAtLogin.actual")
+        previewDefaults?.set(true, forKey: DataTransferBridge.launchAtLoginKey)
         previewDefaults?.set(themeKind, forKey: SharedKeys.themeKind)
         previewDefaults?.set("0071E3", forKey: SharedKeys.accentHex)
         previewDefaults?.set(Double(PanelMetrics.defaultHeight), forKey: SharedKeys.panelWidth)
@@ -56,7 +65,7 @@ enum MainPreview {
     }
 
     @MainActor
-    private static func render(name: String, height: CGFloat, page: SettingsView.Page = .general, dark: Bool = false, width: CGFloat = 810) -> Bool {
+    private static func render(name: String, height: CGFloat, page: SettingsView.Page = .general, dark: Bool = false, width: CGFloat = 864) -> Bool {
         let size = CGSize(width: width, height: height)
         let content = ZStack {
             Color(white: 0.80)
@@ -68,11 +77,11 @@ enum MainPreview {
         }
         .frame(width: size.width + 56, height: size.height + 56)
 
-        return writePNG(content, name: name, size: CGSize(width: size.width + 56, height: size.height + 56))
+        return writePNG(content, name: name, dark: dark, size: CGSize(width: size.width + 56, height: size.height + 56))
     }
 
     @MainActor
-    private static func writePNG<Content: View>(_ content: Content, name: String, size: CGSize) -> Bool {
+    private static func writePNG<Content: View>(_ content: Content, name: String, dark: Bool, size: CGSize) -> Bool {
         let hosting = NSHostingView(rootView: content)
         hosting.frame = NSRect(origin: .zero, size: size)
 
@@ -82,6 +91,7 @@ enum MainPreview {
             backing: .buffered,
             defer: false
         )
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.isReleasedWhenClosed = false
         window.isOpaque = false
         window.backgroundColor = .clear

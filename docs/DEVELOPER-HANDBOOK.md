@@ -93,7 +93,7 @@ toolbox/
 | 插件 secret | Keychain（account：`plugin.<id>.<scope>.<field>`，scope = `main` / `module.<page>`） | 字符串；`values*.json` 不落盘 |
 | 完全信任 | defaults `plugin.<id>.trusted` | 布尔；用户本地授权，重新导入/卸载清除 |
 | API Key | Keychain（`local.toolbox.ai` / `apiKey`） | 字符串 |
-| 备份 | `~/Library/Application Support/Toolbox/backups/` | 安装前旧 App |
+| 备份 | `~/Library/Application Support/Toolbox/backups/installs.noindex/` | Beta 7 起由安装脚本保存的旧 App，早期备份仍在上级目录 |
 | 诊断日志 | `~/Library/Application Support/Toolbox/logs/toolbox.log`（旧文件 `toolbox.log.1`） | 纯文本行日志；目录 0700 / 文件 0600；512 KB 轮转，约保留 1 MB；不记录 AI Key、剪贴板、对话正文或插件数据值 |
 
 - `StoreFile` 统一信封：旧裸 JSON 自动升级；解码失败先备份 `.corrupt-<时间戳>.json`。
@@ -323,7 +323,7 @@ ToolSegments 遵从减少动态效果与减少透明度偏好。支持时用 gla
 
 ### 修订一 · 预览对比度
 
-SettingsSidebarSurface 将 glassEffect 限制在背景图层，分段选择保留可见底色。检查 preview-settings、preview-settings-dark、preview-settings-flat 和两种计算器预览，确保选中项、图标在离屏快照中均清晰。
+SettingsSurface 将导航的 glassEffect 限制在背景图层，分段选择保留可见底色。检查 preview-settings、preview-settings-dark、preview-settings-flat 和两种计算器预览，确保选中项、图标在离屏快照中均清晰。
 
 ### 修订一 · 回归检查
 
@@ -338,3 +338,10 @@ SettingsSidebarSurface 将 glassEffect 限制在背景图层，分段选择保�
 - 操作名仅用 `DiagnosticOperation` 和内置动作类型。请求编号由本机生成。不得传入用户输入、密钥、账号、插件字段值、命令、输出、响应正文或原始错误。原生插件的宿主 log 回调省略正文。脱敏规则仅作第二层保护。
 - `DiagnosticLogView` 在后台读取两个文件，以最近记录优先。级别和搜索条件取交集，三位数字定位 HTTP 状态。复制复用当前快照和顺序，不二次读盘。清空需确认，包含备份。
 - 自检用临时目录和模拟日志。Agent 的 diagnostic privacy、diagnostic filters and copy、diagnostic concurrent requests 及原有 app log store 覆盖凭据、旧记录、超时、取消、并发、轮转与文件权限。设置预览同时覆盖 772 × 520 深色窗口。
+
+## Beta 7 设置窗口
+
+- `SettingsView.Page.section` 决定三组导航的起始项。修改分组或按钮时，同时维护 `Resources/en.lproj/Localizable.strings`。用两种语言运行主程序自检，检查 AI 同步、登录项状态及八个页面。预览的登录项状态来自隔离的模拟数据。
+- `SettingsCanvas` 负责窗口底色，`SettingsSurface` 区分导航、内容卡片和控件。`SettingsButtonStyle` 在支持的系统上使用原生玻璃按钮。新增系统 API 需保留编译器和运行时可用性检查，最低版本仍是 macOS 14。悬浮窗主题由原有设置独立控制。
+- 检查 772 × 520 的深色日志窗口，确认结果数量、筛选、复制均可见。还需在系统辅助功能里检查「减少透明度」和「减少动态效果」。
+- 源码安装备份从本版开始写到 `backups/installs.noindex/`。保留历史备份和更新回滚目录。发布后按 [发布流程](RELEASE.md) 清理中间构建，避免系统索引额外的 App 副本。
