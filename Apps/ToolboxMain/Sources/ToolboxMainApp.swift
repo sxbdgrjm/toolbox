@@ -470,9 +470,6 @@ struct SettingsView: View {
     @State private var aiWebSearch = false
     @State private var aiStatus = ""
     @StateObject private var reorder = ModuleReorder()
-    @State private var showLogSheet = false
-    @State private var logStatus = ""
-
     private let accentPresets: [(name: String, hex: String)] = [
         ("蓝", "0071E3"), ("粉", "F0568C"), ("紫", "8B5CF6"),
         ("青", "0EA5E9"), ("橙", "F59E0B"), ("绿", "10B981"),
@@ -502,28 +499,33 @@ struct SettingsView: View {
                     panelStatusBadge
                 }
                 .padding(.horizontal, 26).padding(.vertical, 21)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        switch page {
-                        case .general:
-                            panelSection
-                            languageSection
-                            permissionSection
-                        case .home: moduleSection
-                        case .appearance:
-                            themeSection
-                            appearanceSection
-                            if themeKind == .custom { customSection }
-                        case .plugins: pluginSection
-                        case .ai: aiSection
-                        case .data: dataSection
-                        case .updates: versionSection
-                        case .logs: logSection
+                if page == .logs {
+                    DiagnosticLogView()
+                        .padding(.horizontal, 26).padding(.bottom, 24)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            switch page {
+                            case .general:
+                                panelSection
+                                languageSection
+                                permissionSection
+                            case .home: moduleSection
+                            case .appearance:
+                                themeSection
+                                appearanceSection
+                                if themeKind == .custom { customSection }
+                            case .plugins: pluginSection
+                            case .ai: aiSection
+                            case .data: dataSection
+                            case .updates: versionSection
+                            case .logs: EmptyView()
+                            }
                         }
+                        .padding(.horizontal, 26).padding(.bottom, 24)
                     }
-                    .padding(.horizontal, 26).padding(.bottom, 24)
+                    .id(page)
                 }
-                .id(page)
                 if !statusText.isEmpty || page == .ai { footer }
             }
             .background(palette.canvasTop)
@@ -550,10 +552,6 @@ struct SettingsView: View {
             restartPromptShown = true
             presentRestartPrompt()
         }
-        .sheet(isPresented: $showLogSheet) {
-            LogViewerSheet()
-                .environment(\.locale, L10n.locale)
-        }
         .environment(\.locale, L10n.locale)
     }
 
@@ -573,7 +571,7 @@ struct SettingsView: View {
     }
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 8) {
                 Image(nsImage: Self.icon).resizable().frame(width: 45, height: 45)
                 VStack(alignment: .leading, spacing: 3) {
@@ -582,41 +580,45 @@ struct SettingsView: View {
                         .font(.system(size: 10, design: .monospaced)).foregroundStyle(.secondary)
                 }
             }
-            .padding(.leading, 4).padding(.bottom, 15)
+            .padding(.leading, 4).padding(.bottom, 12)
             ForEach(Page.allCases, id: \.self) { item in
                 if item == .ai || item == .data {
-                    Divider().padding(.vertical, 8).padding(.horizontal, 10)
+                    Divider().padding(.vertical, 6).padding(.horizontal, 10)
                 }
                 Button {
                     page = item
                 } label: {
                     HStack(spacing: 9) {
                         Image(systemName: item.symbol)
-                            .font(.system(size: 14, weight: .medium)).frame(width: 19)
-                            .foregroundStyle(page == item ? accent : .secondary)
+                            .font(.system(size: 13, weight: .semibold))
+                            .frame(width: 24, height: 24)
+                            .foregroundStyle(.white)
+                            .background(palette.sidebarTint(item), in: RoundedRectangle(cornerRadius: 7))
+                            .accessibilityHidden(true)
                         Text(item.rawValue).lineLimit(1).minimumScaleFactor(0.80)
                         Spacer(minLength: 0)
                     }
                     .font(.system(size: 13, weight: page == item ? .semibold : .regular))
-                    .padding(.horizontal, 11).frame(height: 36)
+                    .padding(.horizontal, 9).frame(height: 39)
                     .background {
                         if page == item {
-                            Capsule().fill(accent.opacity(colorScheme == .dark ? 0.23 : 0.13))
+                            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(accent.opacity(colorScheme == .dark ? 0.23 : 0.13))
                                 .matchedGeometryEffect(id: "page", in: navigation)
                         } else if hoveredPage == item {
-                            Capsule().fill(Color.primary.opacity(0.055))
+                            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.055))
                         }
                     }
-                    .contentShape(Capsule())
+                    .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .focused($keyboardPage, equals: item)
                 .focusEffectDisabled()
-                .overlay(Capsule().strokeBorder(
-                    keyboardPage == item && item != page ? accent.opacity(0.65) : .clear, lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(
+                    keyboardPage == item ? accent.opacity(0.65) : .clear, lineWidth: 1))
                 .onHover { hovering in
                     if hovering { hoveredPage = item } else if hoveredPage == item { hoveredPage = nil }
                 }
+                .help(L10n.t(item.rawValue))
                 .accessibilityAddTraits(page == item ? .isSelected : [])
             }
             Spacer(minLength: 0)
@@ -1124,67 +1126,6 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: 诊断日志
-
-    private var logSection: some View {
-        SettingsSectionCard(
-            symbol: "doc.text.magnifyingglass",
-            title: "本地日志",
-            subtitle: "排错 · 更新记录 · 反馈",
-            tint: accent
-        ) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .center, spacing: 10) {
-                    SettingsIconTile(symbol: "doc.text", tint: accent)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("记录启动、更新与报错等诊断信息，保存在本机。")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text("不记录 AI Key、剪贴板或对话内容；超过 512 KB 自动轮转。")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 8)
-                }
-                HStack(spacing: 8) {
-                    SettingsGhostButton(title: "查看日志", symbol: "doc.text.magnifyingglass") {
-                        showLogSheet = true
-                    }
-                    SettingsGhostButton(title: "复制日志", symbol: "doc.on.doc") {
-                        copyLogFromSettings()
-                    }
-                    Spacer(minLength: 0)
-                    SettingsGhostButton(title: "日志目录", symbol: "folder") {
-                        openLogDirectory()
-                    }
-                }
-                if !logStatus.isEmpty {
-                    Text(logStatus)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-    }
-
-    private func copyLogFromSettings() {
-        let snapshot = AppLog.recentText(maxBytes: 256 * 1024)
-        guard !snapshot.isEmpty else {
-            logStatus = L10n.t("暂无日志可复制")
-            return
-        }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(snapshot, forType: .string)
-        logStatus = L10n.t("已复制最近日志")
-    }
-
-    private func openLogDirectory() {
-        AppLog.ensureDirectory()
-        NSWorkspace.shared.open(AppLog.directoryURL)
-    }
-
     private var pluginSection: some View {
         SettingsSectionCard(
             symbol: "puzzlepiece.extension.fill",
@@ -1453,10 +1394,12 @@ struct SettingsView: View {
     }
 
     private func runPostInstallScript(_ script: String, pluginID: String) {
-        guard let installed = pluginStore.plugin(id: pluginID) else { return }
+        let trace = AppLog.trace(.postInstall)
+        guard let installed = pluginStore.plugin(id: pluginID) else { trace?.finish(); return }
         let directory = installed.directory
         let scriptURL = directory.appendingPathComponent(script)
         guard FileManager.default.fileExists(atPath: scriptURL.path) else {
+            trace?.finish()
             pluginStatus = "已导入，但安装脚本不存在：\(script)"
             return
         }
@@ -1473,6 +1416,8 @@ struct SettingsView: View {
         let generation = pluginStore.installationGeneration(for: pluginID)
         Task {
             let result = await PluginShellRunner.execute(command, workingDirectory: output, timeout: 120)
+            trace?.record(result)
+            trace?.finish()
             let shouldResign = installed.manifest.resignHost == true
             await MainActor.run {
                 // C07-06：脚本运行期间插件可能被卸载/重装；旧脚本的结果不得影响新插件或再次重签宿主。

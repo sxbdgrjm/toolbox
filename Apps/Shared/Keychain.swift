@@ -108,6 +108,14 @@ enum Keychain {
 
     @discardableResult
     static func set(_ value: String, account: String) -> Bool {
+        let trace = AppLog.trace(.keySet)
+        defer { trace?.finish() }
+        let result = setValue(value, account: account)
+        trace?.success = result
+        return result
+    }
+
+    private static func setValue(_ value: String, account: String) -> Bool {
         guard let ops = operations() else { return false }
         let data = Data(value.utf8)
 
@@ -163,6 +171,14 @@ enum Keychain {
     // MARK: - 读
 
     static func get(account: String) -> String? {
+        let trace = AppLog.trace(.keyGet)
+        defer { trace?.finish() }
+        let result = getValue(account: account)
+        trace?.success = result != nil
+        return result
+    }
+
+    private static func getValue(account: String) -> String? {
         guard let ops = operations() else { return nil }
         if let value = ops.read(account, true) { return value }
         return ops.read(account, false)
@@ -174,6 +190,14 @@ enum Keychain {
     /// （data-protection 不可用也算“没有可删条目”）才返回 true。
     @discardableResult
     static func delete(account: String) -> Bool {
+        let trace = AppLog.trace(.keyDelete)
+        defer { trace?.finish() }
+        let result = deleteValue(account: account)
+        trace?.success = result
+        return result
+    }
+
+    private static func deleteValue(account: String) -> Bool {
         guard let ops = operations() else { return true }
         let dpStatus = ops.delete(account, true)
         let defaultStatus = ops.delete(account, false)

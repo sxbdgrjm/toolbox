@@ -164,8 +164,8 @@ enum PanelLauncher {
         configuration.activates = false
         NSWorkspace.shared.openApplication(at: url, configuration: configuration) { app, error in
             if let error {
-                NSLog("PanelLauncher launch failed: \(error)")
-                AppLog.error("Launcher", "ToolboxAgent 启动失败：\(error.localizedDescription)")
+                NSLog("PanelLauncher launch failed: code=\((error as NSError).code)")
+                AppLog.error("Launcher", "ToolboxAgent 启动失败")
                 completion(false)
                 return
             }

@@ -81,6 +81,25 @@ enum WebSearchService {
         baseURL: String,
         count: Int = 5
     ) async throws -> [WebSearchResult] {
+        let trace = AppLog.trace(.search)
+        defer { trace?.finish() }
+        do {
+            let value = try await performSearch(query, apiKey: apiKey, baseURL: baseURL, count: count, trace: trace)
+            trace?.success = true
+            return value
+        } catch {
+            trace?.record(error)
+            throw error
+        }
+    }
+
+    private static func performSearch(
+        _ query: String,
+        apiKey: String,
+        baseURL: String,
+        count: Int = 5,
+        trace: DiagnosticTrace?
+    ) async throws -> [WebSearchResult] {
         // C06-03：只校验调用方传入并实际请求的 baseURL，不再读取全局 AIConfig.isDeepSeek。
         guard AIConfig.isDeepSeekHost(baseURL) else {
             throw WebSearchError.unsupportedProvider
@@ -110,7 +129,7 @@ enum WebSearchService {
             response = try await AIHTTP.loadBounded(
                 request,
                 session: AIHTTPSession.webSearch,
-                limit: maxResponseBytes
+                limit: maxResponseBytes, trace: trace
             )
         } catch AIHTTPError.tooLarge {
             throw WebSearchError.responseTooLarge

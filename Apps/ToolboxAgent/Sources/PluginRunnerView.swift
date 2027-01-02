@@ -576,6 +576,15 @@ struct PluginRunnerView: View {
     }
 
     private func run(_ action: PluginAction, depth: Int = 0) async -> Bool {
+        let trace = AppLog.trace(.plugin(action.kind))
+        let ok = await execute(action, depth: depth, trace: trace)
+        trace?.success = ok
+        if Task.isCancelled { trace?.cancelled = true }
+        trace?.finish()
+        return ok
+    }
+
+    private func execute(_ action: PluginAction, depth: Int, trace: DiagnosticTrace?) async -> Bool {
         if depth == 0 {
             errorText = nil
             onUsed?()
@@ -644,7 +653,7 @@ struct PluginRunnerView: View {
                 panel.canCreateDirectories = false
                 panel.message = "选择一个普通文档或文件夹供插件打开"
                 NSApp.activate(ignoringOtherApps: true)
-                guard panel.runModal() == .OK, let picked = panel.url else { return false }
+                guard panel.runModal() == .OK, let picked = panel.url else { trace?.cancelled = true; return false }
                 guard PluginOpenPathPolicy.isAllowedStandardSelection(picked) else {
                     errorText = "只能打开普通文档或文件夹；App、脚本和可执行文件需要对应权限并完全信任插件"
                     return false
@@ -668,10 +677,10 @@ struct PluginRunnerView: View {
             return true
 
         case .http:
-            return await runHTTP(action)
+            return await runHTTP(action, trace: trace)
 
         case .shell:
-            return await confirmAndRunShell(action)
+            return await confirmAndRunShell(action, trace: trace)
 
         case .readClipboard:
             outputFormat = .text
@@ -691,7 +700,7 @@ struct PluginRunnerView: View {
             panel.canChooseDirectories = false
             panel.allowsMultipleSelection = false
             NSApp.activate(ignoringOtherApps: true)
-            guard panel.runModal() == .OK, let url = panel.url else { return false }
+            guard panel.runModal() == .OK, let url = panel.url else { trace?.cancelled = true; return false }
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             guard size <= 5 * 1024 * 1024 else {
                 errorText = "文件超过 5MB，已拒绝读取"
@@ -718,7 +727,7 @@ struct PluginRunnerView: View {
             return writeFile(action)
 
         case .chooseFile:
-            return chooseFile(action)
+            return chooseFile(action, trace: trace)
 
         case .notify:
             return await sendNotification(action)
@@ -749,7 +758,7 @@ struct PluginRunnerView: View {
             return true
 
         case .saveFile:
-            return saveFile(action)
+            return saveFile(action, trace: trace)
 
         case .openSettings:
             return openSettings(action)
@@ -758,7 +767,7 @@ struct PluginRunnerView: View {
             return runShortcut(action)
 
         case .runScript:
-            return await runScriptAction(action)
+            return await runScriptAction(action, trace: trace)
         }
     }
 
@@ -807,11 +816,11 @@ struct PluginRunnerView: View {
         return true
     }
 
-    private func saveFile(_ action: PluginAction) -> Bool {
+    private func saveFile(_ action: PluginAction, trace: DiagnosticTrace?) -> Bool {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = rendered(action.filename ?? "toolbox-plugin.txt")
         NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        guard panel.runModal() == .OK, let url = panel.url else { trace?.cancelled = true; return false }
         let text = rendered(action.text ?? "")
         do {
             try text.write(to: url, atomically: true, encoding: .utf8)
@@ -869,7 +878,7 @@ struct PluginRunnerView: View {
         "'" + value.replacingOccurrences(of: "'", with: "'\"'\"'") + "'"
     }
 
-    private func runScriptAction(_ action: PluginAction) async -> Bool {
+    private func runScriptAction(_ action: PluginAction, trace: DiagnosticTrace?) async -> Bool {
         guard isTrusted else {
             errorText = "run_script 需要完全信任该插件"
             return false
@@ -908,6 +917,7 @@ struct PluginRunnerView: View {
         runningActionID = action.id
         outputFormat = .text
         let result = await PluginShellRunner.execute(command, workingDirectory: outputDirectory, timeout: 120)
+        trace?.record(result)
         runningActionID = nil
         output = result.output + (result.truncated ? "\n（输出已截断）" : "")
         if result.timedOut {
@@ -1036,7 +1046,7 @@ struct PluginRunnerView: View {
         }
     }
 
-    private func chooseFile(_ action: PluginAction) -> Bool {
+    private func chooseFile(_ action: PluginAction, trace: DiagnosticTrace?) -> Bool {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -1045,7 +1055,7 @@ struct PluginRunnerView: View {
             panel.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0) }
         }
         NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        guard panel.runModal() == .OK, let url = panel.url else { trace?.cancelled = true; return false }
         outputFormat = .text
         output = url.path
         // 只返回路径，不偷偷写通用剪贴板（未声明 .clipboard 权限不得获得剪贴板能力）。
@@ -1153,7 +1163,7 @@ struct PluginRunnerView: View {
         return false
     }
 
-    private func runHTTP(_ action: PluginAction) async -> Bool {
+    private func runHTTP(_ action: PluginAction, trace: DiagnosticTrace?) async -> Bool {
         guard let rawURL = URL(string: rendered(action.url ?? "")),
               let scheme = rawURL.scheme?.lowercased(),
               ["http", "https"].contains(scheme) else {
@@ -1195,6 +1205,8 @@ struct PluginRunnerView: View {
                 DispatchQueue.main.async {
                     self.runningActionID = nil
                     self.activeHTTPTask = nil
+                    trace?.http = (response as? HTTPURLResponse)?.statusCode
+                    if let error { trace?.record(error) }
                     if limitExceeded {
                         self.errorText = "响应超过 5MB，已取消"
                         continuation.resume()
@@ -1238,13 +1250,14 @@ struct PluginRunnerView: View {
             // 绝对期限兜底：慢速持续返回或半开连接不能永久占用动作状态。
             DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak task] in
                 guard let task, task.state == .running else { return }
+                trace?.timedOut = true
                 task.cancel()
             }
         }
         return errorText == nil
     }
 
-    private func confirmAndRunShell(_ action: PluginAction) async -> Bool {
+    private func confirmAndRunShell(_ action: PluginAction, trace: DiagnosticTrace?) async -> Bool {
         let command = rendered(action.command ?? "")
         if !isTrusted {
             let alert = NSAlert()
@@ -1259,7 +1272,7 @@ struct PluginRunnerView: View {
             alert.accessoryView = scroll
             alert.addButton(withTitle: "运行")
             alert.addButton(withTitle: "取消")
-            guard alert.runModal() == .alertFirstButtonReturn else { return false }
+            guard alert.runModal() == .alertFirstButtonReturn else { trace?.cancelled = true; return false }
         }
 
         runningActionID = action.id
@@ -1273,6 +1286,7 @@ struct PluginRunnerView: View {
         try? FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
 
         let result = await PluginShellRunner.execute(command, workingDirectory: outputDirectory)
+        trace?.record(result)
         runningActionID = nil
         output = result.output + (result.truncated ? "\n（输出已截断）" : "")
         if result.timedOut {

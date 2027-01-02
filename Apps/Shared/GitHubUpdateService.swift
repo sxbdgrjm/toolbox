@@ -227,12 +227,12 @@ enum GitHubUpdateService {
         } catch {
             let apiError = error
             guard shouldUseAtomFallback(apiError) else { throw apiError }
-            AppLog.warning("Update", "GitHub API 检查失败，尝试用 Release Atom 源确认版本：\(apiError.localizedDescription)")
+            AppLog.warning("Update", "GitHub API 检查失败，尝试用 Release Atom 源确认版本")
             let tags: [String]
             do {
                 tags = try await fetchReleaseTagsFromAtom(currentVersion: currentVersion, session: session)
             } catch {
-                AppLog.warning("Update", "Release Atom 兜底也失败：\(error.localizedDescription)")
+                AppLog.warning("Update", "Release Atom 兜底也失败")
                 throw apiError
             }
             do {
@@ -252,7 +252,7 @@ enum GitHubUpdateService {
                 }
                 return result
             } catch {
-                AppLog.warning("Update", "Release Atom 结果无法解析：\(error.localizedDescription)")
+                AppLog.warning("Update", "Release Atom 结果无法解析")
                 throw apiError
             }
         }
@@ -318,6 +318,8 @@ enum GitHubUpdateService {
 
     /// 从固定仓库的 Release Atom 源读取 tag；不访问 api.github.com，不消耗 API 配额。
     private static func fetchReleaseTagsFromAtom(currentVersion: String, session: URLSession) async throws -> [String] {
+        let trace = AppLog.trace(.githubAtom)
+        defer { trace?.finish() }
         var components = URLComponents(url: releasesAtomURL, resolvingAgainstBaseURL: false)
         components?.queryItems = [URLQueryItem(name: "t", value: String(Int(Date().timeIntervalSince1970)))]
         let url = components?.url ?? releasesAtomURL
@@ -335,11 +337,13 @@ enum GitHubUpdateService {
         do {
             (bytes, response) = try await session.bytes(for: request, delegate: redirectGuard)
         } catch {
+            trace?.record(error)
             throw GitHubUpdateError.network(error.localizedDescription)
         }
         if let rejected = redirectGuard.rejectedURL {
             throw GitHubUpdateError.untrustedRedirect(rejected.host ?? rejected.absoluteString)
         }
+        trace?.http = (response as? HTTPURLResponse)?.statusCode
         guard let http = response as? HTTPURLResponse else {
             throw GitHubUpdateError.network("响应格式无效")
         }
@@ -359,9 +363,12 @@ enum GitHubUpdateService {
         } catch let error as GitHubUpdateError {
             throw error
         } catch {
+            trace?.record(error)
             throw GitHubUpdateError.network(error.localizedDescription)
         }
-        return try parseReleaseTagsFromAtom(data)
+        let tags = try parseReleaseTagsFromAtom(data)
+        trace?.success = true
+        return tags
     }
 
     /// 发布页地址（只接受合法 SemVer tag，避免把任意文本拼进 URL）。
@@ -383,6 +390,8 @@ enum GitHubUpdateService {
         maxBytes: Int,
         session: URLSession
     ) async throws -> Data {
+        let trace = AppLog.trace(.githubAPI)
+        defer { trace?.finish() }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.timeoutInterval = 20
@@ -397,11 +406,13 @@ enum GitHubUpdateService {
         do {
             (bytes, response) = try await session.bytes(for: request, delegate: redirectGuard)
         } catch {
+            trace?.record(error)
             throw GitHubUpdateError.network(error.localizedDescription)
         }
         if let rejected = redirectGuard.rejectedURL {
             throw GitHubUpdateError.untrustedRedirect(rejected.host ?? rejected.absoluteString)
         }
+        trace?.http = (response as? HTTPURLResponse)?.statusCode
         guard let http = response as? HTTPURLResponse else {
             throw GitHubUpdateError.network("响应格式无效")
         }
@@ -425,8 +436,10 @@ enum GitHubUpdateService {
         } catch let error as GitHubUpdateError {
             throw error
         } catch {
+            trace?.record(error)
             throw GitHubUpdateError.network(error.localizedDescription)
         }
+        trace?.success = true
         return data
     }
 
@@ -514,6 +527,8 @@ enum GitHubUpdateService {
 
     /// 下载升级包到指定临时目录；调用方负责清理目录。
     static func download(_ update: GitHubUpdate, to directory: URL, session: URLSession = .shared) async throws -> URL {
+        let trace = AppLog.trace(.githubDownload)
+        defer { trace?.finish() }
         guard update.size > 0, update.size <= maxDownloadBytes else {
             throw update.size > maxDownloadBytes ? GitHubUpdateError.downloadTooLarge : GitHubUpdateError.downloadEmpty
         }
@@ -535,6 +550,7 @@ enum GitHubUpdateService {
         let redirectGuard = GitHubRedirectGuard(policy: .download)
         let fm = FileManager.default
         do { try fm.createDirectory(at: directory, withIntermediateDirectories: true) } catch {
+            trace?.record(error)
             throw GitHubUpdateError.network(error.localizedDescription)
         }
         let temporaryURL = directory.appendingPathComponent(".download-\(UUID().uuidString).part")
@@ -542,10 +558,12 @@ enum GitHubUpdateService {
         let handle: FileHandle
         do { handle = try FileHandle(forWritingTo: temporaryURL) } catch {
             try? fm.removeItem(at: temporaryURL)
+            trace?.record(error)
             throw GitHubUpdateError.network(error.localizedDescription)
         }
         do {
             let (bytes, response) = try await session.bytes(for: request, delegate: redirectGuard)
+            trace?.http = (response as? HTTPURLResponse)?.statusCode
             guard let http = response as? HTTPURLResponse else {
                 throw GitHubUpdateError.network("响应格式无效")
             }
@@ -580,7 +598,7 @@ enum GitHubUpdateService {
             if !buffer.isEmpty { try handle.write(contentsOf: buffer) }
             try handle.close()
             guard total > 0 else { throw GitHubUpdateError.downloadEmpty }
-            return try finalizeDownload(
+            let file = try finalizeDownload(
                 temporaryURL: temporaryURL,
                 response: response,
                 update: update,
@@ -588,10 +606,13 @@ enum GitHubUpdateService {
                 redirectGuard: redirectGuard,
                 directory: directory
             )
+            trace?.success = true
+            return file
         } catch {
             try? handle.close()
             try? fm.removeItem(at: temporaryURL)
             if let updateError = error as? GitHubUpdateError { throw updateError }
+            trace?.record(error)
             throw GitHubUpdateError.network(error.localizedDescription)
         }
     }

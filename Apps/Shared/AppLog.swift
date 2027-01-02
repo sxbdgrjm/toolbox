@@ -4,7 +4,7 @@ import Foundation
 /// 本机诊断日志（排错用）：写入 `~/Library/Application Support/Toolbox/logs/toolbox.log`。
 /// - 线程安全：所有写/读/清空都串行在专用队列。
 /// - 体积可控：单个文件默认 512 KB，超出后轮转为 `toolbox.log.1`，只保留一份旧日志。
-/// - 隐私：只记录诊断事件与错误信息，调用方不得传入 AI Key、剪贴板内容、对话正文等敏感数据。
+/// - 隐私：只记录诊断事件与错误摘要，调用方不得传入 AI Key、剪贴板内容、对话正文等敏感数据。
 final class AppLogStore: @unchecked Sendable {
     static let defaultDirectory: URL = FileManager.default
         .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -65,7 +65,7 @@ final class AppLogStore: @unchecked Sendable {
 
     /// 读取最近日志（先读旧轮转文件再读当前文件，只保留末尾 `maxBytes` 字节）。
     func recentText(maxBytes: Int = 256 * 1024) -> String {
-        queue.sync {
+        let snapshot = queue.sync {
             withFileLock {
             let limit = max(1024, maxBytes)
             let backup = (try? Data(contentsOf: backupURL)) ?? Data()
@@ -84,6 +84,8 @@ final class AppLogStore: @unchecked Sendable {
             return text
             }
         }
+        // 旧版日志也先脱敏，再显示或复制。正则处理在锁外执行。
+        return LogPrivacy.redact(snapshot)
     }
 
     func clear() {
@@ -131,11 +133,12 @@ final class AppLogStore: @unchecked Sendable {
     }
 
     private static func sanitize(_ input: String, maxLength: Int) -> String {
-        var text = input
+        let flat = input
             .replacingOccurrences(of: "\r\n", with: " ⏎ ")
             .replacingOccurrences(of: "\n", with: " ⏎ ")
             .replacingOccurrences(of: "\r", with: " ⏎ ")
             .replacingOccurrences(of: "\t", with: " ")
+        var text = LogPrivacy.redact(flat)
         if text.count > maxLength {
             text = String(text.prefix(maxLength)) + "…"
         }
@@ -186,6 +189,15 @@ enum AppLog {
     static let shared = AppLogStore()
     private static let isSelfTest = ProcessInfo.processInfo.arguments.contains("--self-test")
 
+    private static let defaults = UserDefaults(suiteName: SharedKeys.suiteName)
+
+    static func trace(_ operation: DiagnosticOperation) -> DiagnosticTrace? {
+        guard !isSelfTest, defaults?.bool(forKey: SharedKeys.detailedDiagnostics) == true else { return nil }
+        return DiagnosticTrace(operation, store: shared) {
+            defaults?.bool(forKey: SharedKeys.detailedDiagnostics) == true
+        }
+    }
+
     static var directoryURL: URL { shared.directoryURL }
     static var fileURL: URL { shared.fileURL }
 
@@ -218,5 +230,150 @@ enum AppLog {
 
     static func ensureDirectory() {
         shared.ensureDirectory()
+    }
+}
+
+/// 固定字段之外的旧消息也需要过滤。先过滤再截断，避免截断后的密钥前缀泄露。
+private enum LogPrivacy {
+    private static let patterns: [NSRegularExpression] = [
+        #"(?i)(?:authorization|(?:set-)?cookie|(?:x[-_])?api[-_ ]?key|(?:access|refresh|id|auth)?[-_ ]?token|password|secret|clipboard|prompt|command|cmd|剪贴板|命令)[\"']?\s*[:=：]\s*[^\r\n]*"#,
+        #"(?i)\b(?:bearer|basic|api[-_ ]?key|token)[ \t]+[^\s,;]+|\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-)[\w.-]+|\beyJ[\w-]+\.[\w-]+\.[\w-]+"#,
+        #"(?i)(?:https?://|file://|/Users/|~/|/private/|/Volumes/|/var/folders/|/tmp/)[^\r\n]*"#
+    ].map { try! NSRegularExpression(pattern: $0) }
+
+    static func redact(_ value: String) -> String {
+        patterns.reduce(value) { text, regex in
+            regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "[redacted]")
+        }
+    }
+}
+
+enum LogLevel: String, CaseIterable {
+    case info = "INFO", warning = "WARN", error = "ERROR"
+}
+
+struct LogEntry: Identifiable {
+    let id: Int
+    let time: String
+    let level: LogLevel
+    let detail: String
+    let line: String
+
+    struct Event {
+        let operation, requestID, ms, resultTitle: String
+        let http, exitCode: String?
+    }
+
+    // 只在可见行解析，旧版或残缺行仍按原文显示。
+    var event: Event? {
+        guard detail.hasPrefix("[Detail] ") else { return nil }
+        var fields: [Substring: String] = [:]
+        for field in detail.split(separator: " ").dropFirst() {
+            let pair = field.split(separator: "=", maxSplits: 1)
+            if pair.count == 2 { fields[pair[0]] = String(pair[1]) }
+        }
+        let titles = ["ok": "成功", "failed": "失败", "timeout": "超时", "cancelled": "已取消", "missing": "未找到"]
+        guard let op = fields["op"], let id = fields["id"], let ms = fields["ms"],
+              let result = fields["result"], let title = titles[result] else { return nil }
+        return Event(operation: op, requestID: id, ms: ms, resultTitle: title,
+                     http: fields["http"], exitCode: fields["exit"])
+    }
+
+    static func parse(_ text: String) -> [LogEntry] {
+        text.split(separator: "\n").enumerated().compactMap { index, line in
+            let parts = line.split(separator: " ", maxSplits: 3)
+            guard parts.count == 4, parts[2].first == "[", parts[2].last == "]",
+                  let level = LogLevel(rawValue: String(parts[2].dropFirst().dropLast())) else { return nil }
+            return LogEntry(id: index, time: String(parts[1]), level: level,
+                            detail: String(parts[3]), line: String(line))
+        }
+    }
+
+    static func filter(_ rows: [Self], level: LogLevel?, query: String) -> [Self] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let http = term.count == 3 && term.allSatisfy(\.isNumber)
+        return rows.filter { row in
+            guard level == nil || row.level == level else { return false }
+            if http { return row.detail.contains("http=\(term)") || row.detail.contains("HTTP \(term)") }
+            return term.isEmpty || row.detail.localizedCaseInsensitiveContains(term)
+        }
+    }
+
+    static func copyText(_ rows: [Self]) -> String {
+        rows.map(\.line).joined(separator: "\n")
+    }
+}
+
+/// 操作名只能来自宿主枚举，绝不接收插件自定义标题、输入输出、请求体或密钥。
+enum DiagnosticOperation {
+    case nativeLoad, chat, stream, connection, search, fileRead, fileWrite, postInstall
+    case keyGet, keySet, keyDelete, githubAPI, githubAtom, githubDownload
+    case plugin(PluginAction.Kind)
+
+    var name: String {
+        switch self {
+        case .nativeLoad: return "plugin.nativeLoad"
+        case .chat: return "ai.chat"
+        case .stream: return "ai.chat.stream"
+        case .connection: return "ai.connection"
+        case .search: return "web.search"
+        case .fileRead: return "file.read"
+        case .fileWrite: return "file.write"
+        case .postInstall: return "plugin.postInstall"
+        case .keyGet: return "keychain.get"
+        case .keySet: return "keychain.set"
+        case .keyDelete: return "keychain.delete"
+        case .githubAPI: return "github.api"
+        case .githubAtom: return "github.atom"
+        case .githubDownload: return "github.download"
+        case .plugin(let kind): return "plugin." + kind.rawValue
+        }
+    }
+}
+
+/// 每个操作独占一个实例。网络回调在其所属任务或主线程修改状态。
+final class DiagnosticTrace {
+    private let requestID = UUID().uuidString.prefix(12)
+    private let start = DispatchTime.now()
+    private let operation: DiagnosticOperation
+    private let store: AppLogStore
+    private let enabled: () -> Bool
+    var http: Int?
+    var exitCode: Int32?
+    var timedOut = false
+    var cancelled = false
+    var missing = false
+    var success = false
+
+    init(_ operation: DiagnosticOperation, store: AppLogStore, enabled: @escaping () -> Bool) {
+        self.operation = operation
+        self.store = store
+        self.enabled = enabled
+    }
+
+    func record(_ error: Error) {
+        let code = (error as? URLError)?.code
+        timedOut = timedOut || code == .timedOut
+        cancelled = cancelled || code == .cancelled || error is CancellationError
+    }
+
+    func record(_ result: PluginShellResult) {
+        exitCode = result.status
+        timedOut = result.timedOut
+        cancelled = result.cancelled
+        success = result.status == 0
+    }
+
+    func finish() {
+        guard enabled() else { return }
+        let ms = (DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000
+        let result = timedOut ? "timeout" : cancelled ? "cancelled" : missing ? "missing" : success ? "ok" : "failed"
+        var message = "op=\(operation.name) id=\(requestID)"
+        if let http { message += " http=\(http)" }
+        if let exitCode { message += " exit=\(exitCode)" }
+        message += " ms=\(ms) result=\(result) timeout=\(timedOut) cancelled=\(cancelled)"
+        if timedOut || cancelled { store.warning("Detail", message) }
+        else if success || missing { store.info("Detail", message) }
+        else { store.error("Detail", message) }
     }
 }

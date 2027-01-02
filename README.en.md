@@ -21,8 +21,8 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 
 > Toolbox keeps templates, launcher entries, timers, alarms and chat history on your Mac. AI conversations and web search are sent only to the provider you configure, and only when you press Send.
 
-- **Current version**: **v4.1.0** (2026-12-26, stable release) · **Beta channel**: **v4.2.0-beta.05** (2027-01-01, Pre-release)
-- **Version channels**: stable `vx.y.z`; beta `vx.y.z-beta.xx` (`xx` is a two-digit sequence from `01` to `99`, e.g. `v4.2.0-beta.05`)
+- **Current version**: **v4.1.0** (2026-12-26, stable release) · **Beta channel**: **v4.2.0-beta.06** (2027-01-02, Pre-release)
+- **Version channels**: stable `vx.y.z`; beta `vx.y.z-beta.xx` (`xx` is a two-digit sequence from `01` to `99`, e.g. `v4.2.0-beta.06`)
 - **UI languages**: Simplified Chinese / English (Settings → General → Language; restart to apply)
 - **Tech stack**: Swift / SwiftUI / AppKit · macOS 14+ · Apple Silicon (arm64) · two processes (settings host + `LSUIElement` Agent)
 - **License**: [MIT](LICENSE) · **Changelog (Chinese)**: [CHANGELOG.md](CHANGELOG.md)
@@ -43,14 +43,14 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 
 **Requirements**: macOS 14 or later, Apple Silicon (arm64). The build is ad-hoc signed and not notarized. If Gatekeeper blocks the first launch, right-click `Toolbox.app` → **Open**, or use System Settings → Privacy & Security → **Open Anyway**.
 
-### Beta channel (v4.2.0-beta.05)
+### Beta channel (v4.2.0-beta.06)
 
-**[View Beta v4.2.0-beta.05 on GitHub (Pre-release)](https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.05)**
+**[View Beta v4.2.0-beta.06 on GitHub (Pre-release)](https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.06)**
 
 | File | Purpose |
 |---|---|
-| `Toolbox-4.2.0-beta.05-macOS-arm64.zip` | **Use this to enter the beta for the first time**: unzip and move `Toolbox.app` into Applications to replace the stable app (your data and settings are kept) |
-| `Toolbox-4.2.0-beta.05.toolboxupdate.zip` | In-app or manual update for Beta 1–Beta 4. Use the full app to replace an earlier local build of Beta 5. |
+| `Toolbox-4.2.0-beta.06-macOS-arm64.zip` | **Use this to enter the beta for the first time**: unzip and move `Toolbox.app` into Applications to replace the stable app (your data and settings are kept) |
+| `Toolbox-4.2.0-beta.06.toolboxupdate.zip` | In-app or manual update for Beta 1–Beta 5. Use the full app to replace an earlier local build of Beta 6. |
 | `SHA256SUMS.txt` | SHA-256 checksums |
 
 - **v4.1.0 and earlier cannot parse `x.y.z-beta.xx` versions and do not check Pre-releases**: install the full app zip manually to enter the beta channel for the first time; after a beta-aware build is installed, later beta updates work in-app.
@@ -61,6 +61,15 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 > Before the first auto-paste, enable **ToolboxAgent.app** (not `Toolbox.app`) in System Settings → Privacy & Security → Accessibility. Since v4.0.4 the helper uses a fixed `identifier "local.toolbox.agent"` designated requirement; if permission was broken, use Settings → General → Accessibility → **Repair permission…**.
 
 > **Ad-hoc signing boundary**: without an Apple Developer certificate, the main app / helper and XPC listener can only verify `identifier "local.toolbox.main"` / `"local.toolbox.agent"` (C25-06). Any locally ad-hoc-signed program with the same bundle ID can satisfy this requirement; only install releases from this project's GitHub Releases. For stronger isolation, use a fixed signing certificate or add audit-token / PID checks to local IPC.
+
+### What's new in v4.2.0-beta.06
+
+- Open **Settings → Diagnostic Logs** and filter by Info, Warning or Error. Search for an operation such as `ai.chat`, a request ID or an HTTP status such as `429`. Refresh loads new entries. Copy filtered logs copies only the matches. Clear Logs removes both local log files.
+- **Detailed diagnostics is off by default.** Enable it to record duration and outcome for AI chat, web search, plugin actions, file access, installation scripts, GitHub requests and Keychain operations. Entries include HTTP status, exit code, timeout and cancellation where applicable. Turning it off keeps earlier entries.
+- Common credentials are redacted on write and display. Detailed events exclude message bodies, clipboard contents, raw commands and plugin output. Keys stay in Keychain. Local chat history remains unencrypted. Review copied text before sharing.
+- Color-coded sidebar icons and an inline log viewer support light and dark appearance. The floating panel, themes, plugin permissions and Beta 5 GitHub Release Atom fallback are unchanged.
+
+[Light mode (Chinese)](docs/assets/preview-settings-logs.png) · [Dark mode](docs/assets/preview-settings-logs-dark.png)
 
 ### What's new in v4.2.0-beta.05
 
@@ -134,7 +143,7 @@ Since **v4.0.5**, Settings → Version Management → **Check GitHub Updates** r
 | Themes | **Available** | Settings → Appearance | Flat / Frosted / Custom, accent, square size, opacity, radius |
 | Plugins | **Available** | Settings → Plugins | Zip plugins, declarative layouts/actions/scripts, native Swift dylibs, 9 permission categories |
 | Version management | **Available** | Settings → Version Management | `.toolboxupdate.zip`, migrations, one-step rollback within same major, GitHub updates since v4.0.5, beta channel and toggle since v4.2.0-beta.01 |
-| Diagnostic logs | **Available** | Settings → Diagnostic Logs | Local file log at `~/Library/Application Support/Toolbox/logs/toolbox.log` (512 KB rotation, about 1 MB kept); startup/update/rollback/Agent-launch events; view, copy, reveal in Finder, clear; never logs AI keys, clipboard or chats |
+| Diagnostic logs | **Available** | Settings → Diagnostic Logs | Local file log at `~/Library/Application Support/Toolbox/logs/toolbox.log` (512 KB rotation, about 1 MB kept); startup/update/rollback/Agent-launch events; optional details, filters, search, copy matches, reveal in Finder, clear; never logs AI keys, clipboard or chats |
 | Language | **Available** | Settings → General → Language | Simplified Chinese / English; follow system; restart to apply |
 
 ### Panel shortcuts

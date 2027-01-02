@@ -50,7 +50,7 @@ toolbox/
 │       └── Sources/
 │           ├── ToolboxMainApp.swift   # 设置界面、插件导入
 │           ├── UpdateController.swift # 升级包导入/回滚/合并弹窗
-│           ├── LogViewerSheet.swift   # 诊断日志查看窗口
+│           ├── LogViewerSheet.swift   # 内嵌诊断日志页
 │           ├── MainPreview.swift / SettingsDesign.swift / PanelLauncher.swift
 ├── docs/
 │   ├── PLUGIN-SPEC.md               # 插件协议
@@ -242,7 +242,7 @@ PanelView 点击插件卡片
 | 设置/面板数据不同步 | 检查对应 `DistributedNotificationCenter` 通知名与监听 |
 | 插件导入失败 | 看设置页提示；检查 zip 根目录的 `plugin.json`、权限声明、是否为新版 zip；旧 `.toolboxplugin` 单文件已不支持 |
 | 升级失败/回滚异常 | 先看 设置 → 诊断日志（或 `~/Library/Application Support/Toolbox/logs/toolbox.log`）；再核对版本管理状态与 `~/Library/Application Support/Toolbox/updates/state.json`；确认已安装版本与 `VERSION`/升级包版本；不要手删 `updates/rollback` |
-| 启动 / Agent / 重启异常 | 设置 → 诊断日志 → 查看日志；`App` / `Agent` / `Launcher` / `Restart` 分类记录启动退出、版本不匹配、启动超时与重启失败 |
+| 启动 / Agent / 重启异常 | 设置 → 诊断日志 → 刷新；`App` / `Agent` / `Launcher` / `Restart` 分类记录启动退出、版本不匹配、启动超时与重启失败 |
 | 更新后版本未变 | 需要重启设置 App + Agent（确认已选「安装并重启」，或手动退出后重开） |
 | 签名失败 | 清 `xattr -cr`；确认 `build` 软链目标存在 |
 | 数据异常 | Application Support 下 `.corrupt-*` 备份；不要直接删用户数据 |
@@ -330,3 +330,11 @@ SettingsSidebarSurface 将 glassEffect 限制在背景图层，分段选择保�
 - 分段选择动画为 0.17 秒。语言状态在构造时初始化，设置预览等待 0.30 秒后截图，避免在首帧切换中截取半途位置。
 - 运行面板自检时核查 module drag 的 moved、cancel 和 click。滚动容器可能返回超出单个槽位的 visibleRect，落点须取它与 bounds 的交集。设置自检应输出 module row drag moved=true。
 - 在非 iCloud 同步的临时目录合并和签名两个程序，避免同步服务回写 FinderInfo。两个压缩包需重新生成校验值。修订一沿用 Beta 4 版本号，只在较早版本的独立副本上验证升级与回退。
+
+
+## Beta 6 诊断日志
+
+- 两个进程使用共享偏好 `SharedKeys.detailedDiagnostics`，默认关闭。通过 `AppLog.trace` 建立每次操作独占的记录，在所有返回路径结束时调用一次 `finish()`。关闭后正在执行的操作也会在写入前复查开关。
+- 操作名仅用 `DiagnosticOperation` 和内置动作类型。请求编号由本机生成。不得传入用户输入、密钥、账号、插件字段值、命令、输出、响应正文或原始错误。原生插件的宿主 log 回调省略正文。脱敏规则仅作第二层保护。
+- `DiagnosticLogView` 在后台读取两个文件，以最近记录优先。级别和搜索条件取交集，三位数字定位 HTTP 状态。复制复用当前快照和顺序，不二次读盘。清空需确认，包含备份。
+- 自检用临时目录和模拟日志。Agent 的 diagnostic privacy、diagnostic filters and copy、diagnostic concurrent requests 及原有 app log store 覆盖凭据、旧记录、超时、取消、并发、轮转与文件权限。设置预览同时覆盖 772 × 520 深色窗口。

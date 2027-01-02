@@ -214,6 +214,9 @@ enum SelfTest {
         check("beta update channel", testBetaUpdateChannel())
         check("github update fallback", testGitHubUpdateFallback())
         check("app log store", testAppLogStore())
+        check("diagnostic privacy", testLogPrivacy())
+        check("diagnostic filters and copy", testLogFiltering())
+        check("diagnostic concurrent requests", testDiagnosticConcurrency())
         check("shell executor", testShellExecutor())
 
         let previewFailures = renderPreviews()
@@ -3810,6 +3813,78 @@ enum SelfTest {
         rep.size = size
         image.addRepresentation(rep)
         return image
+    }
+
+    private static func testLogPrivacy() -> Bool {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = AppLogStore(directoryURL: dir, maxMessageLength: 64)
+        for value in ["API Key: SECRET", "X-API-Key=SECRET", "Authorization: Bearer SECRET",
+                      "Cookie: sid=SECRET; other=SECRET", "set-cookie: SECRET", "token=SECRET",
+                      #"{"access_token":"SECRET"}"#, "sk-proj-SECRET", "ghp_SECRET", "Bearer SECRET",
+                      "/Users/SECRET/log file", "command: echo SECRET", "clipboard=SECRET",
+                      "https://SECRET.example/path", "prompt=SECRET", String(repeating: " ", count: 50) + "api_key=SECRET"] {
+            store.info("Test", value)
+        }
+        let disabled = DiagnosticTrace(.chat, store: store) { false }
+        disabled.finish()
+        let shell = DiagnosticTrace(.postInstall, store: store) { true }
+        shell.record(PluginShellResult(status: 1, output: "SECRET", timedOut: false, truncated: false, cancelled: false))
+        shell.finish()
+        guard let raw = try? String(contentsOf: store.fileURL, encoding: .utf8),
+              raw.contains("[redacted]"), !raw.contains("SECRET"), !raw.contains("ai.chat"),
+              raw.contains("plugin.postInstall") else { return false }
+        try? Data("2027-01-02 12:34:56.789 [WARN] [Legacy] Cookie: SECRET\n".utf8).write(to: store.backupURL)
+        return !LogEntry.copyText(LogEntry.parse(store.recentText())).contains("SECRET")
+    }
+
+    private static func testLogFiltering() -> Bool {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = AppLogStore(directoryURL: dir)
+        let api = DiagnosticTrace(.githubAPI, store: store) { true }
+        api.http = 429
+        api.finish()
+        let chat = DiagnosticTrace(.stream, store: store) { true }
+        chat.record(URLError(.timedOut))
+        chat.finish()
+        let shell = DiagnosticTrace(.plugin(.shell), store: store) { true }
+        shell.record(PluginShellResult(status: 15, output: "", timedOut: false, truncated: false, cancelled: true))
+        shell.finish()
+        store.info("Test", "ms=429")
+        let rows = LogEntry.parse(store.recentText())
+        guard rows.count == 4, rows[0].detail.contains("result=failed"),
+              rows[0].event?.http == "429", rows[0].event?.operation == "github.api",
+              rows[1].event?.resultTitle == "超时", rows[2].event?.exitCode == "15",
+              rows[1].detail.contains("timeout=true"), rows[2].detail.contains("exit=15"),
+              rows[2].detail.contains("cancelled=true"),
+              let id = rows[0].detail.split(separator: " ").first(where: { $0.hasPrefix("id=") }) else { return false }
+        let matches = LogEntry.filter(rows, level: .error, query: String(id.dropFirst(3)))
+        return LogEntry.copyText(matches) == rows[0].line
+            && LogEntry.filter(rows, level: nil, query: "429").count == 1
+            && LogEntry.filter(rows, level: .info, query: "429").isEmpty
+            && LogEntry.filter(rows, level: .warning, query: " AI.Chat ").count == 1
+            && LogEntry.filter(rows, level: .warning, query: "").count == 2
+            && LogEntry.copyText([]).isEmpty
+    }
+
+    private static func testDiagnosticConcurrency() -> Bool {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let stores = [AppLogStore(directoryURL: dir), AppLogStore(directoryURL: dir)]
+        DispatchQueue.concurrentPerform(iterations: 400) { index in
+            let store = stores[index % 2]
+            let trace = DiagnosticTrace(.search, store: store) { true }
+            trace.success = index.isMultiple(of: 2)
+            trace.http = trace.success ? 200 : 503
+            trace.finish()
+            if index.isMultiple(of: 40) { _ = store.recentText() }
+        }
+        let rows = LogEntry.parse(stores[0].recentText())
+        let ids = rows.compactMap { $0.detail.split(separator: " ").first { $0.hasPrefix("id=") } }
+        return rows.count == 400 && Set(ids).count == 400
+            && LogEntry.filter(rows, level: .info, query: "200").count == 200
+            && LogEntry.filter(rows, level: .error, query: "503").count == 200
     }
 
     private static func testAppLogStore() -> Bool {

@@ -24,8 +24,8 @@
 
 > **AI 生成声明**：本项目代码、文档、脚本与预览图主要由 AI 编程助手（DeepSeek）生成/辅助编写，经作者审阅、测试与修改。详见 [AI-DISCLOSURE.md](AI-DISCLOSURE.md)；第三方组件与素材见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-- **当前版本**：**v4.1.0**（2026-12-26 正式版） · **Beta 测试版**：**v4.2.0-beta.05**（2027-01-01 Pre-release）
-- **版本通道**：正式版 `vx.y.z`；测试版 `vx.y.z-beta.xx`（`xx` 为 `01`–`99` 两位序号，如 `v4.2.0-beta.05`）
+- **当前版本**：**v4.1.0**（2026-12-26 正式版） · **Beta 测试版**：**v4.2.0-beta.06**（2027-01-02 Pre-release）
+- **版本通道**：正式版 `vx.y.z`；测试版 `vx.y.z-beta.xx`（`xx` 为 `01`–`99` 两位序号，如 `v4.2.0-beta.06`）
 - **技术栈**：Swift / SwiftUI / AppKit · 部署目标 macOS 14+ · 双进程（设置主 App + LSUIElement Agent）
 - **主题**：扁平化 / 毛玻璃 / 自定义；展开态为**正方形**，边长 360–640（默认 428），不透明度、圆角可调
 - **界面语言**：简体中文 / English（设置 → 通用 → 语言，重启后生效）
@@ -45,14 +45,14 @@
 
 **系统要求**：macOS 14 或更高 · Apple Silicon（arm64）。当前为 ad-hoc 签名、未公证；从互联网下载后首次打开如被 Gatekeeper 拦截，请右键 `Toolbox.app` →「打开」，或到「系统设置 → 隐私与安全性」点「仍要打开」。
 
-### Beta 测试版（v4.2.0-beta.05）
+### Beta 测试版（v4.2.0-beta.06）
 
-**[→ 查看 Beta v4.2.0-beta.05（GitHub Pre-release）](https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.05)**
+**[→ 查看 Beta v4.2.0-beta.06（GitHub Pre-release）](https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.06)**
 
 | 文件 | 用途 |
 |---|---|
-| `Toolbox-4.2.0-beta.05-macOS-arm64.zip` | **首次进入 Beta 请用这个**：解压后把 `Toolbox.app` 拖进「应用程序」覆盖安装（用户数据与设置保留） |
-| `Toolbox-4.2.0-beta.05.toolboxupdate.zip` | 供 Beta 1～Beta 4 用户在应用内更新或手动导入。同版本早期本地候选包请用完整 App 覆盖 |
+| `Toolbox-4.2.0-beta.06-macOS-arm64.zip` | **首次进入 Beta 请用这个**：解压后把 `Toolbox.app` 拖进「应用程序」覆盖安装（用户数据与设置保留） |
+| `Toolbox-4.2.0-beta.06.toolboxupdate.zip` | 供 Beta 1～Beta 5 用户在应用内更新或手动导入。同版本早期本地候选包请用完整 App 覆盖 |
 | `SHA256SUMS.txt` | 两个 zip 的 SHA-256 校验值 |
 
 - **v4.1.0 及更早版本不识别 `x.y.z-beta.xx` 版本号，也不会自动检查 Pre-release**：首次进入 Beta 需用完整 App zip 手动覆盖安装；安装好支持 Beta 的版本后，后续 Beta 更新可在应用内完成；
@@ -63,6 +63,15 @@
 > 首次使用自动粘贴前，请在「系统设置 → 隐私与安全性 → 辅助功能」中开启 **ToolboxAgent.app**（不是 Toolbox.app）。v4.0.4 起 helper 使用固定 `identifier "local.toolbox.agent"` 签名规则；如授权曾经失效，请用 设置 → 通用 → 辅助功能 →「修复授权…」。
 
 > **ad-hoc 签名边界**：当前没有 Apple Developer 证书，主 App / helper 和 XPC 监听端只能校验 `identifier "local.toolbox.main"` / `"local.toolbox.agent"`（C25-06）。本机任何 ad-hoc 签名且 bundle id 相同的程序都可能满足该要求；请只从本项目 GitHub Release 获取 App。需要更强隔离时，应使用固定签名证书，或在本地 IPC 叠加 audit token / PID 校验。
+
+### v4.2.0-beta.06 测试版更新
+
+- 打开 **设置 → 诊断日志**，按信息、警告或错误筛选。可搜索操作名（如 `ai.chat`）、请求编号或 HTTP 状态码（如 `429`）。点「刷新」读取最新记录，「复制筛选结果」只复制当前匹配项。清空会删除全部本机日志，包括轮转备份。
+- **详细诊断默认关闭**。开启后记录 AI 对话、联网搜索、插件动作、文件读写、安装脚本、GitHub 请求和钥匙串操作的耗时与结果，按需附 HTTP 状态码、退出码、超时及取消状态。关闭后保留已有记录。
+- 日志在写入和显示时过滤常见凭据。详细记录不含聊天正文、剪贴板、命令原文或插件输出。密钥仍存于 Keychain，聊天历史仍是未加密的本机文件。分享前请检查复制内容。
+- 设置侧栏新增彩色分类图标，日志直接显示在设置页。保留原有悬浮窗、主题、插件权限及 Beta 5 的 GitHub Release Atom 兜底。
+
+[浅色日志页](docs/assets/preview-settings-logs.png) · [深色日志页（英文）](docs/assets/preview-settings-logs-dark.png)
 
 ### v4.2.0-beta.05 测试版更新
 
@@ -164,7 +173,7 @@ cd /path/to/toolbox
 | 剪贴板历史 | **未实现** | 无 | 规划中 |
 | 插件 | **已实现** | 主 App → 插件 / 首页卡片 | 导入 `.toolboxplugin.zip` / `.zip` 插件包；22 种动作、自由布局、脚本/流程、自定义首页模块、原生 Swift 插件（dylib）、9 类权限、完全信任 |
 | 版本管理与升级 | **已实现** | 主 App → 版本管理 / 导入升级包 | `.toolboxupdate.zip`；核心/插件/资源升级、声明式迁移、同 major 单步回滚、v5 大更新不可回滚；v4.0.5 起从 GitHub 检查/下载升级包；v4.2.0-beta.01 起支持 Beta 通道与开关 |
-| 诊断日志 | **已实现** | 主 App → 诊断日志 | 本机文件日志 `~/Library/Application Support/Toolbox/logs/toolbox.log`（512 KB 轮转，约 1 MB）；记录启动/更新/回滚/Agent 启动等排错事件；支持查看、复制、Finder 显示与清空；不记录 AI Key、剪贴板或对话 |
+| 诊断日志 | **已实现** | 主 App → 诊断日志 | 本机文件日志 `~/Library/Application Support/Toolbox/logs/toolbox.log`（512 KB 轮转，约 1 MB）；记录启动/更新/回滚/Agent 启动等排错事件；支持可选详细诊断、筛选、搜索、复制匹配项、Finder 显示与清空；不记录 AI Key、剪贴板或对话 |
 | 界面语言 | **已实现** | 主 App → 通用 → 语言 | 跟随系统 / 简体中文 / English；重启后生效；更新记录与代码注释不翻译 |
 
 ### 悬浮窗操作速查
@@ -275,7 +284,8 @@ MyPlugin.zip
 | v4.2.0-beta.02 | 诊断日志功能、日志查看窗口与设置页入口；37 项自检 | 上一测试版·Pre-release |
 | v4.2.0-beta.03 | 修复 Beta 2 报告 5 项和候选版复查 9 项，44 项自检 | Pre-release |
 | v4.2.0-beta.04 | 新设置与图标；首页布局、模板动态变量、计算器科学/换算/历史、悬浮球增强；51 项自检 | 上一测试版·Pre-release |
-| v4.2.0-beta.05 | 检查更新失败弹窗提示；API 限流时用 Release Atom 兜底确认最新版；52 项自检 | **当前测试版·Pre-release** |
+| v4.2.0-beta.05 | 检查更新失败弹窗提示；API 限流时用 Release Atom 兜底确认最新版；52 项自检 | 上一测试版·Pre-release |
+| v4.2.0-beta.06 | 详细诊断、隐私过滤、设置侧栏与内嵌日志页；55 项自检 | **当前测试版·Pre-release** |
 | v4.x | 后续小更新（同 major，可回滚） | 规划中 |
 | v5.0.0 | 下一个大版本（安装后不可回滚） | 规划中 |
 
@@ -294,7 +304,7 @@ build/Toolbox.app/Contents/Library/Helper/ToolboxAgent.app/Contents/MacOS/Toolbo
 codesign --verify --deep --strict /Applications/Toolbox.app
 ```
 
-自检当前覆盖：面板尺寸/主题、AI 会话隔离、旧数据迁移、闹钟过去时间、面板高度范围、粘贴结果文案、baseURL 校验、存储 schemaVersion 迁移、诊断日志格式/轮转/权限等。
+自检当前覆盖：面板尺寸/主题、AI 会话隔离、旧数据迁移、闹钟过去时间、面板高度范围、粘贴结果文案、baseURL 校验、存储 schemaVersion 迁移、诊断日志格式/轮转/权限/隐私/并发/筛选复制等。
 
 ---
 

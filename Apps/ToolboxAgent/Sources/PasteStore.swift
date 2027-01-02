@@ -233,7 +233,7 @@ final class PasteStore: ObservableObject {
         do {
             try StoreFile.save(templates, to: fileURL)
         } catch {
-            NSLog("PasteStore persist failed: \(error)")
+            NSLog("PasteStore persist failed: code=\((error as NSError).code)")
         }
     }
 

@@ -1,89 +1,157 @@
 import AppKit
 import SwiftUI
 
-/// 诊断日志查看窗口：查看/复制/清空最近日志，或直接在 Finder 中打开日志文件。
-struct LogViewerSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var text = ""
+private extension LogLevel {
+    var title: String {
+        switch self {
+        case .info: return "信息"
+        case .warning: return "警告"
+        case .error: return "错误"
+        }
+    }
+}
+
+/// 同一个快照驱动计数、列表和复制，避免复制时混入刚到达的记录。
+struct DiagnosticLogView: View {
+    @Environment(\.colorScheme) private var scheme
+    @AppStorage(SharedKeys.detailedDiagnostics, store: MainPreview.isRendering
+                ? MainPreview.previewDefaults : UserDefaults(suiteName: SharedKeys.suiteName))
+    private var detailed = false
+    @State private var entries: [LogEntry] = []
+    @State private var level: LogLevel?
+    @State private var query = ""
     @State private var status = ""
     @State private var confirmClear = false
+    @State private var revision = 0
+    @FocusState private var searching: Bool
 
-    private var palette: SettingsPalette { SettingsPalette(colorScheme) }
+    private var palette: SettingsPalette { SettingsPalette(scheme) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                SettingsIconTile(symbol: "doc.text.magnifyingglass", tint: palette.accent)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("诊断日志")
-                        .font(.system(size: 14, weight: .semibold))
-                    Text("只保存在本机 · 最多保留约 1 MB 轮转日志")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(.secondary)
+        let rows = LogEntry.filter(entries, level: level, query: query)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                SettingsIconTile(symbol: "waveform.path.ecg", tint: palette.sidebarTint(.logs))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("详细诊断").font(.headline)
+                    Text("记录操作、耗时和结果，不记录密钥、对话或剪贴板内容。")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer(minLength: 8)
-                SettingsGhostButton(title: "完成", symbol: "checkmark") { dismiss() }
+                Spacer(minLength: 0)
+                Toggle("详细诊断", isOn: $detailed).labelsHidden().toggleStyle(.switch)
+                    .help("默认关闭，开启后仅记录后续操作。")
             }
-
-            ScrollViewReader { proxy in
-                ScrollView {
-                    Group {
-                        if text.isEmpty {
-                            Text("暂无日志")
-                                .font(.system(size: 12))
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                                .padding(.vertical, 60)
-                        } else {
-                            Text(text)
-                                .font(.system(size: 11, design: .monospaced))
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(12)
+            .padding(14)
+            .background(palette.cardTop, in: RoundedRectangle(cornerRadius: 13))
+            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(palette.cardStroke))
+            VStack(spacing: 0) {
+                VStack(spacing: 10) {
+                    HStack(spacing: 12) {
+                        Picker("日志级别", selection: $level) {
+                            Text("全部").tag(nil as LogLevel?)
+                            ForEach(LogLevel.allCases, id: \.self) { value in
+                                Text(value.title).tag(Optional(value))
+                            }
+                        }
+                        .labelsHidden().pickerStyle(.segmented).frame(maxWidth: 300)
+                        .help("按日志级别筛选")
+                        Spacer(minLength: 4)
+                        Text(L10n.format("%lld / %lld 条", rows.count, entries.count))
+                            .monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    HStack(spacing: 7) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                        TextField("搜索操作名称、请求编号或 HTTP 状态码", text: $query)
+                            .textFieldStyle(.plain).focused($searching)
+                            .help("搜索操作名称、请求编号或 HTTP 状态码")
+                        if !query.isEmpty {
+                            Button { query = ""; searching = true } label: {
+                                Image(systemName: "xmark.circle.fill")
+                            }.buttonStyle(.plain).accessibilityLabel("清除").help("清除")
                         }
                     }
-                    .id("log-bottom")
+                    .padding(.horizontal, 10).frame(height: 32)
+                    .background(palette.fieldFill, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(searching ? palette.accent : palette.fieldStroke))
+                }.padding(14)
+                Divider()
+                HStack(spacing: 10) {
+                    Text("时间").frame(width: 83, alignment: .leading)
+                    Text("级别").frame(width: 62)
+                    Text("操作与结果")
+                    Spacer()
                 }
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(palette.cardTop)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(palette.fieldStroke, lineWidth: 0.75)
-                )
-                .onChange(of: text) { _, _ in
-                    guard !text.isEmpty else { return }
-                    DispatchQueue.main.async {
-                        proxy.scrollTo("log-bottom", anchor: .bottom)
-                    }
+                .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                .padding(.horizontal, 14).padding(.vertical, 7).background(palette.fieldFill)
+                Divider()
+                if rows.isEmpty {
+                    VStack(spacing: 7) {
+                        Image(systemName: entries.isEmpty ? "tray" : "magnifyingglass")
+                            .font(.title).foregroundStyle(.secondary)
+                        Text(entries.isEmpty ? "暂无日志" : "没有匹配的日志").font(.headline)
+                        if entries.isEmpty {
+                            Text("执行操作后点刷新，查看最新记录。").foregroundStyle(.secondary)
+                        } else {
+                            Button("重置筛选") { query = ""; level = nil }.help("重置筛选")
+                        }
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(rows) { row in
+                                logRow(row)
+                                Divider().padding(.leading, 14)
+                            }
+                        }
+                    }.id((level?.rawValue ?? "all") + query)
                 }
+                Divider()
+                HStack(spacing: 10) {
+                    Button { revision += 1 } label: { Image(systemName: "arrow.clockwise") }
+                        .help("刷新").accessibilityLabel("刷新").keyboardShortcut("r")
+                    Button { revealInFinder() } label: { Image(systemName: "folder") }
+                        .help("在 Finder 中显示").accessibilityLabel("在 Finder 中显示")
+                    Button { confirmClear = true } label: { Image(systemName: "trash") }
+                        .help("清空日志").accessibilityLabel("清空日志").disabled(entries.isEmpty)
+                    Spacer(minLength: 2)
+                    Text(status.isEmpty ? "仅本机 · 512 KB 轮转" : status)
+                        .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    Button {
+                        let board = NSPasteboard.general
+                        board.clearContents()
+                        status = board.setString(LogEntry.copyText(rows), forType: .string) ? "已复制筛选结果" : "复制失败"
+                    } label: {
+                        Label("复制筛选结果", systemImage: "doc.on.doc")
+                    }.buttonStyle(.borderedProminent).disabled(rows.isEmpty)
+                        .help("仅复制当前显示的日志")
+                }.padding(12)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            HStack(spacing: 8) {
-                Text(status.isEmpty ? L10n.format("日志文件：%@ KB", formattedSize) : status)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                SettingsGhostButton(title: "刷新", symbol: "arrow.clockwise") { reload() }
-                SettingsGhostButton(title: "复制全部", symbol: "doc.on.doc") { copyAll() }
-                SettingsGhostButton(title: "在 Finder 中显示", symbol: "folder") { revealInFinder() }
-                SettingsGhostButton(title: "清空日志", symbol: "trash") { confirmClear = true }
-            }
+            .background(palette.cardTop, in: RoundedRectangle(cornerRadius: 13))
+            .clipShape(RoundedRectangle(cornerRadius: 13))
+            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(palette.cardStroke))
         }
-        .padding(20)
-        .frame(width: 760, height: 560)
-        .background(palette.canvasTop)
-        .tint(palette.accent)
-        .onAppear { reload() }
+        .onChange(of: level) { _, _ in status = "" }
+        .onChange(of: query) { _, _ in status = "" }
+        .task(id: revision) {
+            status = ""
+            if MainPreview.isRendering {
+                entries = LogEntry.parse("""
+                2027-01-02 10:25:14.036 [INFO] [Detail] op=github.atom id=208BF1D2-BAE http=200 ms=184 result=ok timeout=false cancelled=false
+                2027-01-02 10:25:13.852 [WARN] [Update] GitHub API → Release Atom
+                2027-01-02 10:25:13.849 [ERROR] [Detail] op=github.api id=DA84E328-A42 http=429 ms=305 result=failed timeout=false cancelled=false
+                """)
+                return
+            }
+            let latest = await Task.detached(priority: .userInitiated) {
+                Array(LogEntry.parse(AppLog.recentText(maxBytes: 1024 * 1024)).reversed())
+            }.value
+            if !Task.isCancelled { entries = latest }
+        }
         .alert("清空日志？", isPresented: $confirmClear) {
             Button("清空", role: .destructive) {
                 AppLog.clear()
-                reload()
-                status = L10n.t("已清空日志")
+                entries = []
+                revision += 1
             }
             Button("取消", role: .cancel) {}
         } message: {
@@ -91,26 +159,40 @@ struct LogViewerSheet: View {
         }
     }
 
-    private var formattedSize: String {
-        let bytes = AppLog.totalBytes()
-        if bytes < 1024 { return "\(bytes) B" }
-        return String(format: "%.1f", Double(bytes) / 1024.0)
+    private func logRow(_ row: LogEntry) -> some View {
+        let tint = palette.logTint(row.level)
+        return HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(verbatim: row.time).font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.secondary).frame(width: 83, alignment: .leading)
+                .help(String(row.line.prefix(23)))
+            Text(row.level.title).font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(tint).frame(width: 62, height: 20)
+                .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
+            entryDetail(row)
+                .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }.padding(.horizontal, 14).padding(.vertical, 9)
     }
 
-    private func reload() {
-        text = AppLog.recentText(maxBytes: 256 * 1024)
-        status = ""
-    }
-
-    private func copyAll() {
-        let snapshot = AppLog.recentText(maxBytes: 256 * 1024)
-        guard !snapshot.isEmpty else {
-            status = L10n.t("暂无日志可复制")
-            return
+    @ViewBuilder
+    private func entryDetail(_ row: LogEntry) -> some View {
+        if let event = row.event {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Text(verbatim: event.operation).font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    Spacer(minLength: 0)
+                    Text(event.resultTitle).foregroundStyle(palette.logTint(row.level))
+                    Text(verbatim: "\(event.ms) ms").monospacedDigit().foregroundStyle(.secondary)
+                }
+                .font(.callout)
+                Text(verbatim: (["ID " + event.requestID]
+                    + (event.http.map { ["HTTP " + $0] } ?? [])
+                    + (event.exitCode.map { [L10n.t("退出码") + " " + $0] } ?? [])).joined(separator: "  ·  "))
+                    .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+            }
+        } else {
+            Text(verbatim: row.detail).font(.system(size: 12, design: .monospaced))
         }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(snapshot, forType: .string)
-        status = L10n.t("已复制最近日志")
     }
 
     private func revealInFinder() {

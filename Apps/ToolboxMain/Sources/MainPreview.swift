@@ -43,7 +43,8 @@ enum MainPreview {
         let flat = render(name: "preview-settings-flat.png", height: 660)
         resetPreviewDefaults(themeKind: "frosted")
         let dark = render(name: "preview-settings-dark.png", height: 660, dark: true)
-        return normal && pages.allSatisfy { $0 } && custom && dark && flat
+        let logsDark = render(name: "preview-settings-logs-dark.png", height: 520, page: .logs, dark: true, width: 772)
+        return logsDark && normal && pages.allSatisfy { $0 } && custom && dark && flat
     }
 
     private static func resetPreviewDefaults(themeKind: String) {
@@ -55,8 +56,8 @@ enum MainPreview {
     }
 
     @MainActor
-    private static func render(name: String, height: CGFloat, page: SettingsView.Page = .general, dark: Bool = false) -> Bool {
-        let size = CGSize(width: 810, height: height)
+    private static func render(name: String, height: CGFloat, page: SettingsView.Page = .general, dark: Bool = false, width: CGFloat = 810) -> Bool {
+        let size = CGSize(width: width, height: height)
         let content = ZStack {
             Color(white: 0.80)
             SettingsView(page: page, previewHeight: height)

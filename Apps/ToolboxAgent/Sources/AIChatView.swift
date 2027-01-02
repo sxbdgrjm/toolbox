@@ -217,7 +217,7 @@ final class AIChatStore: ObservableObject {
                 // 备份失败：保留原文件与当前内存状态，不 persist，避免覆盖唯一副本。
                 writeBlocked = true
                 loadError = "对话数据损坏且无法备份（\(error.localizedDescription)），未覆盖原文件；本次会话暂不保存。"
-                NSLog("AIChatStore load failed: \(error)")
+                NSLog("AIChatStore load failed: code=\((error as NSError).code)")
             }
         case .unsupportedVersion(let version):
             // 更高版本写入的数据：只读拒绝，保留原文件，不 persist。
@@ -232,7 +232,7 @@ final class AIChatStore: ObservableObject {
         do {
             try StoreFile.save(conversations, to: fileURL)
         } catch {
-            NSLog("AIChatStore persist failed: \(error)")
+            NSLog("AIChatStore persist failed: code=\((error as NSError).code)")
         }
     }
 

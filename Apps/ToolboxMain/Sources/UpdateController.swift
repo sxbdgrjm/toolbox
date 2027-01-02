@@ -76,7 +76,7 @@ final class UpdateController: ObservableObject {
                 case .manualUpdate(let version, let tag, let reason):
                     self.isCheckingGitHub = false
                     self.status = L10n.format("发现新版本 v%@，但 GitHub API 暂时不可用，请打开发布页手动下载", version.description)
-                    AppLog.warning("Update", "Release Atom 兜底发现新版本 v\(version)（tag \(tag)），但 GitHub API 不可用：\(reason)")
+                    AppLog.warning("Update", "Release Atom 兜底发现新版本 v\(version)（tag \(tag)），但 GitHub API 不可用")
                     self.showManualUpdateAlert(version: version.description, tag: tag, reason: reason)
                     return
                 case .update(let update):
@@ -88,7 +88,7 @@ final class UpdateController: ObservableObject {
                     AppLog.info("Update", "开始下载升级包 v\(update.version.description)（\(update.assetName)）")
                     let fileURL = try await GitHubUpdateService.download(update, to: directory)
                     let downloadedBytes = (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? NSNumber)?.int64Value ?? 0
-                    AppLog.info("Update", "升级包下载完成：\(fileURL.lastPathComponent)（\(downloadedBytes) 字节），准备校验")
+                    AppLog.info("Update", "升级包下载完成（\(downloadedBytes) 字节），准备校验")
                     self.isCheckingGitHub = false
                     // C27-01：临时目录生命周期交给 importPackage 的后台 Task；这里不能再提前删除。
                     self.importPackage(from: fileURL, cleanupDirectory: directory)
@@ -97,7 +97,7 @@ final class UpdateController: ObservableObject {
             } catch {
                 self.isCheckingGitHub = false
                 self.status = L10n.format("检查 GitHub 更新失败：%@", error.localizedDescription)
-                AppLog.error("Update", "检查 GitHub 更新失败（\(type(of: error))）：\(error.localizedDescription)")
+                AppLog.error("Update", "检查 GitHub 更新失败（\(type(of: error))）")
                 // 连接失败/API 异常必须给出可见提示，不能只更新底部状态。
                 self.showCheckFailedAlert(error)
             }
@@ -116,7 +116,7 @@ final class UpdateController: ObservableObject {
         }
         isUpdating = true
         status = "正在校验升级包…"
-        AppLog.info("Update", "开始校验升级包：\(url.lastPathComponent)")
+        AppLog.info("Update", "开始校验升级包")
         Task { @MainActor [weak self] in
             defer {
                 if let cleanupDirectory { try? FileManager.default.removeItem(at: cleanupDirectory) }
@@ -180,7 +180,7 @@ final class UpdateController: ObservableObject {
                 }
             } catch {
                 self.status = error.localizedDescription
-                AppLog.error("Update", "升级包处理失败（\(type(of: error))）：\(error.localizedDescription)")
+                AppLog.error("Update", "升级包处理失败（\(type(of: error))）")
             }
         }
     }
@@ -240,7 +240,7 @@ final class UpdateController: ObservableObject {
                 }
             } catch {
                 self?.status = error.localizedDescription
-                AppLog.error("Update", "回滚失败（\(type(of: error))）：\(error.localizedDescription)")
+                AppLog.error("Update", "回滚失败（\(type(of: error))）")
             }
         }
     }

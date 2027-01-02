@@ -72,7 +72,7 @@ final class NativePluginContext: NSObject, ToolboxPluginContextProtocol {
     func openURL(_ url: URL) {
         guard let scheme = url.scheme?.lowercased(),
               ["http", "https", "mailto"].contains(scheme) else {
-            NSLog("NativePlugin[\(installed.id)]: 拒绝打开不支持的 URL scheme")
+            NSLog("NativePlugin: 拒绝打开不支持的 URL scheme")
             return
         }
         NSWorkspace.shared.open(url)
@@ -92,7 +92,7 @@ final class NativePluginContext: NSObject, ToolboxPluginContextProtocol {
     }
 
     func log(_ message: String) {
-        NSLog("NativePlugin[\(installed.id)]: %@", message)
+        NSLog("NativePlugin: 已省略插件日志正文")
     }
 }
 
@@ -145,6 +145,8 @@ final class NativePluginHost {
         model: PanelModel,
         isTrusted: Bool
     ) -> Result<NSViewController, NativePluginError> {
+        let trace = AppLog.trace(.nativeLoad)
+        defer { trace?.finish() }
         guard isTrusted else { return .failure(.notTrusted) }
         guard let spec = installed.manifest.native else { return .failure(.missingSpec) }
         guard let module = spec.modules.first(where: { $0.id == moduleID }) else {
@@ -234,6 +236,7 @@ final class NativePluginHost {
               let viewController = result.takeUnretainedValue() as? NSViewController else {
             return .failure(.viewMissing(module.title))
         }
+        trace?.success = true
         return .success(viewController)
     }
 }

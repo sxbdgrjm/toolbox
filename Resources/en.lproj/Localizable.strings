@@ -703,3 +703,32 @@
 "发现新版本 v%@" = "New version v%@ available";
 "GitHub API 暂时不可用，无法自动下载升级包。请打开发布页手动下载，或稍后重试。\n\n原因：%@" = "GitHub API is temporarily unavailable, so the update package can't be downloaded automatically. Open the releases page to download it manually, or try again later.\n\nReason: %@";
 "发现新版本 v%@，但 GitHub API 暂时不可用，请打开发布页手动下载" = "New version v%@ found, but the GitHub API is temporarily unavailable. Open the releases page to download it manually.";
+
+/* Diagnostic log viewer */
+"详细诊断" = "Detailed diagnostics";
+"记录操作、耗时和结果，不记录密钥、对话或剪贴板内容。" = "Records operations, duration and results. Excludes keys, chats and clipboard contents.";
+"默认关闭，开启后仅记录后续操作。" = "Off by default. Only new operations are included.";
+"日志级别" = "Log level";
+"全部" = "All";
+"信息" = "Info";
+"警告" = "Warning";
+"错误" = "Error";
+"按日志级别筛选" = "Filter by log level";
+"%lld / %lld 条" = "%lld of %lld entries";
+"搜索操作名称、请求编号或 HTTP 状态码" = "Search by operation, request ID or HTTP status";
+"级别" = "Level";
+"操作与结果" = "Operation and result";
+"没有匹配的日志" = "No matching entries";
+"执行操作后点刷新，查看最新记录。" = "Refresh after an operation to see new entries.";
+"重置筛选" = "Reset filters";
+"仅本机 · 512 KB 轮转" = "Local only · 512 KB rotation";
+"已复制筛选结果" = "Filtered logs copied";
+"复制失败" = "Copy failed";
+"复制筛选结果" = "Copy filtered logs";
+"仅复制当前显示的日志" = "Copy only the entries shown";
+"成功" = "Success";
+"失败" = "Failed";
+"超时" = "Timed out";
+"已取消" = "Cancelled";
+"未找到" = "Not found";
+"退出码" = "Exit";

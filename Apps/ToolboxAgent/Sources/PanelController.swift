@@ -615,7 +615,7 @@ final class PanelController {
             DispatchQueue.main.async {
                 guard let self else { return }
                 if let error {
-                    NSLog("openMainApp failed: \(error)")
+                    NSLog("openMainApp failed: code=\((error as NSError).code)")
                     self.presentMissingMainAppAlert()
                     return
                 }

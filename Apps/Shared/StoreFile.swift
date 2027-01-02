@@ -38,7 +38,9 @@ enum StoreFile {
     }
 
     static func loadResult<Value: Codable>(_ type: Value.Type, from url: URL) -> LoadResult<Value> {
-        guard FileManager.default.fileExists(atPath: url.path) else { return .missing }
+        let trace = AppLog.trace(.fileRead)
+        defer { trace?.finish() }
+        guard FileManager.default.fileExists(atPath: url.path) else { trace?.missing = true; return .missing }
         let raw: Data
         do {
             raw = try Data(contentsOf: url)
@@ -49,19 +51,22 @@ enum StoreFile {
         if let probe = try? decoder.decode(EnvelopeProbe.self, from: raw) {
             // 先只看 schemaVersion：更高版本的数据结构可能已变化，不能因为 data 解码失败就当成损坏。
             if probe.schemaVersion > currentVersion {
-                NSLog("StoreFile: \(url.lastPathComponent) 版本 \(probe.schemaVersion) 高于当前 \(currentVersion)，保留原文件")
+                NSLog("StoreFile: 版本 \(probe.schemaVersion) 高于当前 \(currentVersion)，保留原文件")
                 return .unsupportedVersion(probe.schemaVersion)
             }
             if let envelope = try? decoder.decode(StoreEnvelope<Value>.self, from: raw) {
+                trace?.success = true
                 return .loaded(envelope.data)
             }
             if let value = try? decoder.decode(Value.self, from: raw) {
+                trace?.success = true
                 return .loaded(value)
             }
             return .corrupt("JSON 无法解析")
         }
         // 旧格式：直接是裸数组/对象
         if let value = try? decoder.decode(Value.self, from: raw) {
+            trace?.success = true
             return .loaded(value)
         }
         return .corrupt("JSON 无法解析")
@@ -74,6 +79,8 @@ enum StoreFile {
     }
 
     static func save<Value: Codable>(_ value: Value, to url: URL) throws {
+        let trace = AppLog.trace(.fileWrite)
+        defer { trace?.finish() }
         try FileManager.default.createDirectory(
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true
@@ -82,6 +89,7 @@ enum StoreFile {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(StoreEnvelope(schemaVersion: currentVersion, data: value))
         try data.write(to: url, options: .atomic)
+        trace?.success = true
     }
 
     /// 把损坏文件挪到备份并返回备份 URL；没有文件时返回 nil。
@@ -102,10 +110,10 @@ enum StoreFile {
         }
         do {
             try fileManager.moveItem(at: url, to: backup)
-            NSLog("\(label) 解码失败，原文件已备份到 \(backup.path)")
+            NSLog("StoreFile: 解码失败，原文件已备份")
             return backup
         } catch {
-            NSLog("\(label) 解码失败且备份失败: \(error)")
+            NSLog("StoreFile: 解码失败且备份失败: code=\((error as NSError).code)")
             throw StoreFileError.backupFailed(
                 source: url.path,
                 destination: backup.path,

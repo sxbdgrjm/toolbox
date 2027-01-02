@@ -217,7 +217,7 @@ final class LauncherStore: ObservableObject {
         do {
             try StoreFile.save(entries, to: fileURL)
         } catch {
-            NSLog("LauncherStore persist failed: \(error)")
+            NSLog("LauncherStore persist failed: code=\((error as NSError).code)")
         }
     }
 

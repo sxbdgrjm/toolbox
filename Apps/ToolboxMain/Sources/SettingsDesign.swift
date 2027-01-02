@@ -23,6 +23,27 @@ struct SettingsPalette {
         self.isDark = scheme == .dark
     }
 
+    func sidebarTint(_ page: SettingsView.Page) -> Color {
+        switch page {
+        case .general: return Color(hex: 0x64748B)
+        case .home: return Color(hex: 0x2563C9)
+        case .appearance: return Color(hex: 0xB53573)
+        case .ai: return Color(hex: 0x7451C8)
+        case .plugins: return Color(hex: 0x147A70)
+        case .data: return Color(hex: 0xB45309)
+        case .updates: return Color(hex: 0x0874A5)
+        case .logs: return Color(hex: 0x3F58B8)
+        }
+    }
+
+    func logTint(_ level: LogLevel) -> Color {
+        switch level {
+        case .info: return Color(hex: isDark ? 0x80C7FF : 0x135BA4)
+        case .warning: return Color(hex: isDark ? 0xFFD080 : 0x8B4D00)
+        case .error: return Color(hex: isDark ? 0xFF9996 : 0xAC2636)
+        }
+    }
+
     var accent: Color { Color(nsColor: .controlAccentColor) }
     var canvasTop: Color { isDark ? Color(hex: 0x1E1E20) : Color(hex: 0xF5F5F7) }
     var cardTop: Color { isDark ? Color(hex: 0x2A2A2D) : .white }

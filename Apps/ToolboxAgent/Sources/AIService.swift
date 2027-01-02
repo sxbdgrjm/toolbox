@@ -40,9 +40,10 @@ struct AIHTTPResponse {
 enum AIHTTP {
     /// 有上限地读取普通（非流式）响应：边收边计数，超限立即停止（C26-07：不再先写满临时文件再判断）。
     /// 非 200 响应只保留前 4KB 用于错误提示。网络错误以 URLError 抛出。
-    static func loadBounded(_ request: URLRequest, session: URLSession, limit: Int) async throws -> AIHTTPResponse {
+    static func loadBounded(_ request: URLRequest, session: URLSession, limit: Int, trace: DiagnosticTrace? = nil) async throws -> AIHTTPResponse {
         let (bytes, response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse else { throw AIHTTPError.notHTTP }
+        trace?.http = http.statusCode
         let isSuccess = http.statusCode == 200
         let cap = isSuccess ? limit : 4096
         if let length = http.value(forHTTPHeaderField: "Content-Length").flatMap({ Int64($0) }),
@@ -230,6 +231,19 @@ enum AIService {
     // MARK: 非流式
 
     static func chat(_ messages: [AIMessagePayload]) async throws -> String {
+        let trace = AppLog.trace(.chat)
+        defer { trace?.finish() }
+        do {
+            let value = try await performChat(messages, trace: trace)
+            trace?.success = true
+            return value
+        } catch {
+            trace?.record(error)
+            throw error
+        }
+    }
+
+    private static func performChat(_ messages: [AIMessagePayload], trace: DiagnosticTrace?) async throws -> String {
         let url = try endpoint("/chat/completions")
         let request = try makeRequest(url: url, stream: false, messages: messages)
 
@@ -238,7 +252,7 @@ enum AIService {
             response = try await AIHTTP.loadBounded(
                 request,
                 session: AIHTTPSession.chat,
-                limit: maxNonStreamResponseBytes
+                limit: maxNonStreamResponseBytes, trace: trace
             )
         } catch AIHTTPError.tooLarge {
             throw AIError.responseTooLarge
@@ -288,6 +302,23 @@ enum AIService {
         _ messages: [AIMessagePayload],
         onDelta: @escaping @MainActor (String, String) -> Void
     ) async throws -> String {
+        let trace = AppLog.trace(.stream)
+        defer { trace?.finish() }
+        do {
+            let value = try await performStreamChat(messages, onDelta: onDelta, trace: trace)
+            trace?.success = true
+            return value
+        } catch {
+            trace?.record(error)
+            throw error
+        }
+    }
+
+    private static func performStreamChat(
+        _ messages: [AIMessagePayload],
+        onDelta: @escaping @MainActor (String, String) -> Void,
+        trace: DiagnosticTrace?
+    ) async throws -> String {
         let url = try endpoint("/chat/completions")
         let request = try makeRequest(url: url, stream: true, messages: messages)
 
@@ -295,6 +326,7 @@ enum AIService {
         guard let http = response as? HTTPURLResponse else {
             throw AIError.badResponse
         }
+        trace?.http = http.statusCode
         guard http.statusCode == 200 else {
             var body = Data()
             for try await byte in bytes {
@@ -393,16 +425,19 @@ enum AIService {
             request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         }
 
+        let trace = AppLog.trace(.connection)
+        defer { trace?.finish() }
         let response: AIHTTPResponse
         do {
             response = try await AIHTTP.loadBounded(
                 request,
                 session: AIHTTPSession.connectionTest,
-                limit: maxModelsResponseBytes
+                limit: maxModelsResponseBytes, trace: trace
             )
         } catch AIHTTPError.tooLarge {
             return .failure("模型列表响应过大，无法验证连接")
         } catch {
+            trace?.record(error)
             return .failure("无法连接，请检查地址与网络")
         }
 
@@ -439,6 +474,7 @@ enum AIService {
             return .failure("连接成功，但模型列表中没有「\(trimmedModel)」。可用模型：\(names)\(more)")
         }
 
+        trace?.success = true
         return .ok("连接成功 · 模型「\(trimmedModel)」可用（共 \(decoded.data.count) 个模型）")
     }
 }

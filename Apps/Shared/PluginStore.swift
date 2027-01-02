@@ -305,12 +305,12 @@ final class PluginStore: ObservableObject {
                   (try? manifest.validate()) != nil
             else {
                 failures.append(url.lastPathComponent)
-                NSLog("PluginStore: 插件加载失败 \(url.lastPathComponent)")
+                NSLog("PluginStore: 插件加载失败")
                 continue
             }
             guard manifest.id == url.lastPathComponent else {
                 failures.append(url.lastPathComponent)
-                NSLog("PluginStore: 目录名与插件 id 不一致 \(url.lastPathComponent) != \(manifest.id)")
+                NSLog("PluginStore: 目录名与插件 id 不一致")
                 continue
             }
             loaded.append(InstalledPlugin(manifest: manifest, directory: url))
@@ -725,7 +725,7 @@ final class PluginStore: ObservableObject {
             let account = Self.secretAccount(pluginID: id, fieldID: field.id, pageID: nil)
             let deleted = Self.deleteSecret(account: account)
             Self.setStoredSecretPresence(false, pluginID: id, fieldID: field.id, pageID: nil)
-            if !deleted { NSLog("PluginStore: 卸载时 Keychain 删除未确认 id=\(id) field=\(field.id)") }
+            if !deleted { NSLog("PluginStore: 卸载时 Keychain 删除未确认") }
             secretFieldIDs.insert(field.id)
         }
         for module in installed.manifest.modules ?? [] {
@@ -733,7 +733,7 @@ final class PluginStore: ObservableObject {
                 let account = Self.secretAccount(pluginID: id, fieldID: field.id, pageID: module.id)
                 let deleted = Self.deleteSecret(account: account)
                 Self.setStoredSecretPresence(false, pluginID: id, fieldID: field.id, pageID: module.id)
-                if !deleted { NSLog("PluginStore: 卸载时 Keychain 删除未确认 id=\(id) module=\(module.id) field=\(field.id)") }
+                if !deleted { NSLog("PluginStore: 卸载时 Keychain 删除未确认") }
                 secretFieldIDs.insert(field.id)
             }
         }
@@ -745,7 +745,7 @@ final class PluginStore: ObservableObject {
         let retained = retainedDataDirectory(for: id)
         if fm.fileExists(atPath: retained.path) {
             do { try fm.removeItem(at: retained) }
-            catch { NSLog("PluginStore: 卸载后清理保留数据失败，路径保留供人工清理：%@", retained.path) }
+            catch { NSLog("PluginStore: 卸载后清理保留数据失败，路径保留供人工清理") }
         }
         defaults?.removeObject(forKey: enabledKey(id))
         defaults?.removeObject(forKey: pinnedKey(id))
