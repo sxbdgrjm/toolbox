@@ -14,54 +14,6 @@ enum SettingsContrast {
     }
 }
 
-// MARK: - 设置页调色板（与主题无关，保持 Apple 原生中性画布）
-
-struct SettingsPalette {
-    let isDark: Bool
-
-    init(_ scheme: ColorScheme) {
-        self.isDark = scheme == .dark
-    }
-
-    func sidebarTint(_ page: SettingsView.Page) -> Color {
-        switch page {
-        case .general: return Color(hex: 0x64748B)
-        case .home: return Color(hex: 0x2563C9)
-        case .appearance: return Color(hex: 0xB53573)
-        case .ai: return Color(hex: 0x7451C8)
-        case .plugins: return Color(hex: 0x147A70)
-        case .data: return Color(hex: 0xB45309)
-        case .updates: return Color(hex: 0x0874A5)
-        case .logs: return Color(hex: 0x3F58B8)
-        }
-    }
-
-    func logTint(_ level: LogLevel) -> Color {
-        switch level {
-        case .info: return Color(hex: isDark ? 0x80C7FF : 0x135BA4)
-        case .warning: return Color(hex: isDark ? 0xFFD080 : 0x8B4D00)
-        case .error: return Color(hex: isDark ? 0xFF9996 : 0xAC2636)
-        }
-    }
-
-    var accent: Color { Color(nsColor: .controlAccentColor) }
-    var canvasTop: Color { Color(hex: isDark ? 0x121923 : 0xEFF4FA) }
-    var aqua: Color { Color(hex: isDark ? 0x087579 : 0x65DCCF) }
-    var sky: Color { Color(hex: isDark ? 0x156BB5 : 0x7DB8FF) }
-    var iris: Color { Color(hex: isDark ? 0x594397 : 0xB7A6FF) }
-    var shadow: Color { isDark ? .black : Color(hex: 0x23395C) }
-    var active: Color { Color(hex: isDark ? 0x94D3FF : 0x094D99) }
-    var selection: Color { Color(hex: isDark ? 0x284D72 : 0xD6EBFF) }
-    var online: Color { Color(hex: isDark ? 0x49DEAC : 0x028469) }
-    var offline: Color { Color(hex: isDark ? 0xFDC077 : 0xAA5D0A) }
-    var cardTop: Color { isDark ? Color(hex: 0x232B38) : .white }
-    var cardStroke: Color { Color.primary.opacity(isDark ? 0.11 : 0.075) }
-
-    var divider: Color { Color.primary.opacity(isDark ? 0.10 : 0.065) }
-    var fieldFill: Color { isDark ? Color.white.opacity(0.065) : Color.black.opacity(0.042) }
-    var fieldStroke: Color { isDark ? Color.white.opacity(0.10) : Color.black.opacity(0.065) }
-}
-
 // MARK: - 设置图标
 
 struct SettingsIconTile: View {
@@ -80,67 +32,30 @@ struct SettingsIconTile: View {
     }
 }
 
-// MARK: - 分组卡片
+// MARK: - 系统分组表单
 
-struct SettingsSectionCard<Content: View>: View {
-    let symbol: String
+struct SettingsSection<Content: View>: View {
     let title: String
-    let subtitle: String
-    let tint: Color
+    let note: String?
     private let content: Content
 
-    init(
-        symbol: String,
-        title: String,
-        subtitle: String = "",
-        tint: Color,
-        @ViewBuilder content: () -> Content
-    ) {
-        self.symbol = symbol
+    init(_ title: String, note: String? = nil, @ViewBuilder content: () -> Content) {
         self.title = title
-        self.subtitle = subtitle
-        self.tint = tint
+        self.note = note
         self.content = content()
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 17) {
-            HStack(spacing: 11) {
-                SettingsIconTile(symbol: symbol, tint: tint, size: 34)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.system(size: 15, weight: .semibold))
-                        .accessibilityAddTraits(.isHeader)
-                    if !subtitle.isEmpty {
-                        Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Spacer(minLength: 0)
+        Section {
+            content.frame(maxWidth: .infinity, alignment: .leading)
+        } header: {
+            Text(title)
+        } footer: {
+            if let note {
+                Text(note).font(.callout).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            content
         }
-        .padding(19)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .settingsSurface()
-    }
-}
-
-// MARK: - 数值胶囊
-
-struct SettingsValueChip: View {
-    let text: String
-    let tint: Color
-
-    var body: some View {
-        Text(text)
-            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-            .foregroundStyle(Color.primary)
-            .lineLimit(1)
-            .frame(minWidth: 46)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(Capsule().fill(tint.opacity(0.12)))
-            .overlay(Capsule().strokeBorder(tint.opacity(0.22), lineWidth: 0.75))
     }
 }
 
@@ -544,208 +459,36 @@ struct SettingsThemePreviewCard: View {
     }
 }
 
-// MARK: - 胶囊主按钮
+// MARK: - 系统按钮和分段控件
 
-struct SettingsActionPill: View {
+struct SettingsButton: View {
     let title: String
     let symbol: String
-    let tint: Color
+    var prominent = false
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: symbol)
-                Text(title)
-            }.font(.system(size: 12, weight: .semibold))
-                .padding(.horizontal, 5).padding(.vertical, 2)
+        let button = Button(action: action) {
+            Label(L10n.t(title), systemImage: symbol)
+        }.fixedSize().help(L10n.t(title))
+        if prominent {
+            button.buttonStyle(.borderedProminent)
+        } else {
+            button.buttonStyle(.bordered)
         }
-        .modifier(SettingsButtonStyle(prominent: true))
-        .controlSize(.large)
-        .tint(tint).fixedSize().help(L10n.t(title))
     }
 }
-
-struct SettingsGhostButton: View {
-    let title: String
-    let symbol: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: symbol)
-                Text(title)
-            }.font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.primary)
-                .padding(.horizontal, 11).frame(height: 29)
-                .settingsSurface(.control, radius: 15)
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .fixedSize().help(L10n.t(title))
-    }
-}
-
-// MARK: - 胶囊分段选择器（推理等级）
 
 struct SettingsReasoningPicker: View {
-    let glass: Bool
     @Binding var selection: String
-    private let titles = ["off": "关闭", "low": "低", "high": "高", "max": "极高"]
-    var body: some View {
-        ToolSegments(options: ["off", "low", "high", "max"], selection: $selection, glass: glass) { titles[$0] ?? $0 }
-    }
-}
-
-/// 窗口底层只负责取景。前景文字独立绘制，不参与玻璃的自适应着色。
-private struct SettingsBackdrop: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.blendingMode = .behindWindow
-        view.material = .underWindowBackground
-        view.state = .followsWindowActiveState
-        return view
-    }
-
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
-}
-
-struct SettingsCanvas: View {
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceTransparency) private var opaque
-    var body: some View {
-        let palette = SettingsPalette(scheme)
-        ZStack {
-            if opaque {
-                palette.canvasTop
-            } else {
-                SettingsBackdrop()
-                palette.canvasTop.opacity(0.52)
-                GeometryReader { proxy in
-                    let w = proxy.size.width, h = proxy.size.height
-                    let glow = palette.isDark ? 0.38 : 0.34
-                    RadialGradient(colors: [palette.aqua.opacity(glow), .clear],
-                                   center: .init(x: 0.10, y: 0.04), startRadius: 0, endRadius: w * 0.54)
-                    RadialGradient(colors: [palette.iris.opacity(glow), .clear],
-                                   center: .init(x: 1, y: 0.12), startRadius: 0, endRadius: w * 0.52)
-                    RadialGradient(colors: [palette.sky.opacity(glow), .clear],
-                                   center: .init(x: 0.36, y: 1.1), startRadius: 0, endRadius: w * 0.64)
-                    // 一道折光沿窗口下缘延伸，滚动时与内容保持独立。
-                    Path { path in
-                        path.move(to: CGPoint(x: -2, y: h * 0.64))
-                        path.addCurve(to: CGPoint(x: w + 2, y: h * 0.35),
-                                      control1: CGPoint(x: w * 0.54, y: h * 1.12),
-                                      control2: CGPoint(x: w * 0.67, y: h * 0.43))
-                        path.addLine(to: CGPoint(x: w + 2, y: h + 2))
-                        path.addLine(to: CGPoint(x: -2, y: h + 2))
-                        path.closeSubpath()
-                    }
-                    .fill(LinearGradient(colors: [palette.sky.opacity(0.12), .clear, palette.aqua.opacity(0.24)],
-                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .blur(radius: 9)
-                }.clipped()
-            }
-        }.ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
-    }
-}
-
-/// 原生 Liquid Glass 用于悬浮导航与操作层，阅读区域使用稳定的半透明表面。
-struct SettingsSurface: ViewModifier {
-    enum Layer { case navigation, content, control }
-    let layer: Layer
-    let radius: CGFloat
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceTransparency) private var opaque
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    @ViewBuilder private func surface(_ shape: RoundedRectangle, _ palette: SettingsPalette) -> some View {
-        if opaque {
-            shape.fill(palette.cardTop)
-        } else if layer == .content {
-            shape.fill(palette.cardTop.opacity(palette.isDark ? 0.70 : 0.64))
-        } else {
-            #if compiler(>=6.2)
-            if #available(macOS 26.0, *) {
-                shape.fill(palette.cardTop.opacity(palette.isDark ? 0.24 : 0.28))
-                    .glassEffect(.regular, in: shape)
-            } else {
-                shape.fill(.thinMaterial)
-            }
-            #else
-            shape.fill(.thinMaterial)
-            #endif
-        }
-    }
-
-    func body(content: Content) -> some View {
-        let palette = SettingsPalette(scheme)
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let shadow = palette.isDark ? 0.19 : 0.075
-        content.background {
-            surface(shape, palette)
-                .overlay(shape.strokeBorder(
-                    LinearGradient(colors: [Color.white.opacity(palette.isDark ? 0.22 : 0.9), palette.cardStroke,
-                                            Color.white.opacity(palette.isDark ? 0.10 : 0.5)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 0.9))
-                .shadow(color: palette.shadow.opacity(opaque ? 0 : shadow),
-                        radius: layer == .navigation ? 14 : 8, y: layer == .navigation ? 6 : 3)
-                .allowsHitTesting(false)
-        }
-        .overlay {
-            if contrast == .increased || opaque {
-                shape.strokeBorder(.primary.opacity(0.26), lineWidth: 1).allowsHitTesting(false)
-            }
-        }
-    }
-}
-
-extension View {
-    func settingsSurface(_ layer: SettingsSurface.Layer = .content, radius: CGFloat = 21) -> some View {
-        modifier(SettingsSurface(layer: layer, radius: radius))
-    }
-}
-
-struct SettingsButtonStyle: ViewModifier {
-    var prominent: Bool
-    @Environment(\.accessibilityReduceTransparency) private var opaque
-    @ViewBuilder func body(content: Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *), !opaque {
-            if prominent { content.buttonStyle(.glassProminent) }
-            else { content.buttonStyle(.glass) }
-        } else {
-            standard(content)
-        }
-        #else
-        standard(content)
-        #endif
-    }
-
-    @ViewBuilder private func standard(_ content: Content) -> some View {
-        if prominent { content.buttonStyle(.borderedProminent).buttonBorderShape(.capsule) }
-        else { content.buttonStyle(.bordered).buttonBorderShape(.capsule) }
-    }
-}
-
-struct SettingsKeycap: View {
-    let label: String
 
     var body: some View {
-        Text(label)
-            .font(.system(size: 10, weight: .semibold, design: .rounded))
-            .foregroundStyle(.secondary)
-            .frame(minWidth: 18)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 2.5)
-            .background(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(Color.primary.opacity(0.06))
-                    .shadow(color: Color.black.opacity(0.08), radius: 0, x: 0, y: 1)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.75)
-            )
+        Picker("推理等级", selection: $selection) {
+            Text("关闭").tag("off")
+            Text("低").tag("low")
+            Text("高").tag("high")
+            Text("极高").tag("max")
+        }
+        .labelsHidden().pickerStyle(.segmented)
     }
 }

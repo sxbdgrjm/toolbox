@@ -307,7 +307,7 @@ SharedKeys.ballAutoHide 默认关闭。BallDock 在显示器可用区域左右 2
 
 ### 应用图标与设置配色
 
-SettingsPalette 负责设置页浅色和深色样式。accentHex 仍专用于悬浮窗。tools/MakeIcon.swift 输出 AppIcon.iconset，使用 iconutil -c icns 将其编译为 Resources/AppIcon.icns。升级包应包含主应用和 helper 的图标及本地化。
+设置页跟随 macOS 系统外观。accentHex 仍专用于悬浮窗。tools/MakeIcon.swift 输出 AppIcon.iconset，使用 iconutil -c icns 将其编译为 Resources/AppIcon.icns。升级包应包含主应用和 helper 的图标及本地化。
 
 ### Beta 4 验证注意事项
 
@@ -323,7 +323,7 @@ ToolSegments 遵从减少动态效果与减少透明度偏好。支持时用 gla
 
 ### 修订一 · 预览对比度
 
-SettingsSurface 将导航的 glassEffect 限制在背景图层，分段选择保留可见底色。检查 preview-settings、preview-settings-dark、preview-settings-flat 和两种计算器预览，确保选中项、图标在离屏快照中均清晰。
+设置页使用系统侧栏和表单，悬浮窗的分段选择保留可见底色。检查 preview-settings、preview-settings-dark、preview-settings-flat 和两种计算器预览，确保选中项、图标在离屏快照中均清晰。
 
 ### 修订一 · 回归检查
 
@@ -339,9 +339,9 @@ SettingsSurface 将导航的 glassEffect 限制在背景图层，分段选择保
 - `DiagnosticLogView` 在后台读取两个文件，以最近记录优先。级别和搜索条件取交集，三位数字定位 HTTP 状态。复制复用当前快照和顺序，不二次读盘。清空需确认，包含备份。
 - 自检用临时目录和模拟日志。Agent 的 diagnostic privacy、diagnostic filters and copy、diagnostic concurrent requests 及原有 app log store 覆盖凭据、旧记录、超时、取消、并发、轮转与文件权限。设置预览同时覆盖 772 × 520 深色窗口。
 
-## Beta 7 设置窗口
+## Beta 8 设置窗口
 
-- `SettingsView.Page.section` 决定三组导航的起始项。修改分组或按钮时，同时维护 `Resources/en.lproj/Localizable.strings`。用两种语言运行主程序自检，检查 AI 同步、登录项状态及八个页面。预览的登录项状态来自隔离的模拟数据。
-- `SettingsCanvas` 负责窗口底色，`SettingsSurface` 区分导航、内容卡片和控件。`SettingsButtonStyle` 在支持的系统上使用原生玻璃按钮。新增系统 API 需保留编译器和运行时可用性检查，最低版本仍是 macOS 14。悬浮窗主题由原有设置独立控制。
-- 检查 772 × 520 的深色日志窗口，确认结果数量、筛选、复制均可见。还需在系统辅助功能里检查「减少透明度」和「减少动态效果」。
-- 源码安装备份从本版开始写到 `backups/installs.noindex/`。保留历史备份和更新回滚目录。发布后按 [发布流程](RELEASE.md) 清理中间构建，避免系统索引额外的 App 副本。
+- 在 `SettingsView.Page` 定义页面，并在 `sidebar` 和右侧内容分支注册。侧栏采用 `List(selection:)` 和系统侧栏样式，表单使用 `Form`、`Section` 和 `.grouped`。日志页保留单独滚动区，确保筛选栏和底部按钮始终可见。
+- 设置页使用系统颜色，跟随 macOS 浅色和深色外观。悬浮窗的强调色和主题预览独立，切换时不更改设置窗口的样式。
+- 新增设置时维护 `Resources/en.lproj/Localizable.strings`。主程序以中英文分别运行自检。检查八页深浅色预览、AI 同步与登录项状态、772 × 520 日志窗口和两种尺寸下的模块拖动。预览的登录项状态来自模拟数据。
+- 源码安装备份从 Beta 7 开始写到 `backups/installs.noindex/`。保留历史备份和更新回滚目录。发布后按 [发布流程](RELEASE.md) 清理中间构建。

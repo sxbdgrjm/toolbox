@@ -32,26 +32,28 @@ enum MainPreview {
             try? FileManager.default.removeItem(at: root)
         }
         resetPreviewDefaults(themeKind: "frosted")
-        if L10n.t("工具箱设置") == "Toolbox Settings" {
-            let required = ["已同步最新 AI 配置", "系统登录项：已生效", "基础设置", "功能扩展", "系统与维护"]
+        if L10n.effectiveLanguage == .en {
+            let required = SettingsView.Page.allCases.map(\.rawValue) + ["已同步最新 AI 配置", "系统登录项：已生效", "基础设置", "功能扩展", "系统与维护"]
             guard required.allSatisfy({ L10n.t($0) != $0 }) else {
                 print("[preview] missing English settings translation")
                 return false
             }
         }
-        let normal = render(name: "preview-settings.png", height: 680)
+        let normal = render(name: "preview-settings.png", height: 610)
         let pages = SettingsView.Page.allCases.dropFirst().map { page in
-            render(name: "preview-settings-\(String(describing: page)).png", height: 660, page: page)
+            render(name: "preview-settings-\(String(describing: page)).png", height: 610, page: page)
         }
 
         resetPreviewDefaults(themeKind: "custom")
         let custom = render(name: "preview-settings-custom.png", height: 940, page: .appearance)
         resetPreviewDefaults(themeKind: "flat")
-        let flat = render(name: "preview-settings-flat.png", height: 660)
+        let flat = render(name: "preview-settings-flat.png", height: 610)
         resetPreviewDefaults(themeKind: "frosted")
-        let dark = render(name: "preview-settings-dark.png", height: 660, dark: true)
-        let logsDark = render(name: "preview-settings-logs-dark.png", height: 520, page: .logs, dark: true, width: 772)
-        return logsDark && normal && pages.allSatisfy { $0 } && custom && dark && flat
+        let dark = render(name: "preview-settings-dark.png", height: 610, dark: true)
+        let compact = SettingsView.Page.allCases.dropFirst().map { page in
+            render(name: "preview-settings-\(page)-dark.png", height: 520, page: page, dark: true, width: 772)
+        }
+        return normal && pages.allSatisfy { $0 } && custom && dark && flat && compact.allSatisfy { $0 }
     }
 
     private static func resetPreviewDefaults(themeKind: String) {
@@ -65,7 +67,7 @@ enum MainPreview {
     }
 
     @MainActor
-    private static func render(name: String, height: CGFloat, page: SettingsView.Page = .general, dark: Bool = false, width: CGFloat = 864) -> Bool {
+    private static func render(name: String, height: CGFloat, page: SettingsView.Page = .general, dark: Bool = false, width: CGFloat = 830) -> Bool {
         let size = CGSize(width: width, height: height)
         let content = ZStack {
             Color(white: 0.80)
@@ -126,7 +128,7 @@ enum MainPreview {
         let url = directory.appendingPathComponent(name)
         do {
             try tiffData.write(to: url)
-            if name == "preview-settings-home.png", !testModuleRows(in: window, hosting: hosting) {
+            if ["preview-settings-home.png", "preview-settings-home-dark.png"].contains(name), !testModuleRows(in: window, hosting: hosting) {
                 print("[preview] module row drag failed")
                 return false
             }

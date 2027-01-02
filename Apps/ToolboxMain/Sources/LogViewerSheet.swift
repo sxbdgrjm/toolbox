@@ -13,7 +13,6 @@ private extension LogLevel {
 
 /// 同一个快照驱动计数、列表和复制，避免复制时混入刚到达的记录。
 struct DiagnosticLogView: View {
-    @Environment(\.colorScheme) private var scheme
     @AppStorage(SharedKeys.detailedDiagnostics, store: MainPreview.isRendering
                 ? MainPreview.previewDefaults : UserDefaults(suiteName: SharedKeys.suiteName))
     private var detailed = false
@@ -25,33 +24,40 @@ struct DiagnosticLogView: View {
     @State private var revision = 0
     @FocusState private var searching: Bool
 
-    private var palette: SettingsPalette { SettingsPalette(scheme) }
+    private func logTint(_ level: LogLevel) -> Color {
+        switch level {
+        case .info: return .blue
+        case .warning: return .orange
+        case .error: return .red
+        }
+    }
 
     var body: some View {
         let rows = LogEntry.filter(entries, level: level, query: query)
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                SettingsIconTile(symbol: "waveform.path.ecg", tint: palette.active)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("详细诊断").font(.headline)
-                    Text("记录操作、耗时和结果，不记录密钥、对话或剪贴板内容。")
-                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            GroupBox {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("详细诊断").font(.headline)
+                        Text("记录操作、耗时和结果，不记录密钥、对话或剪贴板内容。")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                    Toggle("详细诊断", isOn: $detailed).labelsHidden().toggleStyle(.switch)
+                        .help("默认关闭，开启后仅记录后续操作。")
                 }
-                Spacer(minLength: 0)
-                Toggle("详细诊断", isOn: $detailed).labelsHidden().toggleStyle(.switch)
-                    .help("默认关闭，开启后仅记录后续操作。")
+                .padding(6)
             }
-            .padding(14)
-            .settingsSurface()
             VStack(spacing: 0) {
                 VStack(spacing: 10) {
                     HStack(spacing: 12) {
-                        ToolSegments(options: [nil] + LogLevel.allCases.map { Optional($0) }, selection: $level) {
-                            $0?.title ?? "全部"
+                        Picker("日志级别", selection: $level) {
+                            Text("全部").tag(nil as LogLevel?)
+                            ForEach(LogLevel.allCases, id: \.self) { value in
+                                Text(value.title).tag(Optional(value))
+                            }
                         }
-                        .frame(maxWidth: 300)
-                        .accessibilityElement(children: .contain)
-                        .accessibilityLabel("日志级别")
+                        .labelsHidden().pickerStyle(.segmented).frame(maxWidth: 300)
                         .help("按日志级别筛选")
                         Spacer(minLength: 4)
                         Text(L10n.format("%lld / %lld 条", rows.count, entries.count))
@@ -69,8 +75,8 @@ struct DiagnosticLogView: View {
                         }
                     }
                     .padding(.horizontal, 12).frame(height: 33)
-                    .background(palette.fieldFill, in: Capsule())
-                    .overlay(Capsule().strokeBorder(searching ? palette.accent : palette.fieldStroke))
+                    .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(searching ? Color.accentColor : Color(nsColor: .separatorColor)))
                 }.padding(14)
                 Divider()
                 HStack(spacing: 10) {
@@ -80,7 +86,7 @@ struct DiagnosticLogView: View {
                     Spacer()
                 }
                 .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                .padding(.horizontal, 14).padding(.vertical, 7).background(palette.fieldFill)
+                .padding(.horizontal, 14).padding(.vertical, 7).background(Color(nsColor: .controlBackgroundColor))
                 Divider()
                 if rows.isEmpty {
                     VStack(spacing: 7) {
@@ -106,13 +112,13 @@ struct DiagnosticLogView: View {
                 Divider()
                 HStack(spacing: 10) {
                     Button { revision += 1 } label: { Image(systemName: "arrow.clockwise") }
-                        .modifier(SettingsButtonStyle(prominent: false))
+                        .buttonStyle(.bordered)
                         .help("刷新").accessibilityLabel("刷新").keyboardShortcut("r")
                     Button { revealInFinder() } label: { Image(systemName: "folder") }
-                        .modifier(SettingsButtonStyle(prominent: false))
+                        .buttonStyle(.bordered)
                         .help("在 Finder 中显示").accessibilityLabel("在 Finder 中显示")
                     Button { confirmClear = true } label: { Image(systemName: "trash") }
-                        .modifier(SettingsButtonStyle(prominent: false))
+                        .buttonStyle(.bordered)
                         .help("清空日志").accessibilityLabel("清空日志").disabled(entries.isEmpty)
                     Spacer(minLength: 2)
                     Text(status.isEmpty ? "仅本机 · 512 KB 轮转" : status)
@@ -123,12 +129,13 @@ struct DiagnosticLogView: View {
                         status = board.setString(LogEntry.copyText(rows), forType: .string) ? "已复制筛选结果" : "复制失败"
                     } label: {
                         Label("复制筛选结果", systemImage: "doc.on.doc")
-                    }.modifier(SettingsButtonStyle(prominent: true)).disabled(rows.isEmpty)
+                    }.buttonStyle(.borderedProminent).disabled(rows.isEmpty)
                         .help("仅复制当前显示的日志")
                 }.padding(12)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 21, style: .continuous))
-            .settingsSurface()
+            .background(Color(nsColor: .textBackgroundColor))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(nsColor: .separatorColor)))
         }
         .onChange(of: level) { _, _ in status = "" }
         .onChange(of: query) { _, _ in status = "" }
@@ -160,14 +167,16 @@ struct DiagnosticLogView: View {
     }
 
     private func logRow(_ row: LogEntry) -> some View {
-        let tint = palette.logTint(row.level)
+        let tint = logTint(row.level)
         return HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(verbatim: row.time).font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.secondary).frame(width: 83, alignment: .leading)
                 .help(String(row.line.prefix(23)))
-            Text(row.level.title).font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(tint).frame(width: 62, height: 20)
-                .background(tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
+            HStack(spacing: 4) {
+                Circle().fill(tint).frame(width: 7, height: 7)
+                Text(row.level.title).font(.caption.weight(.medium))
+            }
+            .frame(width: 62, height: 20)
             entryDetail(row)
                 .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
@@ -181,7 +190,7 @@ struct DiagnosticLogView: View {
                 HStack(spacing: 8) {
                     Text(verbatim: event.operation).font(.system(size: 12, weight: .semibold, design: .monospaced))
                     Spacer(minLength: 0)
-                    Text(event.resultTitle).foregroundStyle(palette.logTint(row.level))
+                    Text(event.resultTitle).fontWeight(.medium)
                     Text(verbatim: "\(event.ms) ms").monospacedDigit().foregroundStyle(.secondary)
                 }
                 .font(.callout)
