@@ -261,7 +261,7 @@ struct PasteModuleView: View {
             Image(systemName: title == TextTemplate.ungroupedTitle ? "tray" : "folder.fill")
                 .font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(theme.tertiaryText)
-            Text(title)
+            Text(verbatim: title == TextTemplate.ungroupedTitle ? L10n.t(title) : title)
                 .font(.system(size: 10.5, weight: .semibold, design: theme.fontDesign))
                 .foregroundStyle(theme.secondaryText)
                 .lineLimit(1)

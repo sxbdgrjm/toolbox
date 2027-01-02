@@ -335,10 +335,13 @@ struct TagChip: View {
     let text: String
     let theme: ThemeTokens
     var tint: Color?
+    /// 用户自定义标签（如快捷方式分组）原样显示，不参与 UI 文案翻译。
+    var verbatim: Bool = false
 
     var body: some View {
         let color = tint ?? theme.accent
-        Text(text)
+        let label = verbatim ? Text(verbatim: text) : Text(text)
+        label
             .font(.system(size: 9.5, weight: .semibold, design: theme.fontDesign))
             .foregroundStyle(color)
             .padding(.horizontal, 7)

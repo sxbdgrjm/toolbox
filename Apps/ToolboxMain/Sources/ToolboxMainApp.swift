@@ -1093,7 +1093,7 @@ struct SettingsView: View {
                                 SettingsIconTile(symbol: plugin.manifest.displayIcon, tint: Color(hexValue: plugin.manifest.displayTintHex))
 
                                 VStack(alignment: .leading, spacing: 1) {
-                                    Text(plugin.manifest.name)
+                                    Text(verbatim: plugin.manifest.name)
                                         .font(.body)
                                     Text("v\(plugin.manifest.version) · \(plugin.manifest.permissionSummary)")
                                         .font(.system(size: 9.5))

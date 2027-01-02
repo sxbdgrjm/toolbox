@@ -388,7 +388,7 @@ struct ExpandedView: View {
                     Text(verbatim: native?.title ?? page?.title ?? plugin.manifest.name)
                         .font(.system(size: 14, weight: .semibold, design: theme.fontDesign))
                         .foregroundStyle(theme.primaryText)
-                    Text(native != nil ? L10n.format("原生模块 · %@", plugin.manifest.name) : (page == nil ? L10n.format("插件 · v%@", plugin.manifest.version) : L10n.format("模块 · %@", plugin.manifest.name)))
+                    Text(verbatim: native != nil ? L10n.format("原生模块 · %@", plugin.manifest.name) : (page == nil ? L10n.format("插件 · v%@", plugin.manifest.version) : L10n.format("模块 · %@", plugin.manifest.name)))
                         .font(.system(size: 10, design: theme.fontDesign))
                         .foregroundStyle(theme.secondaryText)
                         .lineLimit(1)

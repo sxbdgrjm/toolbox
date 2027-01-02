@@ -572,6 +572,12 @@ struct AIChatView: View {
         providerID = AIConfig.providerID
     }
 
+    /// 对话标题：用户/模型生成的内容原样显示；仅有内置默认标题参与本地化。
+    private func displayConversationTitle(_ title: String?) -> String {
+        guard let title, !title.isEmpty else { return L10n.t("对话") }
+        return title == "新对话" ? L10n.t(title) : title
+    }
+
     // MARK: 头部
 
     private var header: some View {
@@ -585,12 +591,12 @@ struct AIChatView: View {
                     Button {
                         store.select(conversation.id)
                     } label: {
-                        Text(conversation.title)
+                        Text(verbatim: displayConversationTitle(conversation.title))
                     }
                 }
             } label: {
                 HStack(spacing: 4) {
-                    Text(store.active?.title ?? "对话")
+                    Text(verbatim: displayConversationTitle(store.active?.title))
                         .font(.system(size: 10.5, design: theme.fontDesign))
                         .foregroundStyle(theme.secondaryText)
                         .lineLimit(1)
@@ -1587,7 +1593,7 @@ private struct AssistantBubble: View {
             .help(L10n.t(reasoningExpanded ? "收起思考过程" : "展开思考过程"))
 
             if reasoningExpanded {
-                Text(reasoningText)
+                Text(verbatim: reasoningText)
                     .font(.system(size: 10, design: theme.fontDesign))
                     .foregroundStyle(theme.secondaryText)
                     .lineSpacing(1.5)

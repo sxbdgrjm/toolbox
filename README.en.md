@@ -21,8 +21,8 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 
 > Toolbox keeps templates, launcher entries, timers, alarms and chat history on your Mac. AI conversations and web search are sent only to the provider you configure, and only when you press Send.
 
-- **Current version**: **v4.1.0** (2026-12-26, stable release) · **Beta channel**: **v4.2.0-beta.10** (2027-01-02, Pre-release)
-- **Version channels**: stable `vx.y.z`; beta `vx.y.z-beta.xx` (`xx` is a two-digit sequence from `01` to `99`, e.g. `v4.2.0-beta.10`)
+- **Current version**: **v4.2.0** (2027-01-02, stable release)
+- **Version channels**: stable `vx.y.z`; beta `vx.y.z-beta.xx` (`xx` is a two-digit sequence from `01` to `99`, e.g. `v4.3.0-beta.01`)
 - **UI languages**: Simplified Chinese / English (Settings → General → Language; restart to apply)
 - **Tech stack**: Swift / SwiftUI / AppKit · macOS 14+ · Apple Silicon (arm64) · two processes (settings host + `LSUIElement` Agent)
 - **License**: [MIT](LICENSE) · **Changelog (Chinese)**: [CHANGELOG.md](CHANGELOG.md)
@@ -33,19 +33,21 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 
 ## Download
 
-**[Download the latest v4.1.0 release on GitHub](https://github.com/sxbdgrjm/toolbox/releases/latest)**
+**[Download the latest v4.2.0 release on GitHub](https://github.com/sxbdgrjm/toolbox/releases/latest)**
 
 | File | Purpose |
 |---|---|
-| `Toolbox-4.1.0-macOS-arm64.zip` | First install: unzip and move `Toolbox.app` to Applications |
-| `Toolbox-4.1.0.toolboxupdate.zip` | Update package: Settings → Version Management → Import update package |
+| `Toolbox-4.2.0-macOS-arm64.zip` | First install: unzip and move `Toolbox.app` to Applications |
+| `Toolbox-4.2.0.toolboxupdate.zip` | Update package: in-app or manual update from v4.1.0 and all v4.2.0 betas |
 | `SHA256SUMS.txt` | SHA-256 checksums |
 
 **Requirements**: macOS 14 or later, Apple Silicon (arm64). The build is ad-hoc signed and not notarized. If Gatekeeper blocks the first launch, right-click `Toolbox.app` → **Open**, or use System Settings → Privacy & Security → **Open Anyway**.
 
-### Beta channel (v4.2.0-beta.10)
+### Beta channel (v4.2.0-beta.10, archived)
 
-**[View Beta v4.2.0-beta.10 on GitHub (Pre-release)](https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.10)**
+> **v4.2.0 stable is released**: users on Beta 1–10 can update in-app to 4.2.0 (a stable release outranks betas of the same core version). The beta assets below remain for history.
+
+**[View Beta v4.2.0-beta.10 on GitHub (Pre-release, archived)](https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.10)**
 
 | File | Purpose |
 |---|---|
@@ -61,6 +63,15 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 > Before the first auto-paste, enable **ToolboxAgent.app** (not `Toolbox.app`) in System Settings → Privacy & Security → Accessibility. Since v4.0.4 the helper uses a fixed `identifier "local.toolbox.agent"` designated requirement; if permission was broken, use Settings → General → Accessibility → **Repair permission…**.
 
 > **Ad-hoc signing boundary**: without an Apple Developer certificate, the main app / helper and XPC listener can only verify `identifier "local.toolbox.main"` / `"local.toolbox.agent"` (C25-06). Any locally ad-hoc-signed program with the same bundle ID can satisfy this requirement; only install releases from this project's GitHub Releases. For stronger isolation, use a fixed signing certificate or add audit-token / PID checks to local IPC.
+
+### What's new in v4.2.0
+
+- **Settings**: eight categories following the system light/dark appearance; drag-to-reorder home modules, pinning, custom icon colors and layout reset; a new app icon.
+- **Text Snippets**: optional date, time, clipboard and named fill-in variables; copying keeps the original text, clipboard access asks for confirmation and fill-in values are not saved.
+- **Calculator**: standard/scientific/unit conversion modes and 50 recent calculations. **Floating badge**: scroll to select, click to open, right-click for more, and optional auto-hide at screen edges.
+- **Diagnostic Logs**: filter, search, copy and clear; detailed diagnostics stay off by default with privacy filtering, secret redaction, background serial writes and hidden raw legacy lines.
+- **Updates and English**: beta channel, Release Atom fallback when the GitHub API is rate-limited, visible update-check alerts; localized settings, alarms, plugin runner, updates and error messages. User input, templates, chats and plugin content are shown verbatim, while built-in search matches English module and command names.
+- SelfTest: 18 settings previews each in Chinese and English; 60 Agent checks pass in both languages. See [CHANGELOG.md](CHANGELOG.md) for details.
 
 ### What's new in v4.2.0-beta.10
 

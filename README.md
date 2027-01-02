@@ -24,8 +24,8 @@
 
 > **AI 生成声明**：本项目代码、文档、脚本与预览图主要由 AI 编程助手（DeepSeek）生成/辅助编写，经作者审阅、测试与修改。详见 [AI-DISCLOSURE.md](AI-DISCLOSURE.md)；第三方组件与素材见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-- **当前版本**：**v4.1.0**（2026-12-26 正式版） · **Beta 测试版**：**v4.2.0-beta.10**（2027-01-02 Pre-release）
-- **版本通道**：正式版 `vx.y.z`；测试版 `vx.y.z-beta.xx`（`xx` 为 `01`–`99` 两位序号，如 `v4.2.0-beta.10`）
+- **当前版本**：**v4.2.0**（2027-01-02 正式版）
+- **版本通道**：正式版 `vx.y.z`；测试版 `vx.y.z-beta.xx`（`xx` 为 `01`–`99` 两位序号，如 `v4.3.0-beta.01`）
 - **技术栈**：Swift / SwiftUI / AppKit · 部署目标 macOS 14+ · 双进程（设置主 App + LSUIElement Agent）
 - **主题**：扁平化 / 毛玻璃 / 自定义；展开态为**正方形**，边长 360–640（默认 428），不透明度、圆角可调
 - **界面语言**：简体中文 / English（设置 → 通用 → 语言，重启后生效）
@@ -35,19 +35,21 @@
 
 ## 下载
 
-**[→ 下载最新版 v4.1.0（GitHub Releases）](https://github.com/sxbdgrjm/toolbox/releases/latest)**
+**[→ 下载最新版 v4.2.0（GitHub Releases）](https://github.com/sxbdgrjm/toolbox/releases/latest)**
 
 | 文件 | 用途 |
 |---|---|
-| `Toolbox-4.1.0-macOS-arm64.zip` | 首次安装：解压后把 `Toolbox.app` 拖进「应用程序」 |
-| `Toolbox-4.1.0.toolboxupdate.zip` | 旧版升级：设置 → 版本管理 → 导入升级包 |
+| `Toolbox-4.2.0-macOS-arm64.zip` | 首次安装：解压后把 `Toolbox.app` 拖进「应用程序」 |
+| `Toolbox-4.2.0.toolboxupdate.zip` | 旧版升级：支持从 v4.1.0 及 v4.2.0 各 Beta 在应用内更新或手动导入 |
 | `SHA256SUMS.txt` | 两个 zip 的 SHA-256 校验值 |
 
 **系统要求**：macOS 14 或更高 · Apple Silicon（arm64）。当前为 ad-hoc 签名、未公证；从互联网下载后首次打开如被 Gatekeeper 拦截，请右键 `Toolbox.app` →「打开」，或到「系统设置 → 隐私与安全性」点「仍要打开」。
 
-### Beta 测试版（v4.2.0-beta.10）
+### 历史 Beta 测试版（v4.2.0-beta.10）
 
-**[→ 查看 Beta v4.2.0-beta.10（GitHub Pre-release）](https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.10)**
+> **v4.2.0 正式版已发布**：Beta 1～10 用户可在应用内升级到 4.2.0（同核心正式版优先于 Beta）；以下 Beta 资产保留作历史记录。
+
+**[→ 查看 Beta v4.2.0-beta.10（GitHub Pre-release，已归档）](https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.10)**
 
 | 文件 | 用途 |
 |---|---|
@@ -63,6 +65,16 @@
 > 首次使用自动粘贴前，请在「系统设置 → 隐私与安全性 → 辅助功能」中开启 **ToolboxAgent.app**（不是 Toolbox.app）。v4.0.4 起 helper 使用固定 `identifier "local.toolbox.agent"` 签名规则；如授权曾经失效，请用 设置 → 通用 → 辅助功能 →「修复授权…」。
 
 > **ad-hoc 签名边界**：当前没有 Apple Developer 证书，主 App / helper 和 XPC 监听端只能校验 `identifier "local.toolbox.main"` / `"local.toolbox.agent"`（C25-06）。本机任何 ad-hoc 签名且 bundle id 相同的程序都可能满足该要求；请只从本项目 GitHub Release 获取 App。需要更强隔离时，应使用固定签名证书，或在本地 IPC 叠加 audit token / PID 校验。
+
+### v4.2.0 正式版更新
+
+- **设置**：八个分类、跟随系统浅色/深色外观；首页布局可拖动内置模块、置顶、自定义图标颜色与恢复默认布局；新应用图标。
+- **文本模板**：支持日期、时间、剪贴板与命名填空；复制保留原文，剪贴板内容需确认且不保存填空。
+- **计算器**：标准/科学/单位换算/最近 50 条历史。
+- **悬浮球**：滚轮选模块、点击打开、右键直达，支持左右贴边自动隐藏。
+- **诊断日志**：可筛选、搜索、复制、清空；详细诊断默认关闭，提供隐私过滤、密钥脱敏、后台串行写入与异常行原文隐藏。
+- **更新与英文**：GitHub Beta 通道与 Release Atom 限流兜底；更新/回滚/插件/闹钟/设置支持中英文；用户输入、模板、对话、插件内容保持原样，英文界面搜索支持内置模块英文名。
+- 自检：主 App 中英文各 18 张设置预览通过；Agent 自检 60 项（中英文均通过）。逐项记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ### v4.2.0-beta.10 测试版更新
 
@@ -313,17 +325,18 @@ MyPlugin.zip
 | v4.0.7 | 界面中英双语（设置 → 通用 → 语言）；英文 GitHub 介绍页 README.en.md | 已发布 |
 | v4.0.8 | 修复应用内升级后主设置页英文、悬浮面板仍中文；升级包补齐 helper 的 en.lproj | 已发布 |
 | v4.0.9 | 加快悬浮球展开/收起动画（展开 0.42s → 0.24s） | 已发布 |
-| v4.1.0 | 正式版：审计修复与安全加固（更新事务/回滚、插件隔离、闹钟/AI/导出、构建安装与 35 项自检） | **当前正式版·已发布** |
-| v4.2.0-beta.01 | 首个 Beta：Beta 更新通道、`vx.y.z-beta.xx` 版本规则、设置页 Beta 开关与 36 项自检 | Pre-release |
-| v4.2.0-beta.02 | 诊断日志功能、日志查看窗口与设置页入口；37 项自检 | 上一测试版·Pre-release |
-| v4.2.0-beta.03 | 修复 Beta 2 报告 5 项和候选版复查 9 项，44 项自检 | Pre-release |
-| v4.2.0-beta.04 | 新设置与图标；首页布局、模板动态变量、计算器科学/换算/历史、悬浮球增强；51 项自检 | 上一测试版·Pre-release |
-| v4.2.0-beta.05 | 检查更新失败弹窗提示；API 限流时用 Release Atom 兜底确认最新版；52 项自检 | 上一测试版·Pre-release |
-| v4.2.0-beta.06 | 详细诊断、隐私过滤、设置侧栏与内嵌日志页；55 项自检 | 已发布 |
-| v4.2.0-beta.07 | Liquid Glass 设置窗口、英文状态提示修复与安装备份目录调整 | 已发布 |
-| v4.2.0-beta.10 | 悬浮窗英文提示、插件与更新错误本地化、密钥脱敏 | **当前测试版·Pre-release** |
-| v4.2.0-beta.09 | 英文设置提示、后台诊断、隐私过滤和插件 HTTP 超时修复 | Pre-release |
-| v4.2.0-beta.08 | 恢复 macOS 系统设置样式，适配浅色、深色和小窗口 | Pre-release |
+| v4.1.0 | 正式版：审计修复与安全加固（更新事务/回滚、插件隔离、闹钟/AI/导出、构建安装与 35 项自检） | 已发布 |
+| v4.2.0-beta.01 | 首个 Beta：Beta 更新通道、`vx.y.z-beta.xx` 版本规则、设置页 Beta 开关与 36 项自检 | Pre-release（历史） |
+| v4.2.0-beta.02 | 诊断日志功能、日志查看窗口与设置页入口；37 项自检 | Pre-release（历史） |
+| v4.2.0-beta.03 | 修复 Beta 2 报告 5 项和候选版复查 9 项，44 项自检 | Pre-release（历史） |
+| v4.2.0-beta.04 | 新设置与图标；首页布局、模板动态变量、计算器科学/换算/历史、悬浮球增强；51 项自检 | Pre-release（历史） |
+| v4.2.0-beta.05 | 检查更新失败弹窗提示；API 限流时用 Release Atom 兜底确认最新版；52 项自检 | Pre-release（历史） |
+| v4.2.0-beta.06 | 详细诊断、隐私过滤、设置侧栏与内嵌日志页；55 项自检 | Pre-release（历史） |
+| v4.2.0-beta.07 | Liquid Glass 设置窗口、英文状态提示修复与安装备份目录调整 | Pre-release（历史） |
+| v4.2.0-beta.08 | 恢复 macOS 系统设置样式，适配浅色、深色和小窗口 | Pre-release（历史） |
+| v4.2.0-beta.09 | 英文设置提示、后台诊断、隐私过滤和插件 HTTP 超时修复 | Pre-release（历史） |
+| v4.2.0-beta.10 | 悬浮窗英文提示、插件与更新错误本地化、密钥脱敏 | Pre-release（历史） |
+| v4.2.0 | 正式版：新设置与图标、首页布局、模板变量、计算器、悬浮球、详细诊断与完整英文提示；60 项自检 | **当前正式版·已发布** |
 | v4.x | 后续小更新（同 major，可回滚） | 规划中 |
 | v5.0.0 | 下一个大版本（安装后不可回滚） | 规划中 |
 

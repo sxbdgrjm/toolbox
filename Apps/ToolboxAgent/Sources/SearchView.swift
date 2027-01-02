@@ -19,6 +19,15 @@ struct SearchView: View {
     private let templateTint = Color(hex: 0xF0568C)
     private let launcherTint = Color(hex: 0x2BB3D6)
 
+    /// 搜索同时匹配原文与本地化显示文案：英文界面可按英文名找到内置模块/命令，中文原文仍可搜到。
+    static func searchMatches(_ text: String, query: String) -> Bool {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !term.isEmpty else { return true }
+        if text.lowercased().contains(term) { return true }
+        let translated = L10n.t(text).lowercased()
+        return translated != text.lowercased() && translated.contains(term)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             searchField
@@ -141,11 +150,11 @@ struct SearchView: View {
                 IconTile(symbol: result.symbol, tint: result.tint, theme: theme, size: 24)
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(result.title)
+                    Text(verbatim: result.title)
                         .font(.system(size: 11.5, weight: .semibold, design: theme.fontDesign))
                         .foregroundStyle(theme.primaryText)
                         .lineLimit(1)
-                    Text(result.subtitle)
+                    Text(verbatim: result.subtitle)
                         .font(.system(size: 9.5, design: theme.fontDesign))
                         .foregroundStyle(theme.secondaryText)
                         .lineLimit(1)
@@ -153,7 +162,7 @@ struct SearchView: View {
 
                 Spacer(minLength: 6)
 
-                Text(result.hint)
+                Text(verbatim: result.hint)
                     .font(.system(size: 8.5, weight: .medium, design: .monospaced))
                     .foregroundStyle(theme.tertiaryText)
             }
@@ -249,7 +258,7 @@ struct SearchView: View {
         let query = model.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
         func matches(_ text: String) -> Bool {
-            query.isEmpty || text.lowercased().contains(query)
+            Self.searchMatches(text, query: query)
         }
 
         var items: [SearchResult] = []
@@ -260,11 +269,11 @@ struct SearchView: View {
             items.append(
                 SearchResult(
                     id: "module-\(module.rawValue)",
-                    title: module.title,
-                    subtitle: module.homeSubtitle,
+                    title: L10n.t(module.title),
+                    subtitle: L10n.t(module.homeSubtitle),
                     symbol: module.symbol,
                     tint: model.home.tint(module),
-                    hint: "进入",
+                    hint: L10n.t("进入"),
                     action: .module(module)
                 )
             )
@@ -282,7 +291,7 @@ struct SearchView: View {
                     subtitle: String(preview.prefix(60)),
                     symbol: "doc.text.fill",
                     tint: templateTint,
-                    hint: "粘贴",
+                    hint: L10n.t("粘贴"),
                     action: .template(template)
                 )
             )
@@ -297,7 +306,7 @@ struct SearchView: View {
                     subtitle: entry.target,
                     symbol: entry.target.hasPrefix("/") ? "folder.fill" : "globe",
                     tint: launcherTint,
-                    hint: "打开",
+                    hint: L10n.t("打开"),
                     action: .launcher(entry)
                 )
             )
@@ -310,10 +319,10 @@ struct SearchView: View {
                     SearchResult(
                         id: "plugin-\(plugin.id)",
                         title: plugin.manifest.name,
-                        subtitle: plugin.manifest.description ?? "插件",
+                        subtitle: plugin.manifest.description ?? L10n.t("插件"),
                         symbol: plugin.manifest.displayIcon,
                         tint: Color(hexValue: plugin.manifest.displayTintHex),
-                        hint: "打开",
+                        hint: L10n.t("打开"),
                         action: .plugin(pluginID: plugin.id, pageID: nil)
                     )
                 )
@@ -328,10 +337,10 @@ struct SearchView: View {
                     SearchResult(
                         id: "plugin-\(plugin.id)-page-\(page.id)",
                         title: "\(plugin.manifest.name) · \(page.title)",
-                        subtitle: page.subtitle ?? "插件模块",
+                        subtitle: page.subtitle ?? L10n.t("插件模块"),
                         symbol: page.icon ?? plugin.manifest.displayIcon,
                         tint: Color(hexValue: page.tint ?? plugin.manifest.displayTintHex),
-                        hint: "打开",
+                        hint: L10n.t("打开"),
                         action: .plugin(pluginID: plugin.id, pageID: page.id)
                     )
                 )
@@ -344,10 +353,10 @@ struct SearchView: View {
                     SearchResult(
                         id: "plugin-\(plugin.id)-native-\(native.id)",
                         title: "\(plugin.manifest.name) · \(native.title)",
-                        subtitle: native.subtitle ?? "原生模块",
+                        subtitle: native.subtitle ?? L10n.t("原生模块"),
                         symbol: native.icon ?? plugin.manifest.displayIcon,
                         tint: Color(hexValue: native.tint ?? plugin.manifest.displayTintHex),
-                        hint: "打开",
+                        hint: L10n.t("打开"),
                         action: .nativePage(plugin.id, native.id)
                     )
                 )
@@ -375,11 +384,11 @@ struct SearchView: View {
                             id: actionResultID(pluginID: plugin.id, pageID: group.pageID, actionID: action.id),
                             title: title,
                             subtitle: group.pageID == nil
-                                ? "打开插件（不会自动执行）"
-                                : "打开插件页面（不会自动执行）",
+                                ? L10n.t("打开插件（不会自动执行）")
+                                : L10n.t("打开插件页面（不会自动执行）"),
                             symbol: action.systemImage ?? plugin.manifest.displayIcon,
                             tint: Color(hexValue: plugin.manifest.displayTintHex),
-                            hint: "打开",
+                            hint: L10n.t("打开"),
                             action: .plugin(pluginID: plugin.id, pageID: group.pageID)
                         )
                     )
@@ -396,11 +405,11 @@ struct SearchView: View {
             items.append(
                 SearchResult(
                     id: "action-\(item.0)",
-                    title: item.0,
-                    subtitle: item.1,
+                    title: L10n.t(item.0),
+                    subtitle: L10n.t(item.1),
                     symbol: item.2,
                     tint: theme.accent,
-                    hint: "执行",
+                    hint: L10n.t("执行"),
                     action: item.3
                 )
             )

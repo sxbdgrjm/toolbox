@@ -783,7 +783,7 @@ struct LauncherView: View {
             Image(systemName: title == LauncherEntry.ungroupedTitle ? "tray" : "folder.fill")
                 .font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(theme.tertiaryText)
-            Text(title)
+            Text(verbatim: title == LauncherEntry.ungroupedTitle ? L10n.t(title) : title)
                 .font(.system(size: 10.5, weight: .semibold, design: theme.fontDesign))
                 .foregroundStyle(theme.secondaryText)
                 .lineLimit(1)
@@ -923,16 +923,16 @@ private struct LauncherRowView: View {
 
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 5) {
-                    Text(entry.name)
+                    Text(verbatim: entry.name)
                         .font(.system(size: 12, weight: .medium, design: theme.fontDesign))
                         .foregroundStyle(theme.primaryText)
                         .lineLimit(1)
 
                     if let group = LauncherEntry.normalizedGroup(entry.group) {
-                        TagChip(text: group, theme: theme, tint: tint)
+                        TagChip(text: group, theme: theme, tint: tint, verbatim: true)
                     }
                 }
-                Text(entry.target)
+                Text(verbatim: entry.target)
                     .font(.system(size: 9.5, design: .monospaced))
                     .foregroundStyle(theme.tertiaryText)
                     .lineLimit(1)

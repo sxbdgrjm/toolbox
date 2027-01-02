@@ -3844,12 +3844,18 @@ enum SelfTest {
             "运行或暂停中不能改总时长，先重置", "内容为空，未保存", "仅 DeepSeek 官方地址支持联网搜索",
             "快捷方式数据文件异常，已回退为默认站点；未找到可恢复的原文件。"
         ]
+        // 英文界面搜索内置模块/命令时要能按英文名命中，同时原文查询仍可用。
+        let searchOK = SearchView.searchMatches("计算器", query: "calculator") == english
+            && SearchView.searchMatches("切换主题", query: "theme") == english
+            && SearchView.searchMatches("我的计算器", query: "计算器")
+            && SearchView.searchMatches("我的模板", query: "")
         let valid = keys.allSatisfy { (L10n.t($0) != $0) == english }
             && messages.allSatisfy { ($0.range(of: #"\p{Han}"#, options: .regularExpression) == nil) == english }
             && messages[5].contains("demo%7") && messages[6].contains("429")
             && messages[8] == (english ? "Mon Thu" : "周一 周四")
             && messages[9] == (english ? "Countdown 05:09" : "倒计时 05:09")
-        print("[selftest] agent localization \(L10n.effectiveLanguage.rawValue) -> \(valid ? "OK" : "FAILED")")
+            && searchOK
+        print("[selftest] agent localization \(L10n.effectiveLanguage.rawValue) -> \(valid ? "OK" : "FAILED") (search=\(searchOK))")
         return valid
     }
 
