@@ -27,11 +27,11 @@ enum PluginPackageError: LocalizedError {
         case .notAZip: return "不是有效的 zip 包"
         case .tooLarge: return "插件包过大（上限 50MB / 解压 100MB）"
         case .tooManyEntries: return "插件包文件数超过 2000"
-        case .unsafePath(let path): return "插件包含不安全路径：\(path)"
+        case .unsafePath(let path): return L10n.format("插件包含不安全路径：%@", path)
         case .missingManifest: return "插件包根目录缺少 plugin.json"
-        case .missingNative(let path): return "插件包缺少原生 dylib：\(path)"
-        case .unzipFailed(let message): return "解压失败：\(message)"
-        case .symlinkFound(let path): return "插件包包含符号链接：\(path)"
+        case .missingNative(let path): return L10n.format("插件包缺少原生 dylib：%@", path)
+        case .unzipFailed(let message): return L10n.format("解压失败：%@", L10n.t(message))
+        case .symlinkFound(let path): return L10n.format("插件包包含符号链接：%@", path)
         }
     }
 }

@@ -42,7 +42,24 @@ enum MainPreview {
                 "已回滚到 v%@，重启失败；请手动退出后重新打开", "已回滚到 v%@，重启后生效",
                 "核心文件 %lld", "插件 %lld", "移除插件 %lld", "数据迁移 %lld", "退出码",
             ]
-            guard required.allSatisfy({ L10n.t($0) != $0 }),
+            let transfer = DataTransferStatus()
+            transfer.begin(requestID: "active", isImport: true)
+            transfer.completeFromBridge(requestID: "stale", ok: true, message: "")
+            guard transfer.isBusy, transfer.message == "Importing…" else { return false }
+            transfer.completeFromBridge(requestID: "active", ok: false, message: "与悬浮窗的连接中断")
+            guard L10n.t(CustomFontChoice.rounded.displayName) == "Rounded",
+                  L10n.t("圆角") == "Corner Radius",
+                  transfer.isError, !transfer.isBusy,
+                  transfer.message == L10n.t("与悬浮窗的连接中断"),
+                  L10n.format("导入插件「%@」？", "Demo") == "Import “Demo”?",
+                  L10n.format("已导入，但安装脚本失败（退出码 %lld）", 7).contains("exit code 7") else { return false }
+            let statusKeys = [
+                "已应用预设：%@", "重置失败：%@", "已导出：%@", "已删除：%@", "已开启完全信任：%@",
+                "本次新增权限：%@", "与悬浮窗的连接中断", "正在导出…", "旧版或不完整的日志，已隐藏原文",
+                "导入完成：模板 %lld、快捷方式 %lld、闹钟 %lld、AI 对话 %lld",
+            ]
+            guard statusKeys.allSatisfy({ L10n.t($0) != $0 }),
+                  required.allSatisfy({ L10n.t($0) != $0 }),
                   updateKeys.allSatisfy({ L10n.t($0) != $0 }) else {
                 print("[preview] missing English settings translation")
                 return false

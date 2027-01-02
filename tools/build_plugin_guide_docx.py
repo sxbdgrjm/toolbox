@@ -205,7 +205,7 @@ def main():
 
     meta = doc.add_paragraph()
     meta.paragraph_format.space_after = Pt(14)
-    set_run(meta.add_run("第 2.3 版　2027 年 1 月 2 日　更新至 Toolbox v4.2.0-beta.08"), size=9.5, color=MUTED)
+    set_run(meta.add_run("第 2.4 版　2027 年 1 月 2 日　更新至 Toolbox v4.2.0-beta.09"), size=9.5, color=MUTED)
 
     rule = doc.add_paragraph()
     rule.paragraph_format.space_after = Pt(12)

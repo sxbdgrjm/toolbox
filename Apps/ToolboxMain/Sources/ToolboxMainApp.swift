@@ -51,6 +51,7 @@ final class MainAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        defer { AppLog.shared.flush() }
         AppLog.info("App", "主程序退出")
     }
 
@@ -192,7 +193,7 @@ final class LaunchAtLoginStatusTracker: ObservableObject {
         guard let defaults else { return "" }
         let actual = defaults.string(forKey: "launchAtLogin.actual") ?? ""
         let error = defaults.string(forKey: "launchAtLogin.error") ?? ""
-        if !error.isEmpty { return L10n.format("系统登录项操作失败：%@", error) }
+        if !error.isEmpty { return L10n.format("系统登录项操作失败：%@", L10n.t(error)) }
         switch actual {
         case "enabled": return "系统登录项：已生效"
         case "requiresApproval": return "系统登录项：等待在 系统设置 → 通用 → 登录项 中批准"
@@ -294,7 +295,7 @@ enum DataTransferBridge {
             conn.interruptionHandler = { finish(false, "与悬浮窗的连接中断") }
             connection = conn
             let proxy = conn.remoteObjectProxyWithErrorHandler { error in
-                finish(false, "连接悬浮窗失败：\(error.localizedDescription)")
+                finish(false, L10n.format("连接悬浮窗失败：%@", L10n.t(error.localizedDescription)))
             }
             guard let service = proxy as? ToolboxDataTransferXPCProtocol else {
                 finish(false, "悬浮窗 XPC 接口不匹配")
@@ -349,12 +350,12 @@ final class DataTransferStatus: ObservableObject {
         timeoutWorkItem?.cancel()
     }
 
-    func begin(requestID: String, label: String) {
+    func begin(requestID: String, isImport: Bool) {
         guard !isBusy else { return }
         activeRequestID = requestID
         isBusy = true
         isError = false
-        message = "正在\(label)…"
+        message = L10n.t(isImport ? "正在导入…" : "正在导出…")
         timeoutWorkItem?.cancel()
         let item = DispatchWorkItem { [weak self] in
             guard let self, self.isBusy else { return }
@@ -379,7 +380,7 @@ final class DataTransferStatus: ObservableObject {
         activeRequestID = nil
         isBusy = false
         isError = !ok
-        self.message = message
+        self.message = L10n.t(message)
         timeoutWorkItem?.cancel()
         timeoutWorkItem = nil
     }
@@ -735,6 +736,7 @@ struct SettingsView: View {
                         ) {
                             customConfig = preset.config
                             persistCustom()
+                            statusText = L10n.format("已应用预设：%@", L10n.t(preset.name))
                         }
                     }
                     Spacer(minLength: 0)
@@ -1160,15 +1162,15 @@ struct SettingsView: View {
                                 Button("删除") {
                                     let alert = NSAlert()
                                     alert.messageText = "删除加载失败的插件？"
-                                    alert.informativeText = "将删除目录「\(name)」及其中可能存在的 values.json、output 等数据，无法恢复。"
+                                    alert.informativeText = L10n.format("将删除目录「%@」及其中可能存在的 values.json、output 等数据，无法恢复。", name)
                                     alert.addButton(withTitle: "删除")
                                     alert.addButton(withTitle: "取消")
                                     guard alert.runModal() == .alertFirstButtonReturn else { return }
                                     do {
                                         try pluginStore.uninstallFailed(directoryName: name)
-                                        pluginStatus = "已删除加载失败的插件：\(name)"
+                                        pluginStatus = L10n.format("已删除加载失败的插件：%@", name)
                                     } catch {
-                                        pluginStatus = "删除失败：\(error.localizedDescription)"
+                                        pluginStatus = L10n.format("删除失败：%@", L10n.t(error.localizedDescription))
                                     }
                                 }
                                 .font(.callout)
@@ -1216,13 +1218,13 @@ struct SettingsView: View {
                 defer { PluginPackage.cleanup(prepared) }
                 var extra = [
                     "类型：zip 插件包",
-                    "包内文件：\(prepared.fileCount) 个（\(ByteCountFormatter.string(fromByteCount: Int64(prepared.totalBytes), countStyle: .file))）",
+                    L10n.format("包内文件：%lld 个（%@）", prepared.fileCount, ByteCountFormatter.string(fromByteCount: Int64(prepared.totalBytes), countStyle: .file)),
                 ]
                 if let postInstall = prepared.manifest.postInstall {
-                    extra.append("安装脚本：\(postInstall)（仅在完全信任时执行）")
+                    extra.append(L10n.format("安装脚本：%@（仅在完全信任时执行）", postInstall))
                 }
                 if let native = prepared.manifest.native {
-                    extra.append("原生模块：\(native.modules.map(\.title).joined(separator: "、"))（dylib 会作为本机代码加载；插件崩溃会导致面板退出）")
+                    extra.append(L10n.format("原生模块：%@（dylib 会作为本机代码加载；插件崩溃会导致面板退出）", L10n.list(native.modules.map(\.title))))
                 }
                 guard let trusted = self.confirmPluginImport(prepared.manifest, extra: extra) else {
                     self.pluginStatus = ""
@@ -1237,10 +1239,10 @@ struct SettingsView: View {
                 if trusted, let postInstall = installed.postInstall {
                     self.runPostInstallScript(postInstall, pluginID: installed.id)
                 } else if !trusted, installed.postInstall != nil {
-                    self.pluginStatus += "；安装脚本未执行（需要完全信任）"
+                    self.pluginStatus += L10n.t("；安装脚本未执行（需要完全信任）")
                 }
             } catch {
-                self.pluginStatus = "导入失败：\(error.localizedDescription)"
+                self.pluginStatus = L10n.format("导入失败：%@", L10n.t(error.localizedDescription))
             }
         }
     }
@@ -1249,10 +1251,10 @@ struct SettingsView: View {
         if trusted {
             pluginStore.setTrusted(manifest.id, true)
         }
-        let trustNote = trusted ? "（完全信任已开启）" : ""
+        let trustNote = trusted ? L10n.t("（完全信任已开启）") : ""
         pluginStatus = pluginStore.isEnabled(manifest.id)
-            ? "已导入：\(manifest.name)\(trustNote)（保留原开关）"
-            : "已导入并停用：\(manifest.name)\(trustNote)，在列表里开启后生效"
+            ? L10n.format("已导入：%@%@（保留原开关）", manifest.name, trustNote)
+            : L10n.format("已导入并停用：%@%@，在列表里开启后生效", manifest.name, trustNote)
     }
 
     private func confirmPluginImport(_ manifest: PluginManifest, extra: [String]) -> Bool? {
@@ -1266,29 +1268,29 @@ struct SettingsView: View {
         let highRisk: Set<PluginPermission> = [.shell, .files, .network, .shortcuts, .native]
         let riskyPermissions = manifest.permissions.filter { highRisk.contains($0) }
         var details = [
-            "权限：\(manifest.permissionSummary)",
+            L10n.format("权限：%@", manifest.permissionSummary),
         ]
         if !allActions.isEmpty {
-            details.append("功能：\(allActions.map(\.title).joined(separator: "、"))")
+            details.append(L10n.format("功能：%@", L10n.list(allActions.map(\.title))))
         }
         if let native = manifest.native {
-            details.append("原生模块：\(native.modules.map(\.title).joined(separator: "、"))")
+            details.append(L10n.format("原生模块：%@", L10n.list(native.modules.map(\.title))))
         }
         if !extra.isEmpty { details.insert(contentsOf: extra, at: 0) }
         if !riskyPermissions.isEmpty {
-            details.append("⚠ 高危权限：\(riskyPermissions.map(\.displayName).joined(separator: "、"))")
+            details.append(L10n.format("⚠ 高危权限：%@", L10n.list(riskyPermissions.map { L10n.t($0.displayName) })))
         }
         if !addedPermissions.isEmpty {
-            details.append("本次新增权限：\(addedPermissions.map(\.displayName).joined(separator: "、"))")
+            details.append(L10n.format("本次新增权限：%@", L10n.list(addedPermissions.map { L10n.t($0.displayName) })))
         }
         if !hostInfo.hosts.isEmpty {
-            details.append("将访问：\(hostInfo.hosts.joined(separator: "、"))")
+            details.append(L10n.format("将访问：%@", L10n.list(hostInfo.hosts)))
         }
         if hostInfo.hasVariables {
             details.append("部分 http URL 含变量：实际域名由运行时字段决定，请确认字段来源。")
         }
         if !shortcuts.isEmpty {
-            details.append("将运行快捷指令：\(shortcuts.joined(separator: "、"))")
+            details.append(L10n.format("将运行快捷指令：%@", L10n.list(shortcuts)))
         }
         details.append(
             pluginStore.predictedEnabledAfterInstall(manifest)
@@ -1297,7 +1299,7 @@ struct SettingsView: View {
         )
 
         let trustCheckbox = NSButton(
-            checkboxWithTitle: "完全信任：放开文件路径 / 本机网络 / Shell 确认，并允许脚本修改宿主（高风险）",
+            checkboxWithTitle: L10n.t("完全信任：放开文件路径 / 本机网络 / Shell 确认，并允许脚本修改宿主（高风险）"),
             target: nil,
             action: nil
         )
@@ -1305,8 +1307,8 @@ struct SettingsView: View {
         trustCheckbox.sizeToFit()
 
         let alert = NSAlert()
-        alert.messageText = "导入插件「\(manifest.name)」？"
-        alert.informativeText = details.joined(separator: "\n")
+        alert.messageText = L10n.format("导入插件「%@」？", manifest.name)
+        alert.informativeText = details.map(L10n.t).joined(separator: "\n")
         alert.accessoryView = trustCheckbox
         alert.addButton(withTitle: "导入")
         alert.addButton(withTitle: "取消")
@@ -1321,7 +1323,7 @@ struct SettingsView: View {
         let scriptURL = directory.appendingPathComponent(script)
         guard FileManager.default.fileExists(atPath: scriptURL.path) else {
             trace?.finish()
-            pluginStatus = "已导入，但安装脚本不存在：\(script)"
+            pluginStatus = L10n.format("已导入，但安装脚本不存在：%@", script)
             return
         }
         let output = directory.appendingPathComponent("output", isDirectory: true)
@@ -1333,7 +1335,7 @@ struct SettingsView: View {
             "TOOLBOX_APP_BUNDLE=\(PluginPackage.shellQuote(HostPaths.appBundlePath))",
             "/usr/bin/env \(interpreter) \(PluginPackage.shellQuote(scriptURL.path))",
         ].joined(separator: " ")
-        pluginStatus = "正在运行安装脚本：\(script)"
+        pluginStatus = L10n.format("正在运行安装脚本：%@", script)
         let generation = pluginStore.installationGeneration(for: pluginID)
         Task {
             let result = await PluginShellRunner.execute(command, workingDirectory: output, timeout: 120)
@@ -1350,19 +1352,19 @@ struct SettingsView: View {
                 }
                 var message: String
                 if result.timedOut {
-                    message = "已导入，但安装脚本超过 120 秒被终止"
+                    message = L10n.t("已导入，但安装脚本超过 120 秒被终止")
                 } else if result.status == 0 {
-                    message = "已导入，安装脚本执行完成"
+                    message = L10n.t("已导入，安装脚本执行完成")
                 } else {
-                    message = "已导入，但安装脚本失败（退出码 \(result.status)）"
+                    message = L10n.format("已导入，但安装脚本失败（退出码 %lld）", Int(result.status))
                 }
 
                 // 脚本可能已经修改了宿主；只要跑过且声明 resignHost，就必须重签并校验。
                 if shouldResign {
                     if resignHostApp() {
-                        message += "；宿主已重新签名并通过校验"
+                        message += L10n.t("；宿主已重新签名并通过校验")
                     } else {
-                        message += "；宿主签名失败，请手动执行 codesign"
+                        message += L10n.t("；宿主签名失败，请手动执行 codesign")
                     }
                 }
                 pluginStatus = message
@@ -1393,9 +1395,9 @@ struct SettingsView: View {
         do {
             let data = try pluginStore.exportPackageData(for: plugin.id)
             try data.write(to: url, options: .atomic)
-            pluginStatus = "已导出：\(url.lastPathComponent)"
+            pluginStatus = L10n.format("已导出：%@", url.lastPathComponent)
         } catch {
-            pluginStatus = "导出失败：\(error.localizedDescription)"
+            pluginStatus = L10n.format("导出失败：%@", L10n.t(error.localizedDescription))
         }
     }
 
@@ -1404,7 +1406,7 @@ struct SettingsView: View {
             try UpdateManager.signAppBundle(URL(fileURLWithPath: HostPaths.appBundlePath))
             return true
         } catch {
-            pluginStatus = "宿主重签失败：\(error.localizedDescription)"
+            pluginStatus = L10n.format("宿主重签失败：%@", L10n.t(error.localizedDescription))
             return false
         }
     }
@@ -1438,11 +1440,11 @@ struct SettingsView: View {
     private func toggleTrust(_ plugin: PluginStore.InstalledPlugin) {
         if pluginStore.isTrusted(plugin.id) {
             pluginStore.setTrusted(plugin.id, false)
-            pluginStatus = "已取消完全信任：\(plugin.manifest.name)"
+            pluginStatus = L10n.format("已取消完全信任：%@", plugin.manifest.name)
             return
         }
         let alert = NSAlert()
-        alert.messageText = "完全信任「\(plugin.manifest.name)」？"
+        alert.messageText = L10n.format("完全信任「%@」？", plugin.manifest.name)
         alert.informativeText = """
         开启后将放开该插件的以下限制：
         · 文件：可按任意路径读取/写入（不再弹文件选择器或限定 output 目录）
@@ -1454,21 +1456,21 @@ struct SettingsView: View {
         alert.addButton(withTitle: "取消")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         pluginStore.setTrusted(plugin.id, true)
-        pluginStatus = "已开启完全信任：\(plugin.manifest.name)"
+        pluginStatus = L10n.format("已开启完全信任：%@", plugin.manifest.name)
     }
 
     private func deletePlugin(_ plugin: PluginStore.InstalledPlugin) {
         let alert = NSAlert()
-        alert.messageText = "删除插件「\(plugin.manifest.name)」？"
+        alert.messageText = L10n.format("删除插件「%@」？", plugin.manifest.name)
         alert.informativeText = "将删除插件目录、字段值、output 文件以及 Keychain 中保存的 secret，无法恢复。"
         alert.addButton(withTitle: "删除")
         alert.addButton(withTitle: "取消")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         do {
             try pluginStore.uninstall(id: plugin.id)
-            pluginStatus = "已删除：\(plugin.manifest.name)"
+            pluginStatus = L10n.format("已删除：%@", plugin.manifest.name)
         } catch {
-            pluginStatus = "删除失败：\(error.localizedDescription)"
+            pluginStatus = L10n.format("删除失败：%@", L10n.t(error.localizedDescription))
         }
     }
 
@@ -1665,7 +1667,7 @@ struct SettingsView: View {
             accessibilityRepairStatus = "旧授权已清除，请在系统设置中重新添加 ToolboxAgent。"
             Permissions.openAccessibilitySettings()
         case .failure(let error):
-            accessibilityRepairStatus = "重置失败：\(error.localizedDescription)"
+            accessibilityRepairStatus = L10n.format("重置失败：%@", L10n.t(error.localizedDescription))
         }
     }
 
@@ -1788,8 +1790,8 @@ struct SettingsView: View {
     private func exportData() {
         guard !transfer.isBusy else { return }
         let panel = NSSavePanel()
-        panel.title = "导出工具箱数据"
-        panel.prompt = "导出"
+        panel.title = L10n.t("导出工具箱数据")
+        panel.prompt = L10n.t("导出")
         panel.nameFieldStringValue = backupFileName()
         panel.allowedContentTypes = [.json]
         panel.canCreateDirectories = true
@@ -1798,7 +1800,7 @@ struct SettingsView: View {
 
         guard !transfer.isBusy else { return }
         let requestID = UUID().uuidString
-        transfer.begin(requestID: requestID, label: "导出")
+        transfer.begin(requestID: requestID, isImport: false)
         DataTransferBridge.request(isImport: false, path: url.path, requestID: requestID) { ok, message, echoed in
             transfer.completeFromBridge(requestID: echoed, ok: ok, message: message)
         }
@@ -1807,8 +1809,8 @@ struct SettingsView: View {
     private func importData() {
         guard !transfer.isBusy else { return }
         let panel = NSOpenPanel()
-        panel.title = "导入工具箱数据"
-        panel.prompt = "导入"
+        panel.title = L10n.t("导入工具箱数据")
+        panel.prompt = L10n.t("导入")
         panel.allowedContentTypes = [.json]
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -1826,7 +1828,7 @@ struct SettingsView: View {
 
         guard !transfer.isBusy else { return }
         let requestID = UUID().uuidString
-        transfer.begin(requestID: requestID, label: "导入")
+        transfer.begin(requestID: requestID, isImport: true)
         DataTransferBridge.request(isImport: true, path: url.path, requestID: requestID) { ok, message, echoed in
             transfer.completeFromBridge(requestID: echoed, ok: ok, message: message)
         }

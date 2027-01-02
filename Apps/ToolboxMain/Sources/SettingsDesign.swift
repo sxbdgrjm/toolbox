@@ -103,11 +103,11 @@ struct SettingsAccentSwatch: View {
             }
         }
         .animation(.easeOut(duration: 0.14), value: hover)
-        .help(name)
+        .help(L10n.t(name))
         .accessibilityElement()
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(name)
-        .accessibilityValue(selected ? "已选择" : "")
+        .accessibilityLabel(L10n.t(name))
+        .accessibilityValue(selected ? L10n.t("已选择") : "")
         .accessibilityAction { action() }
     }
 }
@@ -166,11 +166,11 @@ struct SettingsPresetChip: View {
             }
         }
         .animation(.easeOut(duration: 0.12), value: hover)
-        .help("应用「\(name)」预设")
+        .help(L10n.format("应用「%@」预设", L10n.t(name)))
         .accessibilityElement()
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(name)
-        .accessibilityValue(selected ? "已选择" : "")
+        .accessibilityLabel(L10n.t(name))
+        .accessibilityValue(selected ? L10n.t("已选择") : "")
         .accessibilityAction { action() }
     }
 }
@@ -281,11 +281,11 @@ struct SettingsThemePreviewCard: View {
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: hover)
-        .help("切换到\(kind.displayName)主题")
+        .help(L10n.format("切换到%@主题", L10n.t(kind.displayName)))
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(kind.displayName)
-        .accessibilityValue(selected ? "已选择" : "")
+        .accessibilityLabel(L10n.t(kind.displayName))
+        .accessibilityValue(selected ? L10n.t("已选择") : "")
         .accessibilityAction { action() }
     }
 

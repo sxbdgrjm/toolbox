@@ -15,6 +15,8 @@ import AppKit
     func openURL(_ url: URL)
     func copyToClipboard(_ text: String)
     func requestPanelHeight(_ height: Double)
+    /// 详细诊断仅接受 toolbox.ready、toolbox.started、toolbox.completed、toolbox.failed。
+    /// 其他字符串（包括附带参数的事件）会被丢弃。请勿传入用户数据。
     func log(_ message: String)
 }
 

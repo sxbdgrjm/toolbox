@@ -215,6 +215,10 @@ enum SelfTest {
         check("github update fallback", testGitHubUpdateFallback())
         check("app log store", testAppLogStore())
         check("diagnostic privacy", testLogPrivacy())
+        check("diagnostic switch and native events", testTraceSwitch())
+        check("diagnostic nonblocking write", testAsyncTrace())
+        check("diagnostic legacy lines", testLegacyLog())
+        check("plugin HTTP deadline", testHTTPDeadline())
         check("diagnostic filters and copy", testLogFiltering())
         check("diagnostic concurrent requests", testDiagnosticConcurrency())
         check("shell executor", testShellExecutor())
@@ -3815,23 +3819,108 @@ enum SelfTest {
         return image
     }
 
+    private static func testTraceSwitch() -> Bool {
+        let name = "local.toolbox.selftest." + UUID().uuidString
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        guard let defaults = UserDefaults(suiteName: name) else { return false }
+        let store = AppLogStore(directoryURL: dir)
+        defer {
+            store.flush()
+            defaults.removePersistentDomain(forName: name)
+            try? FileManager.default.removeItem(at: dir)
+        }
+        return AppLog.$testTarget.withValue((store, name)) {
+            guard AppLog.trace(.chat) == nil else { return false }
+            defaults.set(true, forKey: SharedKeys.detailedDiagnostics)
+            guard let ok = AppLog.trace(.chat), let pending = AppLog.trace(.search) else { return false }
+            ok.success = true
+            ok.finish()
+            AppLog.nativeEvent("toolbox.failed SECRET")
+            AppLog.nativeEvent("SECRET")
+            AppLog.nativeEvent("toolbox.ready")
+            AppLog.nativeEvent("toolbox.failed")
+            defaults.set(false, forKey: SharedKeys.detailedDiagnostics)
+            pending.finish()
+            AppLog.nativeEvent("toolbox.started")
+            guard AppLog.trace(.fileRead) == nil else { return false }
+            let text = store.recentText()
+            let rows = LogEntry.parse(text)
+            return rows.compactMap { $0.event?.operation } == ["ai.chat", "plugin.native.ready", "plugin.native.failed"]
+                && rows.map(\.level) == [.info, .info, .error] && !text.contains("SECRET")
+        }
+    }
+
+    private static func testAsyncTrace() -> Bool {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = AppLogStore(directoryURL: dir)
+        store.ensureDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fd = open(dir.appendingPathComponent(".applog.lock").path, O_CREAT | O_RDWR, 0o600)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        guard flock(fd, LOCK_EX) == 0 else { return false }
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            DiagnosticTrace(.fileRead, store: store) { true }.finish()
+            done.signal()
+        }
+        let queued = done.wait(timeout: .now() + 2) == .success
+        _ = flock(fd, LOCK_UN)
+        guard queued, store.recentText().contains("op=file.read") else { return false }
+        DiagnosticTrace(.fileWrite, store: store) { true }.finish()
+        store.clear()
+        return store.totalBytes() == 0
+    }
+
+    private static func testLegacyLog() -> Bool {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = AppLogStore(directoryURL: dir)
+        store.ensureDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        do {
+            try Data("fragment SECRET".utf8).write(to: store.backupURL)
+            try Data("2027-01-02 00:00:00.000 [INFO] [Test] normal\r\n2027-01-02 00:00:01.000 [WARN] [cut SECRET\n2027-01-02 00:00:02.000 [INFO] [Detail] op=file.write id=SECRET".utf8).write(to: store.fileURL)
+        } catch { return false }
+        let rows = LogEntry.parse(store.recentText())
+        return rows.map(\.level) == [.warning, .info, .warning, .warning] && rows[1].detail == "[Test] normal"
+            && !LogEntry.copyText(rows).contains("SECRET") && rows[0].time == "—"
+    }
+
+    private static func testHTTPDeadline() -> Bool {
+        let success = PluginHTTPDeadline(), timeout = PluginHTTPDeadline(), cancel = PluginHTTPDeadline()
+        let oversized = PluginHTTPDeadline()
+        guard success.requestCancellation(), success.resolve(nil, limitExceeded: false) == nil,
+              timeout.requestCancellation(), !timeout.requestCancellation(), oversized.requestCancellation() else { return false }
+        let error = URLError(.cancelled)
+        return (timeout.resolve(error, limitExceeded: false) as? URLError)?.code == .timedOut
+            && (cancel.resolve(error, limitExceeded: false) as? URLError)?.code == .cancelled
+            && !cancel.requestCancellation()
+            && (oversized.resolve(error, limitExceeded: true) as? URLError)?.code == .cancelled
+    }
+
     private static func testLogPrivacy() -> Bool {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = AppLogStore(directoryURL: dir, maxMessageLength: 64)
-        for value in ["API Key: SECRET", "X-API-Key=SECRET", "Authorization: Bearer SECRET",
+        for value in ["secret_key=SECRET", "privateKey=SECRET", "key=SECRET",
+                      #"{"private_key":"SECRET"}"#, "KEY : SECRET", "SECRET-KEY=SECRET", "API Key: SECRET", "X-API-Key=SECRET", "Authorization: Bearer SECRET",
                       "Cookie: sid=SECRET; other=SECRET", "set-cookie: SECRET", "token=SECRET",
                       #"{"access_token":"SECRET"}"#, "sk-proj-SECRET", "ghp_SECRET", "Bearer SECRET",
                       "/Users/SECRET/log file", "command: echo SECRET", "clipboard=SECRET",
                       "https://SECRET.example/path", "prompt=SECRET", String(repeating: " ", count: 50) + "api_key=SECRET"] {
             store.info("Test", value)
         }
+        // 截断后才匹配会只留下可识别的密钥前缀，无法匹配完整 JWT。
+        let prefix = String(repeating: "x", count: 48) + " "
+        store.info("Boundary", prefix + "eyJLEAKEDPREFIX0123456789.payload.signature")
         let disabled = DiagnosticTrace(.chat, store: store) { false }
         disabled.finish()
         let shell = DiagnosticTrace(.postInstall, store: store) { true }
         shell.record(PluginShellResult(status: 1, output: "SECRET", timedOut: false, truncated: false, cancelled: false))
         shell.finish()
+        store.flush()
         guard let raw = try? String(contentsOf: store.fileURL, encoding: .utf8),
+              raw.contains("[Boundary] " + prefix + "[redacted]\n"), !raw.contains("LEAKED"),
               raw.contains("[redacted]"), !raw.contains("SECRET"), !raw.contains("ai.chat"),
               raw.contains("plugin.postInstall") else { return false }
         try? Data("2027-01-02 12:34:56.789 [WARN] [Legacy] Cookie: SECRET\n".utf8).write(to: store.backupURL)
@@ -3886,6 +3975,7 @@ enum SelfTest {
             trace.finish()
             if index.isMultiple(of: 40) { _ = store.recentText() }
         }
+        stores.forEach { $0.flush() }
         let rows = LogEntry.parse(stores[0].recentText())
         let ids = rows.compactMap { $0.detail.split(separator: " ").first { $0.hasPrefix("id=") } }
         return rows.count == 400 && Set(ids).count == 400

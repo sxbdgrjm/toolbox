@@ -96,21 +96,21 @@ enum ToolboxDataTransferError: LocalizedError {
         case .invalidPath:
             return "文件路径无效"
         case .invalidFile(let detail):
-            return "不是有效的工具箱备份：\(detail)"
+            return L10n.format("不是有效的工具箱备份：%@", L10n.t(detail))
         case .unsupportedVersion(let version):
-            return "备份版本 \(version) 高于当前支持版本 \(ToolboxExport.currentSchemaVersion)，请升级工具箱后再导入"
+            return L10n.format("备份版本 %lld 高于当前支持版本 %lld，请升级工具箱后再导入", version, ToolboxExport.currentSchemaVersion)
         case .unsupportedLocalData(let name, let version):
-            return "\(name)数据由更高版本（schema \(version)）写入，当前版本无法读取；请升级工具箱后再导出"
+            return L10n.format("%@数据由更高版本（schema %lld）写入，当前版本无法读取；请升级工具箱后再导出", L10n.t(name), version)
         case .corruptedData(let name):
-            return "\(name)数据文件已损坏，无法导出"
+            return L10n.format("%@数据文件已损坏，无法导出", L10n.t(name))
         case .emptyBackup:
             return "备份文件里没有任何可导入的数据"
         case .fileTooLarge(let bytes):
             let limitMB = ToolboxExport.maxImportFileBytes / (1024 * 1024)
             let sizeMB = Double(bytes) / Double(1024 * 1024)
-            return String(format: "备份文件过大（%.1f MB），超过 %d MB 上限，已拒绝导入", sizeMB, limitMB)
+            return L10n.format("备份文件过大（%.1f MB），超过 %lld MB 上限，已拒绝导入", sizeMB, limitMB)
         case .transactionFailed(let detail):
-            return "导入失败：\(detail)"
+            return L10n.format("导入失败：%@", L10n.t(detail))
         }
     }
 }
@@ -285,7 +285,7 @@ enum ToolboxDataTransfer {
         let data = try encoder.encode(export)
         try data.write(to: target, options: .atomic)
 
-        return "导出完成：模板 \(snapshot.templates.count)、快捷方式 \(snapshot.launchers.count)、闹钟 \(snapshot.alarms.count)、AI 对话 \(snapshot.conversations.count)（不含 API Key）"
+        return L10n.format("导出完成：模板 %lld、快捷方式 %lld、闹钟 %lld、AI 对话 %lld（不含 API Key）", snapshot.templates.count, snapshot.launchers.count, snapshot.alarms.count, snapshot.conversations.count)
     }
 
     private struct ExportSnapshot {
@@ -440,22 +440,22 @@ enum ToolboxDataTransfer {
         var rawTemplates = export.templates
         if rawTemplates.count > ToolboxExport.maxTemplates {
             rawTemplates = Array(rawTemplates.prefix(ToolboxExport.maxTemplates))
-            notes.append("模板超过上限 \(ToolboxExport.maxTemplates)，仅导入前 \(rawTemplates.count) 条")
+            notes.append(L10n.format("模板超过上限 %lld，仅导入前 %lld 条", ToolboxExport.maxTemplates, rawTemplates.count))
         }
         var rawLaunchers = export.launchers
         if rawLaunchers.count > ToolboxExport.maxLaunchers {
             rawLaunchers = Array(rawLaunchers.prefix(ToolboxExport.maxLaunchers))
-            notes.append("快捷方式超过上限 \(ToolboxExport.maxLaunchers)，仅导入前 \(rawLaunchers.count) 条")
+            notes.append(L10n.format("快捷方式超过上限 %lld，仅导入前 %lld 条", ToolboxExport.maxLaunchers, rawLaunchers.count))
         }
         var rawAlarms = export.alarms
         if rawAlarms.count > ToolboxExport.maxAlarms {
             rawAlarms = Array(rawAlarms.prefix(ToolboxExport.maxAlarms))
-            notes.append("闹钟超过上限 \(ToolboxExport.maxAlarms)，仅导入前 \(rawAlarms.count) 条")
+            notes.append(L10n.format("闹钟超过上限 %lld，仅导入前 %lld 条", ToolboxExport.maxAlarms, rawAlarms.count))
         }
         var rawConversations = export.conversations
         if rawConversations.count > ToolboxExport.maxConversations {
             rawConversations = Array(rawConversations.prefix(ToolboxExport.maxConversations))
-            notes.append("AI 对话超过上限 \(ToolboxExport.maxConversations)，仅导入前 \(rawConversations.count) 条")
+            notes.append(L10n.format("AI 对话超过上限 %lld，仅导入前 %lld 条", ToolboxExport.maxConversations, rawConversations.count))
         }
 
         let templates = sanitizedTemplates(rawTemplates)
@@ -464,7 +464,7 @@ enum ToolboxDataTransfer {
         let conversations = sanitizedConversations(rawConversations)
 
         if alarmResult.ignoredMedia > 0 {
-            notes.append("已忽略 \(alarmResult.ignoredMedia) 项无效音频 / 图片设置")
+            notes.append(L10n.format("已忽略 %lld 项无效音频 / 图片设置", alarmResult.ignoredMedia))
         }
 
         guard !(templates.isEmpty && launchers.isEmpty && alarmResult.alarms.isEmpty && conversations.isEmpty) else {
@@ -510,13 +510,13 @@ enum ToolboxDataTransfer {
             try StoreFile.save(plan.alarms, to: pairs[2].staged)
             try StoreFile.save(plan.conversations, to: pairs[3].staged)
         } catch {
-            throw ToolboxDataTransferError.transactionFailed("准备临时文件失败（\(error.localizedDescription)），未改动现有数据")
+            throw ToolboxDataTransferError.transactionFailed(L10n.format("准备临时文件失败（%@），未改动现有数据", L10n.t(error.localizedDescription)))
         }
 
         do {
             try fm.createDirectory(at: backupRoot, withIntermediateDirectories: true)
         } catch {
-            throw ToolboxDataTransferError.transactionFailed("无法创建回滚备份目录（\(error.localizedDescription)），未改动现有数据")
+            throw ToolboxDataTransferError.transactionFailed(L10n.format("无法创建回滚备份目录（%@），未改动现有数据", L10n.t(error.localizedDescription)))
         }
 
         // 2) 逐模块替换：原文件先移到备份目录，再把暂存文件原子移入；失败按记录回滚。
@@ -574,15 +574,15 @@ enum ToolboxDataTransfer {
             if rollbackFailures.isEmpty {
                 let restored = committed.map(\.label)
                 let rollbackText = restored.isEmpty
-                    ? "未改动现有数据"
-                    : "已回滚\(restored.joined(separator: "、"))，原有数据未被替换"
+                    ? L10n.t("未改动现有数据")
+                    : L10n.format("已回滚%@，原有数据未被替换", L10n.list(restored.map(L10n.t)))
                 throw ToolboxDataTransferError.transactionFailed(
-                    "\(currentLabel)数据写入失败（\(error.localizedDescription)）；\(rollbackText)"
+                    L10n.format("%@数据写入失败（%@）；%@", L10n.t(currentLabel), L10n.t(error.localizedDescription), rollbackText)
                 )
             } else {
                 keepBackupRoot = true
                 throw ToolboxDataTransferError.transactionFailed(
-                    "\(currentLabel)数据写入失败（\(error.localizedDescription)）；回滚未完成：\(rollbackFailures.joined(separator: "、"))可能已改变，原数据备份保留在 \(backupRoot.path)"
+                    L10n.format("%@数据写入失败（%@）；回滚未完成：%@可能已改变，原数据备份保留在 %@", L10n.t(currentLabel), error.localizedDescription, L10n.list(rollbackFailures.map(L10n.t)), backupRoot.path)
                 )
             }
         }
@@ -606,9 +606,9 @@ enum ToolboxDataTransfer {
 
         try? fm.removeItem(at: backupRoot)
 
-        var message = "导入完成：模板 \(plan.templates.count)、快捷方式 \(plan.launchers.count)、闹钟 \(plan.alarms.count)、AI 对话 \(plan.conversations.count)"
+        var message = L10n.format("导入完成：模板 %lld、快捷方式 %lld、闹钟 %lld、AI 对话 %lld", plan.templates.count, plan.launchers.count, plan.alarms.count, plan.conversations.count)
         if !plan.notes.isEmpty {
-            message += "；" + plan.notes.joined(separator: "；")
+            message += L10n.effectiveLanguage == .en ? ". " + plan.notes.joined(separator: ". ") : "；" + plan.notes.joined(separator: "；")
         }
         return message
     }

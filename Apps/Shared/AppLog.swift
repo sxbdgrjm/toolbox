@@ -70,7 +70,10 @@ final class AppLogStore: @unchecked Sendable {
             let limit = max(1024, maxBytes)
             let backup = (try? Data(contentsOf: backupURL)) ?? Data()
             let current = (try? Data(contentsOf: fileURL)) ?? Data()
-            var combined = backup + current
+            // 旧文件末行可能因异常退出缺少换行，不能把它和新文件首行拼在一起。
+            var combined = backup
+            if !backup.isEmpty, backup.last != 10, !current.isEmpty { combined.append(10) }
+            combined.append(current)
             var droppedHead = false
             if combined.count > limit {
                 combined = Data(combined.suffix(limit))
@@ -78,7 +81,8 @@ final class AppLogStore: @unchecked Sendable {
             }
             guard !combined.isEmpty else { return "" }
             var text = String(decoding: combined, as: UTF8.self)
-            if droppedHead, let newline = text.firstIndex(of: "\n") {
+            if droppedHead {
+                guard let newline = text.firstIndex(where: \.isNewline) else { return "[truncated]" }
                 text = String(text[text.index(after: newline)...])
             }
             return text
@@ -119,6 +123,19 @@ final class AppLogStore: @unchecked Sendable {
             }
         }
     }
+
+    // 只将已组装的固定字段交给后台队列，不跨线程传递可变的追踪对象。
+    // 与同步日志、读取、清空共用 FIFO。退出时显式排空，普通操作不等待文件锁。
+    fileprivate func enqueueDetail(_ level: LogLevel, _ message: String) {
+        let date = Date()
+        queue.async {
+            self.withFileLock {
+                self.writeLocked(level: level.rawValue, category: "Detail", message: message, date: date)
+            }
+        }
+    }
+
+    func flush() { queue.sync {} }
 
     private func createDirectoryIfNeeded() throws {
         var isDirectory: ObjCBool = false
@@ -191,11 +208,29 @@ enum AppLog {
 
     private static let defaults = UserDefaults(suiteName: SharedKeys.suiteName)
 
+    // 自检只在作用域内注入临时目录与偏好，不读写真实诊断开关。
+    @TaskLocal static var testTarget: (store: AppLogStore, suite: String)?
+
     static func trace(_ operation: DiagnosticOperation) -> DiagnosticTrace? {
-        guard !isSelfTest, defaults?.bool(forKey: SharedKeys.detailedDiagnostics) == true else { return nil }
-        return DiagnosticTrace(operation, store: shared) {
-            defaults?.bool(forKey: SharedKeys.detailedDiagnostics) == true
+        let store: AppLogStore
+        let preferences: UserDefaults?
+        if isSelfTest {
+            guard let target = testTarget else { return nil }
+            (store, preferences) = (target.store, UserDefaults(suiteName: target.suite))
+        } else {
+            (store, preferences) = (shared, defaults)
         }
+        guard preferences?.bool(forKey: SharedKeys.detailedDiagnostics) == true else { return nil }
+        return DiagnosticTrace(operation, store: store) {
+            preferences?.bool(forKey: SharedKeys.detailedDiagnostics) == true
+        }
+    }
+
+    static func nativeEvent(_ message: String) {
+        guard let event = NativeLogEvent(rawValue: message),
+              let trace = trace(.nativeEvent(event)) else { return }
+        trace.success = event != .failed
+        trace.finish()
     }
 
     static var directoryURL: URL { shared.directoryURL }
@@ -236,7 +271,7 @@ enum AppLog {
 /// 固定字段之外的旧消息也需要过滤。先过滤再截断，避免截断后的密钥前缀泄露。
 private enum LogPrivacy {
     private static let patterns: [NSRegularExpression] = [
-        #"(?i)(?:authorization|(?:set-)?cookie|(?:x[-_])?api[-_ ]?key|(?:access|refresh|id|auth)?[-_ ]?token|password|secret|clipboard|prompt|command|cmd|剪贴板|命令)[\"']?\s*[:=：]\s*[^\r\n]*"#,
+        #"(?i)(?:authorization|(?:set-)?cookie|(?:x[-_])?api[-_ ]?key|(?:access|refresh|id|auth)?[-_ ]?token|password|(?:secret|private)[-_ ]?key|\bkey|secret|clipboard|prompt|command|cmd|剪贴板|命令)[\"']?[ \t]*[:=：][ \t]*[^\r\n]*"#,
         #"(?i)\b(?:bearer|basic|api[-_ ]?key|token)[ \t]+[^\s,;]+|\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-)[\w.-]+|\beyJ[\w-]+\.[\w-]+\.[\w-]+"#,
         #"(?i)(?:https?://|file://|/Users/|~/|/private/|/Volumes/|/var/folders/|/tmp/)[^\r\n]*"#
     ].map { try! NSRegularExpression(pattern: $0) }
@@ -264,7 +299,7 @@ struct LogEntry: Identifiable {
         let http, exitCode: String?
     }
 
-    // 只在可见行解析，旧版或残缺行仍按原文显示。
+    // 仅对当前可见行解析结构化明细。
     var event: Event? {
         guard detail.hasPrefix("[Detail] ") else { return nil }
         var fields: [Substring: String] = [:]
@@ -279,11 +314,25 @@ struct LogEntry: Identifiable {
                      http: fields["http"], exitCode: fields["exit"])
     }
 
+    private static let timestamp = try! Regex(#"[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}"#)
+
+    private static let detailFormat = try! Regex(#"\[Detail\] op=[a-zA-Z0-9_.-]+ id=[A-Fa-f0-9-]+( http=[0-9]+)?( exit=-?[0-9]+)? ms=[0-9]+ result=(ok|failed|timeout|cancelled|missing) timeout=(true|false) cancelled=(true|false)"#)
+
     static func parse(_ text: String) -> [LogEntry] {
-        text.split(separator: "\n").enumerated().compactMap { index, line in
+        // 无法确认来源的旧行可能是密钥、命令或对话的后半段。保留位置与提示，不把原文带入复制结果。
+        let omitted = L10n.t("旧版或不完整的日志，已隐藏原文")
+        return text.split(whereSeparator: \.isNewline).enumerated().map { index, line in
             let parts = line.split(separator: " ", maxSplits: 3)
-            guard parts.count == 4, parts[2].first == "[", parts[2].last == "]",
-                  let level = LogLevel(rawValue: String(parts[2].dropFirst().dropLast())) else { return nil }
+            guard parts.count == 4,
+                  parts[0].utf8.count == 10, parts[1].utf8.count == 12,
+                  line.prefix(23).wholeMatch(of: timestamp) != nil,
+                  parts[2].first == "[", parts[2].last == "]",
+                  let level = LogLevel(rawValue: String(parts[2].dropFirst().dropLast())),
+                  parts[3].first == "[", parts[3].contains("] "),
+                  !parts[3].hasPrefix("[Detail] ") || parts[3].wholeMatch(of: detailFormat) != nil else {
+                return LogEntry(id: index, time: "—", level: .warning,
+                                detail: omitted, line: "[WARN] [Legacy] \(omitted)")
+            }
             return LogEntry(id: index, time: String(parts[1]), level: level,
                             detail: String(parts[3]), line: String(line))
         }
@@ -307,15 +356,25 @@ struct LogEntry: Identifiable {
     }
 }
 
+/// 仅接受完整匹配的事件，既不截取前缀也不记录插件自定义参数。
+enum NativeLogEvent: String {
+    case ready = "toolbox.ready"
+    case started = "toolbox.started"
+    case completed = "toolbox.completed"
+    case failed = "toolbox.failed"
+}
+
 /// 操作名只能来自宿主枚举，绝不接收插件自定义标题、输入输出、请求体或密钥。
 enum DiagnosticOperation {
     case nativeLoad, chat, stream, connection, search, fileRead, fileWrite, postInstall
     case keyGet, keySet, keyDelete, githubAPI, githubAtom, githubDownload
     case plugin(PluginAction.Kind)
+    case nativeEvent(NativeLogEvent)
 
     var name: String {
         switch self {
         case .nativeLoad: return "plugin.nativeLoad"
+        case .nativeEvent(let event): return "plugin.native." + event.rawValue.dropFirst("toolbox.".count)
         case .chat: return "ai.chat"
         case .stream: return "ai.chat.stream"
         case .connection: return "ai.connection"
@@ -375,8 +434,7 @@ final class DiagnosticTrace {
         if let http { message += " http=\(http)" }
         if let exitCode { message += " exit=\(exitCode)" }
         message += " ms=\(ms) result=\(result) timeout=\(timedOut) cancelled=\(cancelled)"
-        if timedOut || cancelled { store.warning("Detail", message) }
-        else if success || missing { store.info("Detail", message) }
-        else { store.error("Detail", message) }
+        let level: LogLevel = timedOut || cancelled ? .warning : (success || missing ? .info : .error)
+        store.enqueueDetail(level, message)
     }
 }

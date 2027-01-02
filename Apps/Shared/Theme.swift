@@ -111,7 +111,7 @@ enum CustomFontChoice: String, CaseIterable, Codable {
     var displayName: String {
         switch self {
         case .system: return "默认"
-        case .rounded: return "圆角"
+        case .rounded: return "圆体"
         case .serif: return "衬线"
         case .monospaced: return "等宽"
         }

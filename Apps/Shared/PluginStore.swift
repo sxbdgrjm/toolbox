@@ -9,14 +9,14 @@ struct PluginInstallRecoveryError: LocalizedError {
     let failedDirectory: URL?
 
     var errorDescription: String? {
-        var message = "插件安装失败：\(original)。恢复旧插件也未完成：\(recovery)。"
+        var message = L10n.format("插件安装失败：%@。恢复旧插件也未完成：%@。", original, recovery)
         if let oldBackup {
-            message += "旧插件备份保留在：\(oldBackup.path)"
+            message += L10n.format("旧插件备份保留在：%@", oldBackup.path)
         }
         if let failedDirectory {
-            message += "；半安装目录保留在：\(failedDirectory.path)"
+            message += L10n.format("；半安装目录保留在：%@", failedDirectory.path)
         }
-        message += "。请勿删除上述目录，可在处理完成后重启工具箱。"
+        message += L10n.t("。请勿删除上述目录，可在处理完成后重启工具箱。")
         return message
     }
 }

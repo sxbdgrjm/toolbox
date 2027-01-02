@@ -1201,11 +1201,13 @@ struct PluginRunnerView: View {
         runningActionID = action.id
         outputFormat = action.output ?? .text
         await withCheckedContinuation { continuation in
+            let deadline = PluginHTTPDeadline()
             let delegate = PluginHTTPDelegate(limit: 5 * 1024 * 1024, allowsRedirects: isTrusted) { data, response, error, limitExceeded in
                 DispatchQueue.main.async {
                     self.runningActionID = nil
                     self.activeHTTPTask = nil
                     trace?.http = (response as? HTTPURLResponse)?.statusCode
+                    let error = deadline.resolve(error, limitExceeded: limitExceeded)
                     if let error { trace?.record(error) }
                     if limitExceeded {
                         self.errorText = "响应超过 5MB，已取消"
@@ -1249,8 +1251,7 @@ struct PluginRunnerView: View {
             task.resume()
             // 绝对期限兜底：慢速持续返回或半开连接不能永久占用动作状态。
             DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak task] in
-                guard let task, task.state == .running else { return }
-                trace?.timedOut = true
+                guard let task, task.state == .running, deadline.requestCancellation() else { return }
                 task.cancel()
             }
         }
@@ -1326,6 +1327,24 @@ struct PluginRunnerView: View {
         case .runShortcut: return "command"
         case .runScript: return "doc.text"
         }
+    }
+}
+
+/// 仅由主队列上的期限回调和完成回调访问。发出取消请求不代表取消成功。
+final class PluginHTTPDeadline {
+    private var requested = false
+    private var completed = false
+
+    func requestCancellation() -> Bool {
+        guard !requested, !completed else { return false }
+        requested = true
+        return true
+    }
+
+    func resolve(_ error: Error?, limitExceeded: Bool) -> Error? {
+        completed = true
+        guard requested, !limitExceeded, (error as? URLError)?.code == .cancelled else { return error }
+        return URLError(.timedOut)
     }
 }
 

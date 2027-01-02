@@ -243,7 +243,7 @@ struct PluginManifest: Codable, Identifiable, Hashable {
     }
 
     var permissionSummary: String {
-        permissions.isEmpty ? "无敏感权限" : permissions.map(\.displayName).joined(separator: " · ")
+        permissions.isEmpty ? L10n.t("无敏感权限") : permissions.map { L10n.t($0.displayName) }.joined(separator: " · ")
     }
 }
 
@@ -274,7 +274,7 @@ enum PluginValidationError: LocalizedError {
         case .unreadable:
             return "插件文件无法读取或不是合法 JSON。"
         case .unsupportedSchema(let version):
-            return "插件 schemaVersion \(version) 不受支持；当前仅支持 \(PluginManifest.currentSchemaVersion)。"
+            return L10n.format("插件 schemaVersion %lld 不受支持；当前仅支持 %lld。", version, PluginManifest.currentSchemaVersion)
         case .invalidID:
             return "插件 id 必须是小写反向域名，例如 com.example.hello。"
         case .emptyName:
@@ -282,31 +282,31 @@ enum PluginValidationError: LocalizedError {
         case .emptyActions:
             return "插件至少需要一个 action。"
         case .duplicateActionID(let id):
-            return "插件内 action id 重复：\(id)。"
+            return L10n.format("插件内 action id 重复：%@。", id)
         case .duplicateFieldID(let id):
-            return "插件内 field id 重复：\(id)。"
+            return L10n.format("插件内 field id 重复：%@。", id)
         case .duplicateModuleID(let id):
-            return "插件内模块 id 重复：\(id)。"
+            return L10n.format("插件内模块 id 重复：%@。", id)
         case .invalidFieldOptions(let id):
-            return "下拉字段「\(id)」需要非空 options。"
+            return L10n.format("下拉字段「%@」需要非空 options。", id)
         case .missingPermission(let permission, let action):
-            return "动作「\(action)」需要声明 \(permission.displayName) 权限。"
+            return L10n.format("动作「%@」需要声明 %@ 权限。", action, L10n.t(permission.displayName))
         case .missingField(let action, let key):
-            return "动作「\(action)」缺少必填字段 \(key)。"
+            return L10n.format("动作「%@」缺少必填字段 %@。", action, key)
         case .invalidTransform(let mode):
-            return "不支持的 transform 模式：\(mode)。"
+            return L10n.format("不支持的 transform 模式：%@。", mode)
         case .invalidScriptPath(let path):
-            return "脚本路径必须是不含 .. 的相对路径：\(path)"
+            return L10n.format("脚本路径必须是不含 .. 的相对路径：%@", path)
         case .unsupportedInterpreter(let value):
-            return "不支持的脚本解释器：\(value)"
+            return L10n.format("不支持的脚本解释器：%@", value)
         case .invalidLayout(let message):
-            return "布局无效：\(message)"
+            return L10n.format("布局无效：%@", L10n.t(message))
         case .invalidCondition(let message):
-            return "条件无效：\(message)"
+            return L10n.format("条件无效：%@", L10n.t(message))
         case .reservedFieldID(let id):
-            return "字段 id「\(id)」是保留字，请换一个名字（output / date / time / datetime / clipboard / uuid / home / username / os / app_version / plugin_dir / plugin_output / __output__）。"
+            return L10n.format("字段 id「%@」是保留字，请换一个名字（output / date / time / datetime / clipboard / uuid / home / username / os / app_version / plugin_dir / plugin_output / __output__）。", id)
         case .resourceLimit(let message):
-            return "插件清单超过资源上限：\(message)。"
+            return L10n.format("插件清单超过资源上限：%@。", L10n.t(message))
         }
     }
 }
@@ -399,15 +399,15 @@ extension PluginManifest {
                 throw PluginValidationError.invalidLayout("原生插件至少需要一个 module")
             }
             guard native.modules.count <= Self.maxModules else {
-                throw PluginValidationError.resourceLimit("原生模块数量超过 \(Self.maxModules) 个")
+                throw PluginValidationError.resourceLimit(L10n.format("原生模块数量超过 %lld 个", Self.maxModules))
             }
             var nativeIDs = Set<String>()
             for module in native.modules {
                 guard module.id.range(of: #"^[a-z0-9_-]+$"#, options: .regularExpression) != nil else {
-                    throw PluginValidationError.invalidLayout("原生模块 id 必须是小写字母/数字/-/_：\(module.id)")
+                    throw PluginValidationError.invalidLayout(L10n.format("原生模块 id 必须是小写字母/数字/-/_：%@", module.id))
                 }
                 guard nativeIDs.insert(module.id).inserted else {
-                    throw PluginValidationError.invalidLayout("原生模块 id 重复：\(module.id)")
+                    throw PluginValidationError.invalidLayout(L10n.format("原生模块 id 重复：%@", module.id))
                 }
                 guard !module.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                     throw PluginValidationError.invalidLayout("原生模块 title 不能为空")
@@ -417,12 +417,12 @@ extension PluginManifest {
 
         let moduleList = modules ?? []
         guard moduleList.count <= Self.maxModules else {
-            throw PluginValidationError.resourceLimit("模块数量超过 \(Self.maxModules) 个")
+            throw PluginValidationError.resourceLimit(L10n.format("模块数量超过 %lld 个", Self.maxModules))
         }
         var moduleIDs = Set<String>()
         for module in moduleList {
             guard module.id.range(of: #"^[a-z0-9_-]+$"#, options: .regularExpression) != nil else {
-                throw PluginValidationError.invalidLayout("模块 id 必须是小写字母/数字/-/_：\(module.id)")
+                throw PluginValidationError.invalidLayout(L10n.format("模块 id 必须是小写字母/数字/-/_：%@", module.id))
             }
             guard moduleIDs.insert(module.id).inserted else {
                 throw PluginValidationError.duplicateModuleID(module.id)
@@ -460,11 +460,11 @@ extension PluginManifest {
             guard depth < 16 else { return }
             if let string = value as? String {
                 guard string.count <= Self.maxStringLength else {
-                    throw PluginValidationError.resourceLimit("单个字符串长度超过 \(Self.maxStringLength) 字符")
+                    throw PluginValidationError.resourceLimit(L10n.format("单个字符串长度超过 %lld 字符", Self.maxStringLength))
                 }
                 total += string.count
                 guard total <= Self.maxTotalStringLength else {
-                    throw PluginValidationError.resourceLimit("清单字符串总长度超过 \(Self.maxTotalStringLength) 字符")
+                    throw PluginValidationError.resourceLimit(L10n.format("清单字符串总长度超过 %lld 字符", Self.maxTotalStringLength))
                 }
                 return
             }
@@ -498,14 +498,14 @@ extension PluginManifest {
             throw PluginValidationError.emptyActions
         }
         guard actions.count <= Self.maxActionsPerPage else {
-            throw PluginValidationError.resourceLimit("单页顶层动作数量超过 \(Self.maxActionsPerPage) 个")
+            throw PluginValidationError.resourceLimit(L10n.format("单页顶层动作数量超过 %lld 个", Self.maxActionsPerPage))
         }
         guard fields.count <= Self.maxFieldsPerPage else {
-            throw PluginValidationError.resourceLimit("单页字段数量超过 \(Self.maxFieldsPerPage) 个")
+            throw PluginValidationError.resourceLimit(L10n.format("单页字段数量超过 %lld 个", Self.maxFieldsPerPage))
         }
         budget.fieldCount += fields.count
         guard budget.fieldCount <= Self.maxTotalFields else {
-            throw PluginValidationError.resourceLimit("字段总数超过 \(Self.maxTotalFields) 个")
+            throw PluginValidationError.resourceLimit(L10n.format("字段总数超过 %lld 个", Self.maxTotalFields))
         }
 
         var fieldIDs = Set<String>()
@@ -521,7 +521,7 @@ extension PluginManifest {
             }
             if field.resolvedKind == .slider, let raw = field.defaultValue, !raw.isEmpty {
                 guard let value = Double(raw), value.isFinite else {
-                    throw PluginValidationError.invalidLayout("滑杆字段「\(field.id)」的 defaultValue 必须是有限数值")
+                    throw PluginValidationError.invalidLayout(L10n.format("滑杆字段「%@」的 defaultValue 必须是有限数值", field.id))
                 }
             }
         }
@@ -531,7 +531,7 @@ extension PluginManifest {
         func validateCondition(_ condition: PluginCondition) throws {
             if condition.field == "__output__" { return }
             guard fieldIDs.contains(condition.field) else {
-                throw PluginValidationError.invalidCondition("字段不存在：\(condition.field)")
+                throw PluginValidationError.invalidCondition(L10n.format("字段不存在：%@", condition.field))
             }
         }
 
@@ -541,7 +541,7 @@ extension PluginManifest {
             }
             budget.actionCount += 1
             guard budget.actionCount <= Self.maxTotalActions else {
-                throw PluginValidationError.resourceLimit("动作总数超过 \(Self.maxTotalActions) 个")
+                throw PluginValidationError.resourceLimit(L10n.format("动作总数超过 %lld 个", Self.maxTotalActions))
             }
             guard actionIDs.insert(action.id).inserted else {
                 throw PluginValidationError.duplicateActionID(action.id)
@@ -587,7 +587,7 @@ extension PluginManifest {
                     throw PluginValidationError.missingField(action.title, "ops")
                 }
                 guard ops.count <= Self.maxScriptOps else {
-                    throw PluginValidationError.resourceLimit("script op 数量超过 \(Self.maxScriptOps) 个")
+                    throw PluginValidationError.resourceLimit(L10n.format("script op 数量超过 %lld 个", Self.maxScriptOps))
                 }
             case .sequence:
                 guard let steps = action.steps, !steps.isEmpty else {
@@ -635,10 +635,10 @@ extension PluginManifest {
             }
             budget.layoutNodeCount += 1
             guard budget.layoutNodeCount <= Self.maxLayoutNodes else {
-                throw PluginValidationError.resourceLimit("布局节点总数超过 \(Self.maxLayoutNodes) 个")
+                throw PluginValidationError.resourceLimit(L10n.format("布局节点总数超过 %lld 个", Self.maxLayoutNodes))
             }
             if let columns = layout.columns, !(1...Self.maxGridColumns).contains(columns) {
-                throw PluginValidationError.invalidLayout("grid columns 必须在 1...\(Self.maxGridColumns) 之间")
+                throw PluginValidationError.invalidLayout(L10n.format("grid columns 必须在 1...%lld 之间", Self.maxGridColumns))
             }
             if let spacing = layout.spacing, !spacing.isFinite || spacing < 0 {
                 throw PluginValidationError.invalidLayout("spacing 必须是有限非负数")
@@ -649,12 +649,12 @@ extension PluginManifest {
             switch layout.type {
             case .field:
                 guard let id = layout.field, fieldIDs.contains(id) else {
-                    throw PluginValidationError.invalidLayout("字段不存在：\(layout.field ?? "nil")")
+                    throw PluginValidationError.invalidLayout(L10n.format("字段不存在：%@", layout.field ?? "nil"))
                 }
                 layoutFieldIDs.insert(id)
             case .button:
                 guard let id = layout.action, actionIDs.contains(id) else {
-                    throw PluginValidationError.invalidLayout("动作不存在：\(layout.action ?? "nil")")
+                    throw PluginValidationError.invalidLayout(L10n.format("动作不存在：%@", layout.action ?? "nil"))
                 }
             default:
                 break

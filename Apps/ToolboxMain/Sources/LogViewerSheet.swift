@@ -16,6 +16,7 @@ struct DiagnosticLogView: View {
     @AppStorage(SharedKeys.detailedDiagnostics, store: MainPreview.isRendering
                 ? MainPreview.previewDefaults : UserDefaults(suiteName: SharedKeys.suiteName))
     private var detailed = false
+    @State private var hasLogData = false
     @State private var entries: [LogEntry] = []
     @State private var level: LogLevel?
     @State private var query = ""
@@ -119,7 +120,7 @@ struct DiagnosticLogView: View {
                         .help("在 Finder 中显示").accessibilityLabel("在 Finder 中显示")
                     Button { confirmClear = true } label: { Image(systemName: "trash") }
                         .buttonStyle(.bordered)
-                        .help("清空日志").accessibilityLabel("清空日志").disabled(entries.isEmpty && AppLog.totalBytes() == 0)
+                        .help("清空日志").accessibilityLabel("清空日志").disabled(entries.isEmpty && !hasLogData)
                     Spacer(minLength: 2)
                     Text(status.isEmpty ? "仅本机 · 512 KB 轮转" : status)
                         .font(.callout).foregroundStyle(.secondary).lineLimit(1)
@@ -150,15 +151,20 @@ struct DiagnosticLogView: View {
                 return
             }
             let latest = await Task.detached(priority: .userInitiated) {
-                Array(LogEntry.parse(AppLog.recentText(maxBytes: 1024 * 1024)).reversed())
+                let rows = LogEntry.parse(AppLog.recentText(maxBytes: 1024 * 1024))
+                return (Array(rows.reversed()), !rows.isEmpty || AppLog.totalBytes() > 0)
             }.value
-            if !Task.isCancelled { entries = latest }
+            if !Task.isCancelled { (entries, hasLogData) = latest }
         }
         .alert("清空日志？", isPresented: $confirmClear) {
             Button("清空", role: .destructive) {
-                AppLog.clear()
-                entries = []
-                revision += 1
+                guard !MainPreview.isRendering else { return }
+                Task {
+                    await Task.detached(priority: .userInitiated) { AppLog.clear() }.value
+                    entries = []
+                    hasLogData = false
+                    revision += 1
+                }
             }
             Button("取消", role: .cancel) {}
         } message: {

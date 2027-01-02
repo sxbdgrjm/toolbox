@@ -113,6 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        defer { AppLog.shared.flush() }
         AppLog.info("Agent", "Agent 退出")
         panelController?.prepareForTermination()
         hotKey.unregister()

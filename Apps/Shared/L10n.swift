@@ -123,6 +123,10 @@ enum L10n {
     /// `translate` 的短别名，便于调用点书写。
     static func t(_ zh: String) -> String { translate(zh) }
 
+    static func list(_ items: [String]) -> String {
+        items.joined(separator: effectiveLanguage == .en ? ", " : "、")
+    }
+
     /// 带占位符的动态文案：列表用 `%@` / `%lld`，按 String(format:) 传参。
     static func format(_ zh: String, _ args: CVarArg...) -> String {
         String(format: translate(zh), arguments: args)

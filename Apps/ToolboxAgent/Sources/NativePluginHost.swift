@@ -92,7 +92,7 @@ final class NativePluginContext: NSObject, ToolboxPluginContextProtocol {
     }
 
     func log(_ message: String) {
-        NSLog("NativePlugin: 已省略插件日志正文")
+        AppLog.nativeEvent(message)
     }
 }
 
