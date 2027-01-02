@@ -87,21 +87,21 @@ enum AIError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .missingKey:
-            return "还没有配置 API Key，点右上角齿轮填写。"
+            return L10n.t("还没有配置 API Key，点右上角齿轮填写。")
         case .invalidURL:
-            return "API 地址无效，请检查设置。"
+            return L10n.t("API 地址无效，请检查设置。")
         case .badResponse:
-            return "服务端返回异常，请稍后重试。"
+            return L10n.t("服务端返回异常，请稍后重试。")
         case .http(let code, let message):
-            return "请求失败（HTTP \(code)）：\(message)"
+            return L10n.format("请求失败（HTTP %@）：%@", String(code), message)
         case .emptyReply:
-            return "模型没有返回内容。"
+            return L10n.t("模型没有返回内容。")
         case .responseTooLarge:
-            return "服务端返回内容过大，已中止接收。"
+            return L10n.t("服务端返回内容过大，已中止接收。")
         case .incompleteStream:
             return L10n.t("回复中途结束，已保留收到的内容。")
         case .outputTooLong:
-            return "模型回复过长，已停止接收（已保留已生成内容）。"
+            return L10n.t("模型回复过长，已停止接收（已保留已生成内容）。")
         }
     }
 }
@@ -401,21 +401,21 @@ enum AIService {
         apiKey: String?
     ) async -> AIConnectionResult {
         guard let base = AIConfig.normalizedBaseURL(baseURL) else {
-            return .failure("API 地址无效：需要 http(s)；非本机服务必须使用 https")
+            return .failure(L10n.t("API 地址无效：需要 http(s)；非本机服务必须使用 https"))
         }
         let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedModel.isEmpty else {
-            return .failure("请填写模型名")
+            return .failure(L10n.t("请填写模型名"))
         }
         let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let host = URL(string: base)?.host?.lowercased() ?? ""
         let isLocal = host == "localhost" || host == "127.0.0.1" || host == "0.0.0.0" || host == "::1"
         if key.isEmpty, !isLocal {
-            return .failure("未配置 API Key")
+            return .failure(L10n.t("未配置 API Key"))
         }
 
         guard let url = URL(string: base + "/models") else {
-            return .failure("API 地址无效")
+            return .failure(L10n.t("API 地址无效"))
         }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
@@ -435,31 +435,31 @@ enum AIService {
                 limit: maxModelsResponseBytes, trace: trace
             )
         } catch AIHTTPError.tooLarge {
-            return .failure("模型列表响应过大，无法验证连接")
+            return .failure(L10n.t("模型列表响应过大，无法验证连接"))
         } catch {
             trace?.record(error)
-            return .failure("无法连接，请检查地址与网络")
+            return .failure(L10n.t("无法连接，请检查地址与网络"))
         }
 
         let http = response.http
         if http.statusCode == 401 || http.statusCode == 403 {
-            return .failure("Key 无效或没有权限（HTTP \(http.statusCode)）")
+            return .failure(L10n.format("Key 无效或没有权限（HTTP %@）", String(http.statusCode)))
         }
         guard http.statusCode == 200 else {
             if http.statusCode == 404 || http.statusCode == 405 {
-                return .failure("该服务不支持 GET /models（HTTP \(http.statusCode)），无法验证连接")
+                return .failure(L10n.format("该服务不支持 GET /models（HTTP %@），无法验证连接", String(http.statusCode)))
             }
             let text = String(data: response.data, encoding: .utf8) ?? ""
             let detail = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            let suffix = detail.isEmpty ? "" : "：\(String(detail.prefix(120)))"
-            return .failure("连接失败（HTTP \(http.statusCode)）\(suffix)")
+            let suffix = detail.isEmpty ? "" : (L10n.effectiveLanguage == .en ? " — " : "：") + String(detail.prefix(120))
+            return .failure(L10n.format("连接失败（HTTP %@）%@", String(http.statusCode), suffix))
         }
 
         guard let decoded = try? JSONDecoder().decode(ModelsResponse.self, from: response.data) else {
-            return .failure("服务返回的模型列表无法解析，无法验证连接")
+            return .failure(L10n.t("服务返回的模型列表无法解析，无法验证连接"))
         }
         guard !decoded.data.isEmpty else {
-            return .failure("服务返回的模型列表为空，无法确认模型「\(trimmedModel)」存在")
+            return .failure(L10n.format("服务返回的模型列表为空，无法确认模型「%@」存在", trimmedModel))
         }
 
         // 校验所选模型确实存在于服务端列表（兼容 "models/xxx" 前缀写法与大小写）。
@@ -469,12 +469,12 @@ enum AIService {
             return id == target || id.hasSuffix("/" + target)
         }
         guard matched else {
-            let names = decoded.data.prefix(5).map(\.id).joined(separator: "、")
-            let more = decoded.data.count > 5 ? " 等" : ""
-            return .failure("连接成功，但模型列表中没有「\(trimmedModel)」。可用模型：\(names)\(more)")
+            let names = L10n.list(decoded.data.prefix(5).map(\.id))
+            let more = decoded.data.count > 5 ? L10n.t(" 等") : ""
+            return .failure(L10n.format("连接成功，但模型列表中没有「%@」。可用模型：%@%@", trimmedModel, names, more))
         }
 
         trace?.success = true
-        return .ok("连接成功 · 模型「\(trimmedModel)」可用（共 \(decoded.data.count) 个模型）")
+        return .ok(L10n.format("连接成功 · 模型「%@」可用（共 %@ 个模型）", trimmedModel, String(decoded.data.count)))
     }
 }

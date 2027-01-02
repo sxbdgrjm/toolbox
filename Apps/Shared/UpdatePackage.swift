@@ -191,12 +191,12 @@ enum UpdateError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .package(let message): return "升级包无效：\(message)"
-        case .invalidManifest(let message): return "升级包清单无效：\(message)"
-        case .incompatible(let message): return message
-        case .noRollback: return "当前没有可回滚的更新"
-        case .applyFailed(let message): return "更新失败：\(message)"
-        case .rollbackFailed(let message): return "回滚失败：\(message)"
+        case .package(let message): return L10n.format("升级包无效：%@", L10n.t(message))
+        case .invalidManifest(let message): return L10n.format("升级包清单无效：%@", L10n.t(message))
+        case .incompatible(let message): return L10n.t(message)
+        case .noRollback: return L10n.t("当前没有可回滚的更新")
+        case .applyFailed(let message): return L10n.format("更新失败：%@", L10n.t(message))
+        case .rollbackFailed(let message): return L10n.format("回滚失败：%@", L10n.t(message))
         }
     }
 }
@@ -229,26 +229,26 @@ enum UpdatePackage {
         guard isZip(url) else { throw UpdateError.package("不是 zip") }
         let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         guard fileSize <= maxArchiveBytes else {
-            throw UpdateError.package("压缩包超过 \(maxArchiveBytes / 1024 / 1024)MB")
+            throw UpdateError.package(L10n.format("压缩包超过 %@MB", String(maxArchiveBytes / 1024 / 1024)))
         }
 
         let entries = try unzipEntries(url)
         // __MACOSX / .DS_Store 是 Finder 压缩产生的元数据，不计入条目上限；但路径安全检查仍覆盖它们。
         let countedEntries = entries.filter { !isMetadataEntry($0) }
-        guard countedEntries.count <= maxEntries else { throw UpdateError.package("文件数超过 \(maxEntries)") }
+        guard countedEntries.count <= maxEntries else { throw UpdateError.package(L10n.format("文件数超过 %@", String(maxEntries))) }
         for entry in entries {
             let normalized = entry.replacingOccurrences(of: "\\", with: "/")
             let components = (normalized as NSString).pathComponents
             guard !normalized.isEmpty,
                   !normalized.hasPrefix("/"),
                   !components.contains("..") else {
-                throw UpdateError.package("包含不安全路径：\(entry)")
+                throw UpdateError.package(L10n.format("包含不安全路径：%@", entry))
             }
         }
         // 先按 unzip -l 的汇总校验解压后总字节，再解压，避免先写满磁盘才发现超限。
         let total = try unzipTotalBytes(url)
         guard total <= maxExtractedBytes else {
-            throw UpdateError.package("解压后超过 \(maxExtractedBytes / 1024 / 1024)MB")
+            throw UpdateError.package(L10n.format("解压后超过 %@MB", String(maxExtractedBytes / 1024 / 1024)))
         }
 
         let staging = FileManager.default.temporaryDirectory
@@ -289,7 +289,7 @@ enum UpdatePackage {
 
     static func validate(_ manifest: UpdateManifest, contentRoot: URL) throws {
         guard manifest.format == UpdateManifest.formatName else {
-            throw UpdateError.invalidManifest("format 必须是 \(UpdateManifest.formatName)")
+            throw UpdateError.invalidManifest(L10n.format("format 必须是 %@", UpdateManifest.formatName))
         }
         guard manifest.formatVersion == UpdateManifest.supportedFormatVersion else {
             throw UpdateError.invalidManifest("不支持的 formatVersion")
@@ -317,16 +317,16 @@ enum UpdatePackage {
                 throw UpdateError.invalidManifest("files 路径不安全")
             }
             guard file.target.hasPrefix("Contents/") else {
-                throw UpdateError.invalidManifest("core 文件目标必须位于 Contents/ 内：\(file.target)")
+                throw UpdateError.invalidManifest(L10n.format("core 文件目标必须位于 Contents/ 内：%@", file.target))
             }
             guard !file.target.hasPrefix("Contents/_CodeSignature/") else {
                 throw UpdateError.invalidManifest("不能更新代码签名目录")
             }
             guard let targetKey = normalizedTargetKey(file.target) else {
-                throw UpdateError.invalidManifest("target 路径无效：\(file.target)")
+                throw UpdateError.invalidManifest(L10n.format("target 路径无效：%@", file.target))
             }
             guard targets.insert(targetKey).inserted else {
-                throw UpdateError.invalidManifest("重复的 target：\(file.target)")
+                throw UpdateError.invalidManifest(L10n.format("重复的 target：%@", file.target))
             }
             try requireFile(source: file.source, contentRoot: contentRoot, sha256: file.sha256)
         }
@@ -341,28 +341,28 @@ enum UpdatePackage {
                 let prepared = try PluginPackage.prepare(from: url)
                 defer { PluginPackage.cleanup(prepared) }
                 guard prepared.manifest.postInstall == nil else {
-                    throw UpdateError.invalidManifest("升级包内插件不能带 postInstall 脚本（\(prepared.manifest.id)）")
+                    throw UpdateError.invalidManifest(L10n.format("升级包内插件不能带 postInstall 脚本（%@）", prepared.manifest.id))
                 }
                 guard pluginIDs.insert(prepared.manifest.id).inserted else {
-                    throw UpdateError.invalidManifest("升级包内插件 id 重复：\(prepared.manifest.id)")
+                    throw UpdateError.invalidManifest(L10n.format("升级包内插件 id 重复：%@", prepared.manifest.id))
                 }
             } catch let error as UpdateError {
                 throw error
             } catch {
-                throw UpdateError.invalidManifest("插件包无效（\(plugin.source)）：\(error.localizedDescription)")
+                throw UpdateError.invalidManifest(L10n.format("插件包无效（%@）：%@", plugin.source, error.localizedDescription))
             }
         }
 
         var removedIDs = Set<String>()
         for id in manifest.removePlugins ?? [] {
             guard id.range(of: #"^[a-z0-9]+(\.[a-z0-9_-]+)+$"#, options: .regularExpression) != nil else {
-                throw UpdateError.invalidManifest("removePlugins id 无效：\(id)")
+                throw UpdateError.invalidManifest(L10n.format("removePlugins id 无效：%@", id))
             }
             guard removedIDs.insert(id).inserted else {
-                throw UpdateError.invalidManifest("removePlugins id 重复：\(id)")
+                throw UpdateError.invalidManifest(L10n.format("removePlugins id 重复：%@", id))
             }
             if pluginIDs.contains(id) {
-                throw UpdateError.invalidManifest("同一插件不能同时更新和移除：\(id)")
+                throw UpdateError.invalidManifest(L10n.format("同一插件不能同时更新和移除：%@", id))
             }
         }
 
@@ -380,28 +380,28 @@ enum UpdatePackage {
                     throw UpdateError.invalidManifest("defaults set 需要 key 和 value")
                 }
                 guard isAllowedDefaultsKey(key) else {
-                    throw UpdateError.invalidManifest("defaults 迁移不允许修改键：\(key)（仅允许 update.* 与 module.*）")
+                    throw UpdateError.invalidManifest(L10n.format("defaults 迁移不允许修改键：%@（仅允许 update.* 与 module.*）", key))
                 }
                 guard PropertyListSerialization.propertyList(value.anyValue, isValidFor: .binary) else {
-                    throw UpdateError.invalidManifest("defaults set 只支持属性列表值，数组或对象中也不能含 null")
+                    throw UpdateError.invalidManifest(L10n.t("defaults set 只支持属性列表值，数组或对象中也不能含 null"))
                 }
             case .remove:
                 guard let key = migration.key, !key.isEmpty else {
                     throw UpdateError.invalidManifest("defaults remove 需要 key")
                 }
                 guard isAllowedDefaultsKey(key) else {
-                    throw UpdateError.invalidManifest("defaults 迁移不允许修改键：\(key)（仅允许 update.* 与 module.*）")
+                    throw UpdateError.invalidManifest(L10n.format("defaults 迁移不允许修改键：%@（仅允许 update.* 与 module.*）", key))
                 }
             case .rename:
                 guard let from = migration.from, let to = migration.to, !from.isEmpty, !to.isEmpty else {
                     throw UpdateError.invalidManifest("defaults rename 需要 from 和 to")
                 }
                 guard isAllowedDefaultsKey(from), isAllowedDefaultsKey(to) else {
-                    throw UpdateError.invalidManifest("defaults 迁移不允许修改键：\(from) → \(to)（仅允许 update.* 与 module.*）")
+                    throw UpdateError.invalidManifest(L10n.format("defaults 迁移不允许修改键：%@ → %@（仅允许 update.* 与 module.*）", from, to))
                 }
                 // 04：defaults 按完整键名比较；同名 rename 会先写后删，直接拒绝。
                 guard from != to else {
-                    throw UpdateError.invalidManifest("defaults rename 的源与目标不能相同：\(from)")
+                    throw UpdateError.invalidManifest(L10n.format("defaults rename 的源与目标不能相同：%@", from))
                 }
             }
         case .json:
@@ -427,7 +427,7 @@ enum UpdatePackage {
                 let toParts = try jsonPathComponents(to)
                 // 04：按路径段检查同名、祖先、后代重叠；`a` 与 `ab` 等仅字符串前缀相同的独立键仍可迁移。
                 guard !jsonPathsOverlap(fromParts, toParts) else {
-                    throw UpdateError.invalidManifest("json rename 的源与目标路径重叠：\(from) → \(to)")
+                    throw UpdateError.invalidManifest(L10n.format("json rename 的源与目标路径重叠：%@ → %@", from, to))
                 }
             }
         }
@@ -477,15 +477,15 @@ enum UpdatePackage {
     /// 键名本身含 "." 无法表达（不支持转义 / 数组下标）。
     static func jsonPathComponents(_ raw: String) throws -> [String] {
         guard !raw.isEmpty else {
-            throw UpdateError.invalidManifest("json path 不能为空")
+            throw UpdateError.invalidManifest(L10n.t("json path 不能为空"))
         }
         guard !raw.hasPrefix("."), !raw.hasSuffix("."), !raw.contains(".."),
               !raw.contains("\\"), !raw.contains("//") else {
-            throw UpdateError.invalidManifest("json path 无效：\(raw)")
+            throw UpdateError.invalidManifest(L10n.format("json path 无效：%@", raw))
         }
         let parts = raw.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
         guard parts.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
-            throw UpdateError.invalidManifest("json path 含空段：\(raw)")
+            throw UpdateError.invalidManifest(L10n.format("json path 含空段：%@", raw))
         }
         return parts
     }
@@ -505,18 +505,18 @@ enum UpdatePackage {
         let url = contentRoot.appendingPathComponent(source).standardizedFileURL
         let root = contentRoot.standardizedFileURL.path
         guard url.path.hasPrefix(root + "/") else {
-            throw UpdateError.invalidManifest("source 越界：\(source)")
+            throw UpdateError.invalidManifest(L10n.format("source 越界：%@", source))
         }
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue else {
-            throw UpdateError.invalidManifest("缺少文件：\(source)")
+            throw UpdateError.invalidManifest(L10n.format("缺少文件：%@", source))
         }
         guard sha256.count == 64, sha256.allSatisfy({ $0.isHexDigit }) else {
-            throw UpdateError.invalidManifest("sha256 格式错误：\(source)")
+            throw UpdateError.invalidManifest(L10n.format("sha256 格式错误：%@", source))
         }
         let actual = try sha256Hex(of: url)
         guard actual.lowercased() == sha256.lowercased() else {
-            throw UpdateError.invalidManifest("文件哈希不匹配：\(source)")
+            throw UpdateError.invalidManifest(L10n.format("文件哈希不匹配：%@", source))
         }
         return url
     }
@@ -558,7 +558,7 @@ enum UpdatePackage {
         for case let fileURL as URL in enumerator {
             let values = try fileURL.resourceValues(forKeys: Set(keys))
             if values.isSymbolicLink == true {
-                throw UpdateError.package("包含符号链接：\(fileURL.lastPathComponent)")
+                throw UpdateError.package(L10n.format("包含符号链接：%@", fileURL.lastPathComponent))
             }
             // __MACOSX / .DS_Store 不计入文件数与解压字节；其余所有安全检查照常执行。
             let relative = fileURL.standardizedFileURL.pathComponents

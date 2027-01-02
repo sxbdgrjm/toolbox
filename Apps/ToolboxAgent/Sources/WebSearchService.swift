@@ -19,17 +19,17 @@ enum WebSearchError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unsupportedProvider:
-            return "当前 API 地址不支持联网搜索（仅 DeepSeek 官方地址支持 Search）。"
+            return L10n.t("当前 API 地址不支持联网搜索（仅 DeepSeek 官方地址支持 Search）。")
         case .missingKey:
-            return "联网搜索需要 API Key。"
+            return L10n.t("联网搜索需要 API Key。")
         case .badURL:
-            return "搜索接口地址无效。"
+            return L10n.t("搜索接口地址无效。")
         case .badResponse:
-            return "搜索服务返回内容无法解析。"
+            return L10n.t("搜索服务返回内容无法解析。")
         case .http(let code, let message):
-            return "搜索失败（HTTP \(code)）：\(message)"
+            return L10n.format("搜索失败（HTTP %@）：%@", String(code), message)
         case .responseTooLarge:
-            return "搜索响应过大，已中止。"
+            return L10n.t("搜索响应过大，已中止。")
         }
     }
 }

@@ -80,14 +80,14 @@ struct TextTemplate: Identifiable, Codable, Hashable {
 
     static let seeds: [TextTemplate] = [
         TextTemplate(
-            title: "Git 提交模板",
-            content: "feat(scope): 简述改动\n\n- 变更点 1\n- 变更点 2",
-            group: "开发"
+            title: L10n.t("Git 提交模板"),
+            content: L10n.t("feat(scope): 简述改动\n\n- 变更点 1\n- 变更点 2"),
+            group: L10n.t("开发")
         ),
         TextTemplate(
-            title: "常用 Shell",
+            title: L10n.t("常用 Shell"),
             content: "git status && git log --oneline -5",
-            group: "日常"
+            group: L10n.t("日常")
         ),
     ]
 }
@@ -198,22 +198,22 @@ final class PasteStore: ObservableObject {
             // P3-03：未来版本的数据只读拒绝，不改名、不覆盖、不写盘。
             templates = []
             isReadOnly = true
-            loadWarning = "模板数据由更高版本（schema \(version)）写入，当前版本无法读取；原文件未改动，请升级工具箱后再试。"
+            loadWarning = L10n.format("模板数据由更高版本（schema %@）写入，当前版本无法读取；原文件未改动，请升级工具箱后再试。", String(version))
         case .corrupt:
             do {
                 let backup = try StoreFile.recoverCorrupt(fileURL, label: "PasteStore")
                 templates = TextTemplate.seeds
                 isReadOnly = false
                 if let backup {
-                    loadWarning = "模板数据文件异常，已备份为 \(backup.lastPathComponent) 并回退为默认模板；原数据可从该备份手动恢复。"
+                    loadWarning = L10n.format("模板数据文件异常，已备份为 %@ 并回退为默认模板；原数据可从该备份手动恢复。", backup.lastPathComponent)
                 } else {
-                    loadWarning = "模板数据文件异常，已回退为默认模板；未找到可恢复的原文件。"
+                    loadWarning = L10n.t("模板数据文件异常，已回退为默认模板；未找到可恢复的原文件。")
                 }
             } catch {
                 // 备份失败：保留原文件，不清空、不写盘，避免下一次保存覆盖。
                 templates = []
                 isReadOnly = true
-                loadWarning = "模板数据文件异常且备份失败，已保留原文件未覆盖；请先手动备份数据文件后再重试。"
+                loadWarning = L10n.t("模板数据文件异常且备份失败，已保留原文件未覆盖；请先手动备份数据文件后再重试。")
             }
         }
     }

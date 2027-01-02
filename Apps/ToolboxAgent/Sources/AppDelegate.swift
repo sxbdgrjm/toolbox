@@ -313,7 +313,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.panelController.toggleVisibility()
         }
         if status != noErr {
-            statusItem.button?.toolTip = "热键 ⌘⇧Space 注册失败（\(status)），请从菜单栏打开"
+            statusItem.button?.toolTip = L10n.format("热键 ⌘⇧Space 注册失败（%@），请从菜单栏打开", String(status))
             NSLog("ToolboxAgent: hotkey register failed, OSStatus=\(status)")
         }
     }

@@ -380,7 +380,7 @@ private struct TemplateRowView: View {
             HStack(spacing: 8) {
                 IconTile(symbol: template.isDynamic ? "curlybraces" : "doc.text.fill", tint: tint, theme: theme, size: 26)
 
-                Text(template.title)
+                Text(verbatim: template.title)
                     .font(.system(size: 12.5, weight: .semibold, design: theme.fontDesign))
                     .foregroundStyle(theme.primaryText)
                     .lineLimit(1)
@@ -399,7 +399,7 @@ private struct TemplateRowView: View {
                 PillButton(title: "粘贴", theme: theme, prominent: true, help: "粘贴到当前输入框", action: onPaste)
             }
 
-            Text(template.content)
+            Text(verbatim: template.content)
                 .font(.system(size: 10.5, design: .monospaced))
                 .foregroundStyle(theme.secondaryText)
                 .textSelection(.enabled)
@@ -416,7 +416,7 @@ private struct TemplateRowView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(expanded ? "收起" : "展开全文")
+                .help(L10n.t(expanded ? "收起" : "展开全文"))
             }
         }
         .padding(10)

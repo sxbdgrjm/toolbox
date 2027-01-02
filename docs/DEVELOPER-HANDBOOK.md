@@ -332,6 +332,12 @@ ToolSegments 遵从减少动态效果与减少透明度偏好。支持时用 gla
 - 在非 iCloud 同步的临时目录合并和签名两个程序，避免同步服务回写 FinderInfo。两个压缩包需重新生成校验值。修订一沿用 Beta 4 版本号，只在较早版本的独立副本上验证升级与回退。
 
 
+## 悬浮窗本地化（Beta 10）
+
+- 用户可见的固定提示使用 `L10n.t`，动态消息使用 `L10n.format`，在拼接文件名、状态码或错误详情前翻译格式串。第三方返回内容和用户数据不得作为格式串。
+- 分别使用 `TOOLBOX_LANGUAGE=en` 和 `TOOLBOX_LANGUAGE=zh-Hans` 跑主程序与内嵌 Agent 自检。确认 `agent localization` 通过，升级包里两个进程的英文资源一致。系统和第三方错误可能保留来源语言。
+- 日志脱敏自检覆盖 `accessKey` 和 `authKey` 及其常见变体。调用方仍须避免传入凭据和业务数据。
+
 ## 诊断日志（Beta 9）
 
 - 两个进程使用共享偏好 `SharedKeys.detailedDiagnostics`，默认关闭。通过 `AppLog.trace` 建立每次操作独占的记录，在所有返回路径结束时调用一次 `finish()`。关闭后正在执行的操作也会在入队前复查开关。

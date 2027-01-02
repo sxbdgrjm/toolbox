@@ -25,7 +25,7 @@ enum AppRestart {
                 app.forceTerminate()
             }
             if !waitForExit(of: others, timeout: 2) {
-                presentFailure("其他 Toolbox 进程未能按时退出，已取消重启。")
+                presentFailure(L10n.t("其他 Toolbox 进程未能按时退出，已取消重启。"))
                 return false
             }
         }
@@ -34,12 +34,12 @@ enum AppRestart {
         let before = Set(runningApplications(settingsBundleID).map(\.processIdentifier))
         var launchError: String?
         if !launch(appURL, error: &launchError) {
-            presentFailure("启动新版 Toolbox 失败：\(launchError ?? "未知错误")。")
+            presentFailure(L10n.format("启动新版 Toolbox 失败：%@。", launchError ?? L10n.t("未知错误")))
             return false
         }
         let excluded = before.union([selfPID])
         guard waitForNewInstance(of: settingsBundleID, excluding: excluded, timeout: launchTimeout) else {
-            presentFailure("没有检测到新的 Toolbox 进程，已取消重启。")
+            presentFailure(L10n.t("没有检测到新的 Toolbox 进程，已取消重启。"))
             return false
         }
         // 新实例已确认启动，再结束当前进程。
@@ -118,13 +118,13 @@ enum AppRestart {
         }
         if finished.wait(timeout: .now() + 8) == .timedOut {
             process.terminate()
-            error = "open 超时"
+            error = L10n.t("open 超时")
             return false
         }
         let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard process.terminationStatus == 0 else {
-            error = output.isEmpty ? "open 退出码 \(process.terminationStatus)" : output
+            error = output.isEmpty ? L10n.format("open 退出码 %@", String(process.terminationStatus)) : output
             return false
         }
         return true
@@ -134,8 +134,8 @@ enum AppRestart {
         AppLog.error("Restart", "重启失败")
         let show = {
             let alert = NSAlert()
-            alert.messageText = "重启失败"
-            alert.informativeText = "\(message)\n当前窗口保持打开，可手动退出后重新打开 Toolbox。"
+            alert.messageText = L10n.t("重启失败")
+            alert.informativeText = L10n.format("%@\n当前窗口保持打开，可手动退出后重新打开 Toolbox。", message)
             alert.addButton(withTitle: "好")
             alert.alertStyle = .warning
             alert.runModal()

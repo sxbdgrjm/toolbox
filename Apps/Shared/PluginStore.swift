@@ -587,7 +587,7 @@ final class PluginStore: ObservableObject {
                     try fm.removeItem(at: target)
                 } catch {
                     return (
-                        "无法移走半安装目录：\(error.localizedDescription)",
+                        L10n.format("无法移走半安装目录：%@", error.localizedDescription),
                         movedOld ? oldBackup : nil,
                         nil
                     )
@@ -600,7 +600,7 @@ final class PluginStore: ObservableObject {
                 try fm.moveItem(at: oldBackup, to: target)
             } catch {
                 return (
-                    "无法把旧插件目录移回：\(error.localizedDescription)",
+                    L10n.format("无法把旧插件目录移回：%@", error.localizedDescription),
                     oldBackup,
                     failedDirectory
                 )

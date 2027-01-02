@@ -212,17 +212,17 @@ final class AIChatStore: ObservableObject {
                 _ = try StoreFile.recoverCorrupt(fileURL, label: "AIChatStore")
                 conversations = []
                 activeID = nil
-                loadError = "对话数据损坏（\(reason)），原文件已备份；已从空列表开始。"
+                loadError = L10n.format("对话数据损坏（%@），原文件已备份；已从空列表开始。", reason)
             } catch {
                 // 备份失败：保留原文件与当前内存状态，不 persist，避免覆盖唯一副本。
                 writeBlocked = true
-                loadError = "对话数据损坏且无法备份（\(error.localizedDescription)），未覆盖原文件；本次会话暂不保存。"
+                loadError = L10n.format("对话数据损坏且无法备份（%@），未覆盖原文件；本次会话暂不保存。", error.localizedDescription)
                 NSLog("AIChatStore load failed: code=\((error as NSError).code)")
             }
         case .unsupportedVersion(let version):
             // 更高版本写入的数据：只读拒绝，保留原文件，不 persist。
             writeBlocked = true
-            loadError = "对话数据由更高版本（schema v\(version)）写入，当前版本无法读取；已保留原文件。"
+            loadError = L10n.format("对话数据由更高版本（schema v%@）写入，当前版本无法读取；已保留原文件。", String(version))
             NSLog("AIChatStore: unsupported schemaVersion \(version)")
         }
     }
@@ -660,7 +660,7 @@ struct AIChatView: View {
                 Image(systemName: "globe")
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(AIConfig.webSearch ? theme.accent : theme.tertiaryText)
-                    .help(AIConfig.webSearch ? "联网搜索已开启" : "未联网")
+                    .help(L10n.t(AIConfig.webSearch ? "联网搜索已开启" : "未联网"))
             } else {
                 StatusDot(color: Color(hex: 0xF59E0B))
                 Text("未配置 API Key · 点右上角齿轮填写")
@@ -842,7 +842,7 @@ struct AIChatView: View {
                 )
         }
         .buttonStyle(.plain)
-        .help(provider.note)
+        .help(L10n.t(provider.note))
     }
 
     private func settingsField(_ label: String, text: Binding<String>, placeholder: String) -> some View {
@@ -1105,7 +1105,7 @@ struct AIChatView: View {
     private func userBubble(_ message: ChatMessage) -> some View {
         HStack(alignment: .bottom, spacing: 6) {
             Spacer(minLength: 34)
-            Text(message.text)
+            Text(verbatim: message.text)
                 .font(.system(size: 11.5, design: theme.fontDesign))
                 .foregroundStyle(Color.white)
                 .lineSpacing(2)
@@ -1291,7 +1291,7 @@ struct AIChatView: View {
                     // R3-11：用户主动停止 / 会话被删除导致的取消，不写“联网搜索失败”。
                     if isCancellation(error) || Task.isCancelled { return }
                     store.recordFailure(in: conversationID, questionID: question.id, partialID: nil,
-                                        message: "联网搜索失败：\(error.localizedDescription)")
+                                        message: L10n.format("联网搜索失败：%@", error.localizedDescription))
                     return
                 }
             }
@@ -1343,7 +1343,7 @@ struct AIChatView: View {
                     let footer = sources.enumerated()
                         .map { "\n\($0.offset + 1). \($0.element.title) — \($0.element.url)" }
                         .joined(separator: "\n")
-                    accumulated += "\n\n---\n**参考来源**\n" + footer
+                    accumulated += L10n.t("\n\n---\n**参考来源**\n") + footer
                     store.updateMessage(in: conversationID, id: assistantID, text: accumulated)
                 }
 
@@ -1584,7 +1584,7 @@ private struct AssistantBubble: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(reasoningExpanded ? "收起思考过程" : "展开思考过程")
+            .help(L10n.t(reasoningExpanded ? "收起思考过程" : "展开思考过程"))
 
             if reasoningExpanded {
                 Text(reasoningText)

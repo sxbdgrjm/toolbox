@@ -64,9 +64,16 @@ enum AlarmWeekday {
     static let displayOrder: [Int] = [2, 3, 4, 5, 6, 7, 1]
 
     static func shortName(_ weekday: Int) -> String {
-        let names = ["日", "一", "二", "三", "四", "五", "六"]
+        let names = L10n.effectiveLanguage == .en ? ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] : ["日", "一", "二", "三", "四", "五", "六"]
         let index = min(max(weekday - 1, 0), 6)
         return names[index]
+    }
+
+    static func label(_ weekday: Int) -> String {
+        if L10n.effectiveLanguage == .en {
+            return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][min(max(weekday - 1, 0), 6)]
+        }
+        return "周" + shortName(weekday)
     }
 
     /// 过滤非法星期并去重，按 UI 展示顺序（周一 → 周日）排列。
@@ -77,10 +84,10 @@ enum AlarmWeekday {
 
     static func repeatText(_ days: [Int]) -> String {
         let set = Set(days.filter { all.contains($0) })
-        if set.isEmpty { return "不重复" }
-        if set.count == 7 { return "每天" }
-        if set == Set([2, 3, 4, 5, 6]) { return "工作日" }
-        return displayOrder.filter { set.contains($0) }.map { "周" + shortName($0) }.joined(separator: " ")
+        if set.isEmpty { return L10n.t("不重复") }
+        if set.count == 7 { return L10n.t("每天") }
+        if set == Set([2, 3, 4, 5, 6]) { return L10n.t("工作日") }
+        return displayOrder.filter { set.contains($0) }.map(label).joined(separator: " ")
     }
 }
 
@@ -133,13 +140,13 @@ enum AlarmMediaError: LocalizedError {
         switch self {
         case .tooLarge(let kind, let limit):
             let mb = limit / (1024 * 1024)
-            return kind == .audio ? "音频超过 \(mb) MB 上限" : "图片超过 \(mb) MB 上限"
+            return kind == .audio ? L10n.format("音频超过 %@ MB 上限", String(mb)) : L10n.format("图片超过 %@ MB 上限", String(mb))
         case .unsupportedType:
-            return "不支持的文件类型"
+            return L10n.t("不支持的文件类型")
         case .unreadable:
-            return "无法读取所选文件"
+            return L10n.t("无法读取所选文件")
         case .copyFailed:
-            return "无法保存到闹钟媒体目录"
+            return L10n.t("无法保存到闹钟媒体目录")
         }
     }
 }
@@ -391,15 +398,15 @@ struct Alarm: Identifiable, Codable, Equatable {
             let hours = seconds / 3600
             let minutes = (seconds % 3600) / 60
             let secs = seconds % 60
-            if hours > 0 { return String(format: "倒计时 %d:%02d:%02d", hours, minutes, secs) }
-            return String(format: "倒计时 %02d:%02d", minutes, secs)
+            if hours > 0 { return L10n.format("倒计时 %d:%02d:%02d", hours, minutes, secs) }
+            return L10n.format("倒计时 %02d:%02d", minutes, secs)
         case .scheduled:
             let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "zh_CN")
+            formatter.locale = L10n.locale
             formatter.dateFormat = "HH:mm"
             let time = formatter.string(from: scheduledDate)
             if repeatWeekdays.isEmpty {
-                formatter.dateFormat = "M月d日 HH:mm"
+                formatter.dateFormat = L10n.effectiveLanguage == .en ? "MMM d HH:mm" : "M月d日 HH:mm"
                 return formatter.string(from: scheduledDate)
             }
             return "\(time) · \(AlarmWeekday.repeatText(repeatWeekdays))"
@@ -407,24 +414,24 @@ struct Alarm: Identifiable, Codable, Equatable {
     }
 
     var nextFireText: String {
-        guard isEnabled else { return lastMissedAt != nil ? "已错过提醒" : "已关闭" }
-        guard let fireDate else { return "待设置" }
-        if fireDate <= Date() { return "即将触发" }
+        guard isEnabled else { return lastMissedAt != nil ? L10n.t("已错过提醒") : L10n.t("已关闭") }
+        guard let fireDate else { return L10n.t("待设置") }
+        if fireDate <= Date() { return L10n.t("即将触发") }
 
         let calendar = Calendar.current
         let timeFormatter = DateFormatter()
-        timeFormatter.locale = Locale(identifier: "zh_CN")
+        timeFormatter.locale = L10n.locale
         timeFormatter.dateFormat = "HH:mm"
 
         if calendar.isDateInToday(fireDate) {
-            return "今天 \(timeFormatter.string(from: fireDate))"
+            return L10n.format("今天 %@", timeFormatter.string(from: fireDate))
         }
         if calendar.isDateInTomorrow(fireDate) {
-            return "明天 \(timeFormatter.string(from: fireDate))"
+            return L10n.format("明天 %@", timeFormatter.string(from: fireDate))
         }
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "M月d日 HH:mm"
+        formatter.locale = L10n.locale
+        formatter.dateFormat = L10n.effectiveLanguage == .en ? "MMM d HH:mm" : "M月d日 HH:mm"
         return formatter.string(from: fireDate)
     }
 

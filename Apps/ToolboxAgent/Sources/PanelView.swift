@@ -385,10 +385,10 @@ struct ExpandedView: View {
                 )
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(native?.title ?? page?.title ?? plugin.manifest.name)
+                    Text(verbatim: native?.title ?? page?.title ?? plugin.manifest.name)
                         .font(.system(size: 14, weight: .semibold, design: theme.fontDesign))
                         .foregroundStyle(theme.primaryText)
-                    Text(native != nil ? "原生模块 · \(plugin.manifest.name)" : (page == nil ? "插件 · v\(plugin.manifest.version)" : "模块 · \(plugin.manifest.name)"))
+                    Text(native != nil ? L10n.format("原生模块 · %@", plugin.manifest.name) : (page == nil ? L10n.format("插件 · v%@", plugin.manifest.version) : L10n.format("模块 · %@", plugin.manifest.name)))
                         .font(.system(size: 10, design: theme.fontDesign))
                         .foregroundStyle(theme.secondaryText)
                         .lineLimit(1)
@@ -679,8 +679,8 @@ struct ExpandedView: View {
                             symbol: entry.nativeModule?.icon ?? entry.module?.icon ?? plugin.manifest.displayIcon,
                             tintHex: entry.nativeModule?.tint ?? entry.module?.tint ?? plugin.manifest.displayTintHex,
                             badge: entry.module != nil || entry.nativeModule != nil
-                                ? "模块 · \(plugin.manifest.name)"
-                                : "插件 · v\(plugin.manifest.version)",
+                                ? L10n.format("模块 · %@", plugin.manifest.name)
+                                : L10n.format("插件 · v%@", plugin.manifest.version),
                             theme: theme,
                             compact: compactCard,
                             isManaging: model.isManagingModules,

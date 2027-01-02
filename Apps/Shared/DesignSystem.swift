@@ -196,7 +196,7 @@ struct IconActionButton: View {
                 NSCursor.arrow.set()
             }
         }
-        .help(help ?? "")
+        .help(L10n.t(help ?? ""))
     }
 }
 
@@ -264,7 +264,7 @@ struct PillButton: View {
                 NSCursor.arrow.set()
             }
         }
-        .help(help ?? "")
+        .help(L10n.t(help ?? ""))
     }
 }
 

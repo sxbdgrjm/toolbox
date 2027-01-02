@@ -38,20 +38,20 @@ enum GitHubUpdateError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .network(let message): return "网络请求失败：\(message)"
-        case .rateLimited: return "GitHub API 请求次数已用完，请稍后再试，或手动导入升级包"
-        case .noRelease: return "GitHub 上还没有发布版本"
-        case .invalidRelease(let message): return "GitHub Release 无效：\(message)"
-        case .invalidCurrentVersion: return "当前版本无法识别"
-        case .missingUpdateAsset(let expected): return "未找到对应版本的升级包：\(expected)"
-        case .invalidAssetURL: return "升级包下载地址不是官方 GitHub 仓库"
-        case .untrustedRedirect(let host): return "下载被重定向到非官方地址：\(host)"
-        case .downloadTooLarge: return "升级包过大，已拒绝下载"
-        case .downloadEmpty: return "下载的升级包为空"
+        case .network(let message): return L10n.format("网络请求失败：%@", message)
+        case .rateLimited: return L10n.t("GitHub API 请求次数已用完，请稍后再试，或手动导入升级包")
+        case .noRelease: return L10n.t("GitHub 上还没有发布版本")
+        case .invalidRelease(let message): return L10n.format("GitHub Release 无效：%@", L10n.t(message))
+        case .invalidCurrentVersion: return L10n.t("当前版本无法识别")
+        case .missingUpdateAsset(let expected): return L10n.format("未找到对应版本的升级包：%@", expected)
+        case .invalidAssetURL: return L10n.t("升级包下载地址不是官方 GitHub 仓库")
+        case .untrustedRedirect(let host): return L10n.format("下载被重定向到非官方地址：%@", host)
+        case .downloadTooLarge: return L10n.t("升级包过大，已拒绝下载")
+        case .downloadEmpty: return L10n.t("下载的升级包为空")
         case .downloadSizeMismatch(let expected, let actual):
-            return "下载大小与 Release 声明不一致（声明 \(expected) 字节，实际 \(actual) 字节）"
-        case .releaseTooLarge: return "GitHub Release 响应过大，已拒绝读取"
-        case .httpStatus(let code): return "GitHub 返回 HTTP \(code)"
+            return L10n.format("下载大小与 Release 声明不一致（声明 %@ 字节，实际 %@ 字节）", String(expected), String(actual))
+        case .releaseTooLarge: return L10n.t("GitHub Release 响应过大，已拒绝读取")
+        case .httpStatus(let code): return L10n.format("GitHub 返回 HTTP %@", String(code))
         }
     }
 }
@@ -294,10 +294,10 @@ enum GitHubUpdateService {
         parser.delegate = delegate
         parser.shouldProcessNamespaces = false
         guard parser.parse() else {
-            throw GitHubUpdateError.invalidRelease("Release Atom 无法解析：\(parser.parserError?.localizedDescription ?? "未知错误")")
+            throw GitHubUpdateError.invalidRelease(L10n.format("Release Atom 无法解析：%@", parser.parserError?.localizedDescription ?? L10n.t("未知错误")))
         }
         guard !delegate.tags.isEmpty else {
-            throw GitHubUpdateError.invalidRelease("Release Atom 中未找到版本标签")
+            throw GitHubUpdateError.invalidRelease(L10n.t("Release Atom 中未找到版本标签"))
         }
         return delegate.tags
     }
@@ -326,7 +326,7 @@ enum GitHubUpdateService {
             selected = (version, tag)
         }
         guard sawValidVersion else {
-            throw GitHubUpdateError.invalidRelease("Release Atom 未包含有效版本")
+            throw GitHubUpdateError.invalidRelease(L10n.t("Release Atom 未包含有效版本"))
         }
         if let selected {
             return .manualUpdate(version: selected.version, tag: selected.tag, reason: reason)
@@ -366,7 +366,7 @@ enum GitHubUpdateService {
             throw GitHubUpdateError.network("响应格式无效")
         }
         guard (200...299).contains(http.statusCode) else {
-            throw GitHubUpdateError.network("发布页返回 HTTP \(http.statusCode)")
+            throw GitHubUpdateError.network(L10n.format("发布页返回 HTTP %@", String(http.statusCode)))
         }
         if http.expectedContentLength > Int64(maxAtomBytes) {
             throw GitHubUpdateError.releaseTooLarge
@@ -475,11 +475,11 @@ enum GitHubUpdateService {
         let rawTag = release.tagName.trimmingCharacters(in: .whitespacesAndNewlines)
         let rawVersion = versionString(fromTag: rawTag)
         guard let newVersion = SemVer(rawVersion) else {
-            throw GitHubUpdateError.invalidRelease("tag_name 不是 x.y.z 或 x.y.z-beta.xx：\(release.tagName)")
+            throw GitHubUpdateError.invalidRelease(L10n.format("tag_name 不是 x.y.z 或 x.y.z-beta.xx：%@", release.tagName))
         }
         // 正式通道不接受 Beta tag；防止仓库误把 Beta 标记成正式 Release 后推给正式用户。
         guard !newVersion.isBeta else {
-            throw GitHubUpdateError.invalidRelease("latest Release 不能是 Beta 版本：\(release.tagName)")
+            throw GitHubUpdateError.invalidRelease(L10n.format("latest Release 不能是 Beta 版本：%@", release.tagName))
         }
         guard newVersion > current else { return nil }
         return try makeUpdate(release: release, version: newVersion, tag: rawTag)
@@ -557,7 +557,7 @@ enum GitHubUpdateService {
         }
         let expectedName = expectedAssetName(for: update.version)
         guard update.assetName == expectedName else {
-            throw GitHubUpdateError.invalidRelease("升级包文件名与版本不匹配：\(update.assetName)")
+            throw GitHubUpdateError.invalidRelease(L10n.format("升级包文件名与版本不匹配：%@", update.assetName))
         }
         var request = URLRequest(url: update.downloadURL)
         request.httpMethod = "GET"

@@ -132,7 +132,7 @@ enum PluginShellRunner {
                     continuation.resume(
                         returning: PluginShellResult(
                             status: -1,
-                            output: "无法创建管道",
+                            output: L10n.t("无法创建管道"),
                             timedOut: false,
                             truncated: false,
                             cancelled: false
@@ -186,7 +186,7 @@ enum PluginShellRunner {
                     continuation.resume(
                         returning: PluginShellResult(
                             status: -1,
-                            output: "无法启动命令：\(message)",
+                            output: L10n.format("无法启动命令：%@", message),
                             timedOut: false,
                             truncated: false,
                             cancelled: false

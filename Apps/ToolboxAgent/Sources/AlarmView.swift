@@ -162,7 +162,7 @@ private struct AlarmRowView: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
-                    Text(alarm.title.isEmpty ? "闹钟" : alarm.title)
+                    Text(verbatim: alarm.title.isEmpty ? L10n.t("闹钟") : alarm.title)
                         .font(.system(size: 12.5, weight: .semibold, design: theme.fontDesign))
                         .foregroundStyle(theme.primaryText)
                         .lineLimit(1)
@@ -586,7 +586,7 @@ struct AlarmEditorView: View {
 
     private var customSoundName: String {
         if let path = alarm.soundPath {
-            return "自定义：\((path as NSString).lastPathComponent)"
+            return L10n.format("自定义：%@", (path as NSString).lastPathComponent)
         }
         return "未选择自定义音频（使用预设）"
     }
@@ -613,7 +613,7 @@ struct AlarmEditorView: View {
             )
         }
         .buttonStyle(.plain)
-        .help("使用预设提示音 \(name)")
+        .help(L10n.format("使用预设提示音 %@", name))
     }
 
     private var footerRow: some View {
@@ -702,7 +702,7 @@ struct AlarmEditorView: View {
             Text(label)
                 .font(.system(size: 10, weight: .medium, design: theme.fontDesign))
                 .foregroundStyle(theme.secondaryText)
-                .frame(width: 22, alignment: .leading)
+                .frame(width: L10n.effectiveLanguage == .en ? 32 : 22, alignment: .leading)
 
             TextField("0", value: clamped, format: .number)
                 .textFieldStyle(.plain)
@@ -785,7 +785,7 @@ struct AlarmEditorView: View {
                 )
         }
         .buttonStyle(.plain)
-        .help("周\(AlarmWeekday.shortName(weekday))")
+        .help(AlarmWeekday.label(weekday))
     }
 
     private func colorRow(_ label: String, binding: Binding<Color>) -> some View {
@@ -951,7 +951,7 @@ struct AlarmEditorView: View {
                     assign(imported.path)
                 } catch {
                     let detail = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                    failureMessage = kind == .image ? "图片未使用：\(detail)" : "音频未使用：\(detail)"
+                    failureMessage = kind == .image ? L10n.format("图片未使用：%@", detail) : L10n.format("音频未使用：%@", detail)
                 }
             }
             onShow()

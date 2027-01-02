@@ -670,7 +670,7 @@ extension PluginManifest {
             let missing = fieldIDs.subtracting(layoutFieldIDs)
             if !missing.isEmpty {
                 throw PluginValidationError.invalidLayout(
-                    "字段未放入 layout：\(missing.sorted().joined(separator: "、"))"
+                    L10n.format("字段未放入 layout：%@", L10n.list(missing.sorted()))
                 )
             }
         }

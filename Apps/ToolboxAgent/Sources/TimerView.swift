@@ -135,21 +135,21 @@ struct TimerView: View {
         switch timer.mode {
         case .stopwatch:
             let count = timer.laps.count
-            return count == 0 ? "正计时 · 点开始计时" : "已计 \(count) 圈"
+            return count == 0 ? "正计时 · 点开始计时" : L10n.format("已计 %@ 圈", String(count))
         case .countdown:
             if timer.countdownRunning {
-                return "共 \(timer.countdownTotalText) · 到点弹窗提醒"
+                return L10n.format("共 %@ · 到点弹窗提醒", timer.countdownTotalText)
             }
             if timer.countdownMissed {
-                return "已错过提醒 · 共 \(timer.countdownTotalText)"
+                return L10n.format("已错过提醒 · 共 %@", timer.countdownTotalText)
             }
             if timer.countdownRemaining <= 0 {
-                return "已结束 · 共 \(timer.countdownTotalText)"
+                return L10n.format("已结束 · 共 %@", timer.countdownTotalText)
             }
             if timer.countdownRemaining < timer.countdownConfigured {
-                return "已暂停 · 共 \(timer.countdownTotalText)"
+                return L10n.format("已暂停 · 共 %@", timer.countdownTotalText)
             }
-            return "共 \(timer.countdownTotalText) · 到点弹窗提醒"
+            return L10n.format("共 %@ · 到点弹窗提醒", timer.countdownTotalText)
         }
     }
 
@@ -158,7 +158,7 @@ struct TimerView: View {
         if timer.mode == .stopwatch {
             return timer.stopwatchElapsed > 0 ? "已暂停" : "未开始"
         }
-        if timer.countdownMissed { return "已错过提醒" }
+        if timer.countdownMissed { return L10n.t("已错过提醒") }
         if timer.countdownRemaining <= 0 { return "已结束" }
         return timer.countdownRemaining < timer.countdownConfigured ? "已暂停" : "待开始"
     }
@@ -262,7 +262,7 @@ struct TimerView: View {
 
     private var presetsCard: some View {
         let configLocked = timer.countdownConfigLocked
-        let lockHint = configLocked ? "运行或暂停中不能改总时长，先重置" : ""
+        let lockHint = configLocked ? L10n.t("运行或暂停中不能改总时长，先重置") : ""
         return VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Text("快捷时长")
@@ -284,7 +284,7 @@ struct TimerView: View {
                         customMinutes = minutes
                         timer.setCountdown(minutes: minutes)
                     } label: {
-                        Text(minutes >= 60 ? "1 时" : "\(minutes) 分")
+                        Text(minutes >= 60 ? "1 时" : L10n.format("%@ 分", String(minutes)))
                             .font(.system(size: 9.5, weight: .medium, design: theme.fontDesign))
                             .foregroundStyle(selected ? Color.white : theme.secondaryText)
                             .frame(maxWidth: .infinity)

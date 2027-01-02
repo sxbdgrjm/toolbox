@@ -183,22 +183,22 @@ final class LauncherStore: ObservableObject {
             // P3-03：未来版本的数据只读拒绝，不改名、不覆盖、不写盘。
             entries = []
             isReadOnly = true
-            loadWarning = "快捷方式数据由更高版本（schema \(version)）写入，当前版本无法读取；原文件未改动，请升级工具箱后再试。"
+            loadWarning = L10n.format("快捷方式数据由更高版本（schema %@）写入，当前版本无法读取；原文件未改动，请升级工具箱后再试。", String(version))
         case .corrupt:
             do {
                 let backup = try StoreFile.recoverCorrupt(fileURL, label: "LauncherStore")
                 entries = Self.seeds
                 isReadOnly = false
                 if let backup {
-                    loadWarning = "快捷方式数据文件异常，已备份为 \(backup.lastPathComponent) 并回退为默认站点；原数据可从该备份手动恢复。"
+                    loadWarning = L10n.format("快捷方式数据文件异常，已备份为 %@ 并回退为默认站点；原数据可从该备份手动恢复。", backup.lastPathComponent)
                 } else {
-                    loadWarning = "快捷方式数据文件异常，已回退为默认站点；未找到可恢复的原文件。"
+                    loadWarning = L10n.t("快捷方式数据文件异常，已回退为默认站点；未找到可恢复的原文件。")
                 }
             } catch {
                 // 备份失败：保留原文件，不清空、不写盘，避免下一次保存覆盖。
                 entries = []
                 isReadOnly = true
-                loadWarning = "快捷方式数据文件异常且备份失败，已保留原文件未覆盖；请先手动备份数据文件后再重试。"
+                loadWarning = L10n.t("快捷方式数据文件异常且备份失败，已保留原文件未覆盖；请先手动备份数据文件后再重试。")
             }
         }
     }

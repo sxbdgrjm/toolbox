@@ -31,31 +31,31 @@ enum PluginScriptError: Error, LocalizedError {
     var errorDescription: String? {
         switch self {
         case .unknownOp(let op):
-            return "不支持的处理指令：\(op)"
+            return L10n.format("不支持的处理指令：%@", op)
         case .invalidJSON:
-            return "不是合法 JSON"
+            return L10n.t("不是合法 JSON")
         case .missingPath:
-            return "缺少 JSON 路径"
+            return L10n.t("缺少 JSON 路径")
         case .stepFailed(let op):
-            return "处理指令执行失败：\(op)"
+            return L10n.format("处理指令执行失败：%@", op)
         case .tooManyOps(let count):
-            return "脚本指令过多（\(count) 个，上限 \(PluginScript.maxOps) 个）"
+            return L10n.format("脚本指令过多（%@ 个，上限 %@ 个）", String(count), String(PluginScript.maxOps))
         case .inputTooLong(let count):
-            return "输入文本过长（\(count) 字符，上限 \(PluginScript.maxInputLength) 字符）"
+            return L10n.format("输入文本过长（%@ 字符，上限 %@ 字符）", String(count), String(PluginScript.maxInputLength))
         case .outputTooLong:
-            return "脚本处理结果过长（上限 \(PluginScript.maxIntermediateLength) 字符）"
+            return L10n.format("脚本处理结果过长（上限 %@ 字符）", String(PluginScript.maxIntermediateLength))
         case .patternTooLong(let count):
-            return "正则表达式过长（\(count) 字符，上限 \(PluginScript.maxRegexPatternLength) 字符）"
+            return L10n.format("正则表达式过长（%@ 字符，上限 %@ 字符）", String(count), String(PluginScript.maxRegexPatternLength))
         case .invalidPattern(let pattern):
-            return "正则表达式无效：\(pattern)"
+            return L10n.format("正则表达式无效：%@", pattern)
         case .regexTooComplex:
-            return "正则表达式可能发生灾难性回溯（嵌套量词或量词化的分支），已拒绝执行"
+            return L10n.t("正则表达式可能发生灾难性回溯（嵌套量词或量词化的分支），已拒绝执行")
         case .regexTimedOut:
-            return "正则匹配超过 \(Int(PluginScript.regexTimeout)) 秒，已中止"
+            return L10n.format("正则匹配超过 %@ 秒，已中止", String(Int(PluginScript.regexTimeout)))
         case .regexBusy:
-            return "正则匹配任务过多，请稍后重试"
+            return L10n.t("正则匹配任务过多，请稍后重试")
         case .scriptTimedOut:
-            return "脚本处理总时长超过 \(Int(PluginScript.totalRegexBudget)) 秒，已中止"
+            return L10n.format("脚本处理总时长超过 %@ 秒，已中止", String(Int(PluginScript.totalRegexBudget)))
         }
     }
 }

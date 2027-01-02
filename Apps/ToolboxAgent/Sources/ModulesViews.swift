@@ -330,7 +330,7 @@ enum Calc {
 
     static func evaluate(_ input: String) -> Result {
         guard input.count <= maxInputLength else {
-            return .error("算式过长（最多 \(maxInputLength) 个字符）")
+            return .error(L10n.format("算式过长（最多 %@ 个字符）", String(maxInputLength)))
         }
 
         let source = input
@@ -477,7 +477,7 @@ enum Calc {
         } catch CalcError.divideByZero {
             return .error("除数不能为 0")
         } catch CalcError.tooDeep {
-            return .error("括号嵌套过深（最多 \(maxNestingDepth) 层）")
+            return .error(L10n.format("括号嵌套过深（最多 %@ 层）", String(maxNestingDepth)))
         } catch {
             return .error("无法解析")
         }

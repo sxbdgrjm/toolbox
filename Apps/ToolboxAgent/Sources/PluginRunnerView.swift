@@ -79,7 +79,7 @@ struct PluginRunnerView: View {
                     }
                 } else {
                     if let description = pageDescription, !description.isEmpty {
-                        Text(description)
+                        Text(verbatim: description)
                             .font(.system(size: 10.5, design: theme.fontDesign))
                             .foregroundStyle(theme.secondaryText)
                             .fixedSize(horizontal: false, vertical: true)
@@ -147,7 +147,7 @@ struct PluginRunnerView: View {
             case .field:
                 if let field = pageFields.first(where: { $0.id == layout.field }) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(field.label)
+                        Text(verbatim: field.label)
                             .font(.system(size: 10, weight: .medium, design: theme.fontDesign))
                             .foregroundStyle(theme.secondaryText)
                         fieldInput(field)
@@ -158,7 +158,7 @@ struct PluginRunnerView: View {
                     actionButton(action)
                 }
             case .text:
-                Text(rendered(layout.text ?? ""))
+                Text(verbatim: rendered(layout.text ?? ""))
                     .font(.system(
                         size: layout.style == "title" ? 13 : (layout.style == "caption" ? 9.5 : 10.5),
                         weight: layout.style == "title" ? .semibold : .regular,
@@ -231,7 +231,7 @@ struct PluginRunnerView: View {
                 .foregroundStyle(theme.tertiaryText)
             ForEach(missingLayoutFields) { field in
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(field.label)
+                    Text(verbatim: field.label)
                         .font(.system(size: 10, weight: .medium, design: theme.fontDesign))
                         .foregroundStyle(theme.secondaryText)
                     fieldInput(field)
@@ -256,7 +256,7 @@ struct PluginRunnerView: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(pageFields) { field in
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(field.label)
+                    Text(verbatim: field.label)
                         .font(.system(size: 10, weight: .medium, design: theme.fontDesign))
                         .foregroundStyle(theme.secondaryText)
                     fieldInput(field)
@@ -382,7 +382,7 @@ struct PluginRunnerView: View {
             HStack(spacing: 6) {
                 Image(systemName: action.systemImage ?? defaultSymbol(for: action.kind))
                     .font(.system(size: 10, weight: .semibold))
-                Text(action.title)
+                Text(verbatim: action.title)
                     .font(.system(size: 11.5, weight: .semibold, design: theme.fontDesign))
                 Spacer(minLength: 0)
                 if runningActionID == action.id || activeActionID == action.id {
@@ -404,13 +404,13 @@ struct PluginRunnerView: View {
     private var displayMarkdownOutput: String {
         let limit = 50_000
         guard output.count > limit else { return output }
-        return String(output.prefix(limit)) + "\n\n…（仅显示前 50KB，可复制全部）"
+        return String(output.prefix(limit)) + L10n.t("\n\n…（仅显示前 50KB，可复制全部）")
     }
 
     private var displayOutput: String {
         let limit = 200_000
         guard output.count > limit else { return output }
-        return String(output.prefix(limit)) + "\n\n…（仅显示前 200KB，可复制全部）"
+        return String(output.prefix(limit)) + L10n.t("\n\n…（仅显示前 200KB，可复制全部）")
     }
 
     private var outputCard: some View {
@@ -424,7 +424,7 @@ struct PluginRunnerView: View {
                     let pasteboard = NSPasteboard.general
                     pasteboard.clearContents()
                     pasteboard.setString(output, forType: .string)
-                    onNotify("已复制输出")
+                    onNotify(L10n.t("已复制输出"))
                 } label: {
                     Image(systemName: "doc.on.doc")
                         .font(.system(size: 9, weight: .semibold))
@@ -437,7 +437,7 @@ struct PluginRunnerView: View {
             if outputFormat == .markdown {
                 MarkdownView(text: displayMarkdownOutput, theme: theme, fontSize: 11)
             } else {
-                Text(displayOutput)
+                Text(verbatim: displayOutput)
                     .font(.system(size: 10.5, design: .monospaced))
                     .foregroundStyle(theme.primaryText)
                     .textSelection(.enabled)
@@ -537,7 +537,7 @@ struct PluginRunnerView: View {
                         savedSecrets.removeValue(forKey: field.id)
                         PluginStore.setStoredSecretPresence(false, pluginID: manifest.id, fieldID: field.id, pageID: pageID)
                     } else {
-                        errorText = "Keychain 删除失败，旧 secret 仍可能存在，请重试"
+                        errorText = L10n.t("Keychain 删除失败，旧 secret 仍可能存在，请重试")
                     }
                 }
                 continue
@@ -548,7 +548,7 @@ struct PluginRunnerView: View {
                 savedSecrets[field.id] = value
                 PluginStore.setStoredSecretPresence(true, pluginID: manifest.id, fieldID: field.id, pageID: pageID)
             } else {
-                errorText = "Keychain 保存失败（可能被系统拒绝），secret 未持久化"
+                errorText = L10n.t("Keychain 保存失败（可能被系统拒绝），secret 未持久化")
             }
         }
 
@@ -590,12 +590,12 @@ struct PluginRunnerView: View {
             onUsed?()
         }
         guard depth <= 5 else {
-            errorText = "动作嵌套超过 5 层，已停止"
+            errorText = L10n.t("动作嵌套超过 5 层，已停止")
             return false
         }
         if let permission = action.requiredPermission,
            !manifest.permissions.contains(permission) {
-            errorText = "插件未声明「\(permission.displayName)」权限，动作已拒绝执行。"
+            errorText = L10n.format("插件未声明「%@」权限，动作已拒绝执行。", L10n.t(permission.displayName))
             return false
         }
 
@@ -610,34 +610,34 @@ struct PluginRunnerView: View {
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
             pasteboard.setString(text, forType: .string)
-            onNotify("已复制")
+            onNotify(L10n.t("已复制"))
             return true
 
         case .paste:
             actions.paste(rendered(action.text ?? ""))
             // C04-08：宿主粘贴是异步回调，无法在此确认真正落到目标 App；按报告要求使用“已提交”语义。
-            output = "已提交粘贴"
-            onNotify("已提交粘贴")
+            output = L10n.t("已提交粘贴")
+            onNotify(L10n.t("已提交粘贴"))
             return true
 
         case .openURL:
             let raw = rendered(action.url ?? "")
             guard let url = URL(string: raw) else {
-                errorText = "URL 无效"
+                errorText = L10n.t("URL 无效")
                 return false
             }
             if !isTrusted {
                 guard let scheme = url.scheme?.lowercased(),
                       ["http", "https", "mailto"].contains(scheme) else {
-                    errorText = "只允许打开 http / https / mailto 链接（完全信任模式除外）"
+                    errorText = L10n.t("只允许打开 http / https / mailto 链接（完全信任模式除外）")
                     return false
                 }
             }
             guard NSWorkspace.shared.open(url) else {
-                errorText = "无法打开链接"
+                errorText = L10n.t("无法打开链接")
                 return false
             }
-            onNotify("已打开链接")
+            onNotify(L10n.t("已打开链接"))
             return true
 
         case .openPath:
@@ -651,29 +651,29 @@ struct PluginRunnerView: View {
                 panel.canChooseDirectories = true
                 panel.allowsMultipleSelection = false
                 panel.canCreateDirectories = false
-                panel.message = "选择一个普通文档或文件夹供插件打开"
+                panel.message = L10n.t("选择一个普通文档或文件夹供插件打开")
                 NSApp.activate(ignoringOtherApps: true)
                 guard panel.runModal() == .OK, let picked = panel.url else { trace?.cancelled = true; return false }
                 guard PluginOpenPathPolicy.isAllowedStandardSelection(picked) else {
-                    errorText = "只能打开普通文档或文件夹；App、脚本和可执行文件需要对应权限并完全信任插件"
+                    errorText = L10n.t("只能打开普通文档或文件夹；App、脚本和可执行文件需要对应权限并完全信任插件")
                     return false
                 }
                 guard NSWorkspace.shared.open(picked) else {
-                    errorText = "无法打开：\(picked.path)"
+                    errorText = L10n.format("无法打开：%@", picked.path)
                     return false
                 }
-                onNotify("已打开文件")
+                onNotify(L10n.t("已打开文件"))
                 return true
             }
             guard FileManager.default.fileExists(atPath: target.path) else {
-                errorText = "路径不存在：\(target.path)"
+                errorText = L10n.format("路径不存在：%@", target.path)
                 return false
             }
             guard NSWorkspace.shared.open(target) else {
-                errorText = "无法打开：\(target.path)"
+                errorText = L10n.format("无法打开：%@", target.path)
                 return false
             }
-            onNotify("已打开文件")
+            onNotify(L10n.t("已打开文件"))
             return true
 
         case .http:
@@ -703,7 +703,7 @@ struct PluginRunnerView: View {
             guard panel.runModal() == .OK, let url = panel.url else { trace?.cancelled = true; return false }
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             guard size <= 5 * 1024 * 1024 else {
-                errorText = "文件超过 5MB，已拒绝读取"
+                errorText = L10n.t("文件超过 5MB，已拒绝读取")
                 return false
             }
             do {
@@ -712,14 +712,14 @@ struct PluginRunnerView: View {
                 defer { try? handle.close() }
                 let data = try handle.read(upToCount: limit + 1) ?? Data()
                 guard data.count <= limit else {
-                    errorText = "文件超过 5MB，已拒绝读取"
+                    errorText = L10n.t("文件超过 5MB，已拒绝读取")
                     return false
                 }
                 outputFormat = .text
                 output = String(data: data, encoding: .utf8) ?? ""
                 return true
             } catch {
-                errorText = "读取失败：\(error.localizedDescription)"
+                errorText = L10n.format("读取失败：%@", error.localizedDescription)
                 return false
             }
 
@@ -808,7 +808,7 @@ struct PluginRunnerView: View {
             PluginScript.apply(input, ops: ops)
         }.value
         guard let result else {
-            errorText = "脚本处理失败：请检查 ops"
+            errorText = L10n.t("脚本处理失败：请检查 ops")
             return false
         }
         outputFormat = .text
@@ -825,11 +825,11 @@ struct PluginRunnerView: View {
         do {
             try text.write(to: url, atomically: true, encoding: .utf8)
             outputFormat = .text
-            output = "已保存：\(url.path)"
-            onNotify("已保存文件")
+            output = L10n.format("已保存：%@", url.path)
+            onNotify(L10n.t("已保存文件"))
             return true
         } catch {
-            errorText = "保存失败：\(error.localizedDescription)"
+            errorText = L10n.format("保存失败：%@", error.localizedDescription)
             return false
         }
     }
@@ -838,22 +838,22 @@ struct PluginRunnerView: View {
         let pane = rendered(action.pane ?? "")
         if pane.localizedCaseInsensitiveContains("Privacy_Accessibility") {
             guard Permissions.openAccessibilitySettings() else {
-                errorText = "无法打开系统设置，请手动前往 系统设置 → 隐私与安全性 → 辅助功能"
+                errorText = L10n.t("无法打开系统设置，请手动前往 系统设置 → 隐私与安全性 → 辅助功能")
                 return false
             }
-            onNotify("已打开系统设置")
+            onNotify(L10n.t("已打开系统设置"))
             return true
         }
         let string = pane.isEmpty ? "x-apple.systempreferences:" : "x-apple.systempreferences:\(pane)"
         guard let url = URL(string: string) else {
-            errorText = "系统设置地址无效"
+            errorText = L10n.t("系统设置地址无效")
             return false
         }
         guard NSWorkspace.shared.open(url) else {
-            errorText = "无法打开系统设置"
+            errorText = L10n.t("无法打开系统设置")
             return false
         }
-        onNotify("已打开系统设置")
+        onNotify(L10n.t("已打开系统设置"))
         return true
     }
 
@@ -863,14 +863,14 @@ struct PluginRunnerView: View {
         allowed.insert(charactersIn: "-._~")
         guard let encoded = name.addingPercentEncoding(withAllowedCharacters: allowed),
               let url = URL(string: "shortcuts://run-shortcut?name=\(encoded)") else {
-            errorText = "快捷指令名称无效"
+            errorText = L10n.t("快捷指令名称无效")
             return false
         }
         guard NSWorkspace.shared.open(url) else {
-            errorText = "无法运行快捷指令"
+            errorText = L10n.t("无法运行快捷指令")
             return false
         }
-        onNotify("正在运行快捷指令")
+        onNotify(L10n.t("正在运行快捷指令"))
         return true
     }
 
@@ -880,16 +880,16 @@ struct PluginRunnerView: View {
 
     private func runScriptAction(_ action: PluginAction, trace: DiagnosticTrace?) async -> Bool {
         guard isTrusted else {
-            errorText = "run_script 需要完全信任该插件"
+            errorText = L10n.t("run_script 需要完全信任该插件")
             return false
         }
         guard let script = action.script, !script.isEmpty else {
-            errorText = "run_script 缺少 script"
+            errorText = L10n.t("run_script 缺少 script")
             return false
         }
         let interpreter = action.interpreter ?? "sh"
         guard PluginManifest.scriptInterpreters.contains(interpreter) else {
-            errorText = "不支持的脚本解释器：\(interpreter)"
+            errorText = L10n.format("不支持的脚本解释器：%@", interpreter)
             return false
         }
         let scriptURL = URL(fileURLWithPath: pluginDirectoryPath, isDirectory: true)
@@ -897,7 +897,7 @@ struct PluginRunnerView: View {
             .standardizedFileURL
         guard scriptURL.path.hasPrefix(pluginDirectoryPath + "/"),
               FileManager.default.fileExists(atPath: scriptURL.path) else {
-            errorText = "找不到脚本：\(script)"
+            errorText = L10n.format("找不到脚本：%@", script)
             return false
         }
 
@@ -919,13 +919,13 @@ struct PluginRunnerView: View {
         let result = await PluginShellRunner.execute(command, workingDirectory: outputDirectory, timeout: 120)
         trace?.record(result)
         runningActionID = nil
-        output = result.output + (result.truncated ? "\n（输出已截断）" : "")
+        output = result.output + (result.truncated ? L10n.t("\n（输出已截断）") : "")
         if result.timedOut {
-            errorText = "脚本超过 120 秒，已终止"
+            errorText = L10n.t("脚本超过 120 秒，已终止")
             return false
         }
         if result.status != 0 {
-            errorText = "脚本退出码 \(result.status)"
+            errorText = L10n.format("脚本退出码 %@", String(result.status))
             return false
         }
         return true
@@ -939,7 +939,7 @@ struct PluginRunnerView: View {
     private func openApp(_ action: PluginAction) async -> Bool {
         let bundleId = rendered(action.bundleId ?? "")
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) else {
-            errorText = "找不到应用：\(bundleId)"
+            errorText = L10n.format("找不到应用：%@", bundleId)
             return false
         }
         return await withCheckedContinuation { continuation in
@@ -949,7 +949,7 @@ struct PluginRunnerView: View {
                         self.errorText = error.localizedDescription
                         continuation.resume(returning: false)
                     } else {
-                        self.onNotify("已打开应用")
+                        self.onNotify(L10n.t("已打开应用"))
                         continuation.resume(returning: true)
                     }
                 }
@@ -966,13 +966,13 @@ struct PluginRunnerView: View {
                 pluginDirectory: pluginDirectory
             )
             guard !path.isEmpty else {
-                errorText = "write_file 缺少 path"
+                errorText = L10n.t("write_file 缺少 path")
                 return false
             }
             return writeText(to: URL(fileURLWithPath: path).standardizedFileURL, action: action)
         }
         guard !rawPath.hasPrefix("/") else {
-            errorText = "write_file 只允许相对路径，写入插件自己的 output 目录"
+            errorText = L10n.t("write_file 只允许相对路径，写入插件自己的 output 目录")
             return false
         }
         let root: URL
@@ -989,7 +989,7 @@ struct PluginRunnerView: View {
         guard (url.path == rootResolved.path || url.path.hasPrefix(rootResolved.path + "/")),
               (parentResolved.path == rootResolved.path
                || parentResolved.path.hasPrefix(rootResolved.path + "/")) else {
-            errorText = "write_file 路径越界（含符号链接），只能写入插件 output 目录"
+            errorText = L10n.t("write_file 路径越界（含符号链接），只能写入插件 output 目录")
             return false
         }
 
@@ -1013,11 +1013,11 @@ struct PluginRunnerView: View {
                 try text.write(to: url, atomically: true, encoding: .utf8)
             }
             outputFormat = .text
-            output = "已写入：\(url.path)"
-            onNotify("已写入 \(url.lastPathComponent)")
+            output = L10n.format("已写入：%@", url.path)
+            onNotify(L10n.format("已写入 %@", url.lastPathComponent))
             return true
         } catch {
-            errorText = "写入失败：\(error.localizedDescription)"
+            errorText = L10n.format("写入失败：%@", error.localizedDescription)
             return false
         }
     }
@@ -1034,14 +1034,14 @@ struct PluginRunnerView: View {
             defer { try? handle.close() }
             let data = try handle.read(upToCount: limit + 1) ?? Data()
             guard data.count <= limit else {
-                errorText = "文件超过 5MB，已拒绝读取"
+                errorText = L10n.t("文件超过 5MB，已拒绝读取")
                 return false
             }
             outputFormat = .text
             output = String(data: data, encoding: .utf8) ?? ""
             return true
         } catch {
-            errorText = "读取失败：\(error.localizedDescription)"
+            errorText = L10n.format("读取失败：%@", error.localizedDescription)
             return false
         }
     }
@@ -1064,7 +1064,7 @@ struct PluginRunnerView: View {
             pasteboard.clearContents()
             pasteboard.setString(url.path, forType: .string)
         }
-        onNotify("已选择：\(url.lastPathComponent)")
+        onNotify(L10n.format("已选择：%@", url.lastPathComponent))
         return true
     }
 
@@ -1078,7 +1078,7 @@ struct PluginRunnerView: View {
             center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
                 guard granted else {
                     DispatchQueue.main.async {
-                        self.errorText = "系统通知权限未开启"
+                        self.errorText = L10n.t("系统通知权限未开启")
                         continuation.resume(returning: false)
                     }
                     return
@@ -1101,7 +1101,7 @@ struct PluginRunnerView: View {
                             self.errorText = error.localizedDescription
                             continuation.resume(returning: false)
                         } else {
-                            self.onNotify(minutes == 0 ? "已发送通知" : "已设置 \(minutes) 分钟后提醒")
+                            self.onNotify(minutes == 0 ? L10n.t("已发送通知") : L10n.format("已设置 %@ 分钟后提醒", String(minutes)))
                             continuation.resume(returning: true)
                         }
                     }
@@ -1118,7 +1118,7 @@ struct PluginRunnerView: View {
             utterance.rate = Float(max(0.1, min(rate, 1.0)))
         }
         Self.speechSynthesizer.speak(utterance)
-        onNotify("正在朗读")
+        onNotify(L10n.t("正在朗读"))
     }
 
     private func transform(_ action: PluginAction) -> Bool {
@@ -1159,7 +1159,7 @@ struct PluginRunnerView: View {
             output = result
             return true
         }
-        errorText = "转换失败：\(mode)"
+        errorText = L10n.format("转换失败：%@", mode)
         return false
     }
 
@@ -1167,12 +1167,12 @@ struct PluginRunnerView: View {
         guard let rawURL = URL(string: rendered(action.url ?? "")),
               let scheme = rawURL.scheme?.lowercased(),
               ["http", "https"].contains(scheme) else {
-            errorText = "只允许 http(s) URL"
+            errorText = L10n.t("只允许 http(s) URL")
             return false
         }
         if !isTrusted {
             guard PluginNetworkPolicy.isSafeRemoteURL(rawURL) else {
-                errorText = "只允许访问公网 http(s) 地址（禁止本机/内网/重定向）"
+                errorText = L10n.t("只允许访问公网 http(s) 地址（禁止本机/内网/重定向）")
                 return false
             }
             let host = rawURL.host ?? ""
@@ -1180,7 +1180,7 @@ struct PluginRunnerView: View {
                 PluginNetworkPolicy.resolvesToPublicHosts(host)
             }.value
             guard resolves else {
-                errorText = "域名解析到非公网地址或无法解析，已拒绝请求"
+                errorText = L10n.t("域名解析到非公网地址或无法解析，已拒绝请求")
                 return false
             }
         }
@@ -1210,7 +1210,7 @@ struct PluginRunnerView: View {
                     let error = deadline.resolve(error, limitExceeded: limitExceeded)
                     if let error { trace?.record(error) }
                     if limitExceeded {
-                        self.errorText = "响应超过 5MB，已取消"
+                        self.errorText = L10n.t("响应超过 5MB，已取消")
                         continuation.resume()
                         return
                     }
@@ -1220,7 +1220,7 @@ struct PluginRunnerView: View {
                         return
                     }
                     guard let http = response as? HTTPURLResponse else {
-                        self.errorText = "请求失败"
+                        self.errorText = L10n.t("请求失败")
                         continuation.resume()
                         return
                     }
@@ -1289,13 +1289,13 @@ struct PluginRunnerView: View {
         let result = await PluginShellRunner.execute(command, workingDirectory: outputDirectory)
         trace?.record(result)
         runningActionID = nil
-        output = result.output + (result.truncated ? "\n（输出已截断）" : "")
+        output = result.output + (result.truncated ? L10n.t("\n（输出已截断）") : "")
         if result.timedOut {
-            errorText = "命令超过 30 秒，已终止"
+            errorText = L10n.t("命令超过 30 秒，已终止")
             return false
         }
         if result.status != 0 {
-            errorText = "命令退出码 \(result.status)"
+            errorText = L10n.format("命令退出码 %@", String(result.status))
             return false
         }
         return true

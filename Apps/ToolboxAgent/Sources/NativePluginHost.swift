@@ -17,16 +17,16 @@ enum NativePluginError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .notTrusted: return "原生插件未开启完全信任"
-        case .missingSpec: return "插件未声明 native"
-        case .unsafePath: return "原生插件 dylib 路径不安全"
-        case .loadFailed(let message): return "原生插件加载失败：\(message)"
-        case .entryClassMissing(let name): return "找不到原生插件入口类：\(name)"
-        case .entryInvalid(let name): return "原生插件入口类无效：\(name)"
-        case .methodMissing(let name): return "原生插件缺少 makeViewController 方法：\(name)"
-        case .viewMissing(let module): return "原生插件没有返回模块视图：\(module)"
-        case .entryClassConflict(let name): return "入口类 \(name) 已被其他插件占用；请重启后重试，或让插件使用唯一类名"
-        case .restartRequired: return "原生插件已更新，需要重启工具箱才能加载新代码"
+        case .notTrusted: return L10n.t("原生插件未开启完全信任")
+        case .missingSpec: return L10n.t("插件未声明 native")
+        case .unsafePath: return L10n.t("原生插件 dylib 路径不安全")
+        case .loadFailed(let message): return L10n.format("原生插件加载失败：%@", message)
+        case .entryClassMissing(let name): return L10n.format("找不到原生插件入口类：%@", name)
+        case .entryInvalid(let name): return L10n.format("原生插件入口类无效：%@", name)
+        case .methodMissing(let name): return L10n.format("原生插件缺少 makeViewController 方法：%@", name)
+        case .viewMissing(let module): return L10n.format("原生插件没有返回模块视图：%@", module)
+        case .entryClassConflict(let name): return L10n.format("入口类 %@ 已被其他插件占用；请重启后重试，或让插件使用唯一类名", name)
+        case .restartRequired: return L10n.t("原生插件已更新，需要重启工具箱才能加载新代码")
         }
     }
 }
@@ -157,7 +157,7 @@ final class NativePluginHost {
         let root = installed.directory.resolvingSymlinksInPath().standardizedFileURL.path
         guard dylib.path.hasPrefix(root + "/") else { return .failure(.unsafePath) }
         guard FileManager.default.fileExists(atPath: dylib.path) else {
-            return .failure(.loadFailed("dylib 不存在：\(spec.dylib)"))
+            return .failure(.loadFailed(L10n.format("dylib 不存在：%@", spec.dylib)))
         }
 
         let attrs = try? FileManager.default.attributesOfItem(atPath: dylib.path)

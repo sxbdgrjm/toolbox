@@ -21,8 +21,8 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 
 > Toolbox keeps templates, launcher entries, timers, alarms and chat history on your Mac. AI conversations and web search are sent only to the provider you configure, and only when you press Send.
 
-- **Current version**: **v4.1.0** (2026-12-26, stable release) · **Beta channel**: **v4.2.0-beta.09** (2027-01-02, Pre-release)
-- **Version channels**: stable `vx.y.z`; beta `vx.y.z-beta.xx` (`xx` is a two-digit sequence from `01` to `99`, e.g. `v4.2.0-beta.09`)
+- **Current version**: **v4.1.0** (2026-12-26, stable release) · **Beta channel**: **v4.2.0-beta.10** (2027-01-02, Pre-release)
+- **Version channels**: stable `vx.y.z`; beta `vx.y.z-beta.xx` (`xx` is a two-digit sequence from `01` to `99`, e.g. `v4.2.0-beta.10`)
 - **UI languages**: Simplified Chinese / English (Settings → General → Language; restart to apply)
 - **Tech stack**: Swift / SwiftUI / AppKit · macOS 14+ · Apple Silicon (arm64) · two processes (settings host + `LSUIElement` Agent)
 - **License**: [MIT](LICENSE) · **Changelog (Chinese)**: [CHANGELOG.md](CHANGELOG.md)
@@ -43,14 +43,14 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 
 **Requirements**: macOS 14 or later, Apple Silicon (arm64). The build is ad-hoc signed and not notarized. If Gatekeeper blocks the first launch, right-click `Toolbox.app` → **Open**, or use System Settings → Privacy & Security → **Open Anyway**.
 
-### Beta channel (v4.2.0-beta.09)
+### Beta channel (v4.2.0-beta.10)
 
-**[View Beta v4.2.0-beta.09 on GitHub (Pre-release)](https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.09)**
+**[View Beta v4.2.0-beta.10 on GitHub (Pre-release)](https://github.com/sxbdgrjm/toolbox/releases/tag/v4.2.0-beta.10)**
 
 | File | Purpose |
 |---|---|
-| `Toolbox-4.2.0-beta.09-macOS-arm64.zip` | **Use this to enter the beta for the first time**: unzip and move `Toolbox.app` into Applications to replace the stable app (your data and settings are kept) |
-| `Toolbox-4.2.0-beta.09.toolboxupdate.zip` | In-app or manual update for Beta 1–Beta 8. Use the full app to replace an earlier local build of Beta 9. |
+| `Toolbox-4.2.0-beta.10-macOS-arm64.zip` | **Use this to enter the beta for the first time**: unzip and move `Toolbox.app` into Applications to replace the stable app (your data and settings are kept) |
+| `Toolbox-4.2.0-beta.10.toolboxupdate.zip` | In-app or manual update for Beta 1–Beta 9. Use the full app to replace an earlier local build of Beta 10. |
 | `SHA256SUMS.txt` | SHA-256 checksums |
 
 - **v4.1.0 and earlier cannot parse `x.y.z-beta.xx` versions and do not check Pre-releases**: install the full app zip manually to enter the beta channel for the first time; after a beta-aware build is installed, later beta updates work in-app.
@@ -61,6 +61,12 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 > Before the first auto-paste, enable **ToolboxAgent.app** (not `Toolbox.app`) in System Settings → Privacy & Security → Accessibility. Since v4.0.4 the helper uses a fixed `identifier "local.toolbox.agent"` designated requirement; if permission was broken, use Settings → General → Accessibility → **Repair permission…**.
 
 > **Ad-hoc signing boundary**: without an Apple Developer certificate, the main app / helper and XPC listener can only verify `identifier "local.toolbox.main"` / `"local.toolbox.agent"` (C25-06). Any locally ad-hoc-signed program with the same bundle ID can satisfy this requirement; only install releases from this project's GitHub Releases. For stronger isolation, use a fixed signing certificate or add audit-token / PID checks to local IPC.
+
+### What's new in v4.2.0-beta.10
+
+- Added English messages for alarms, timers, launchers, paste actions, AI, web search, plugin actions and Markdown copy controls. Alarm dates, weekdays and countdowns follow the interface language.
+- Localized errors for plugin scripts, GitHub updates, package validation, rollback and restart. Filenames, exit codes and HTTP status codes remain visible. Existing templates, chats and user input are unchanged.
+- Log redaction now covers `accessKey`, `authKey` and variants using different capitalization, spaces, underscores or hyphens. Detailed diagnostics remain off by default. Malformed entries stay hidden behind warnings. Native plugins can still report only four fixed events.
 
 ### What's new in v4.2.0-beta.09
 

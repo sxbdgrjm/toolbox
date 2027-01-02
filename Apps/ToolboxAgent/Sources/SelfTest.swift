@@ -214,6 +214,7 @@ enum SelfTest {
         check("beta update channel", testBetaUpdateChannel())
         check("github update fallback", testGitHubUpdateFallback())
         check("app log store", testAppLogStore())
+        check("agent localization", testAgentLocalization())
         check("diagnostic privacy", testLogPrivacy())
         check("diagnostic switch and native events", testTraceSwitch())
         check("diagnostic nonblocking write", testAsyncTrace())
@@ -2036,7 +2037,8 @@ enum SelfTest {
                 && defaults.string(forKey: "update.testKey") == "old"
                 && manager.loadState().rollback == nil
             // C25-01：恢复成功时展示原始更新错误，不应误报“自动恢复未完成”，也不得遗留事务日志。
-            let recoveryMessageCorrect = !failedApplyMessage.contains("自动恢复未完成") && !failedApplyMessage.contains("恢复错误")
+            let recoveryMessageCorrect = !failedApplyMessage.contains("自动恢复未完成")
+                && !failedApplyMessage.contains("恢复错误") && !failedApplyMessage.contains("Automatic recovery was incomplete")
             let pendingJournalGone = !FileManager.default.fileExists(
                 atPath: manager.updatesDirectory.appendingPathComponent(".pending-update.json").path
             )
@@ -2890,7 +2892,7 @@ enum SelfTest {
                     try manager.apply(package, installPlugin: { _ in }, removePlugin: { _ in })
                     return false
                 } catch UpdateError.applyFailed(let detail) {
-                    guard detail.contains("中间节点"), try Data(contentsOf: file) == original,
+                    guard detail.contains(L10n.effectiveLanguage == .en ? "intermediate node" : "中间节点"), try Data(contentsOf: file) == original,
                           manager.currentVersion == "4.0.0" else { return false }
                 }
             }
@@ -3524,6 +3526,10 @@ enum SelfTest {
             return 1
         }
 
+        // 导入默认停用。只在隔离的预览仓库启用示例，否则运行器预览会退回首页。
+        store.setEnabled("com.example.hello", true)
+        guard store.enabledPlugins.contains(where: { $0.id == "com.example.hello" }) else { return 1 }
+
         let previewData = previewStores()
         defer { try? FileManager.default.removeItem(at: previewData.directory) }
         let alarmStore = AlarmStore(loadsFromDisk: false)
@@ -3719,7 +3725,7 @@ enum SelfTest {
 
             HStack(spacing: 7) {
                 StatusDot(color: theme.accent)
-                Text("拖动标题移动 · 点条目直接粘贴")
+                Text("拖动标题移动 · 到点从右上角滑入提醒")
                     .font(.system(size: 10.5, design: theme.fontDesign))
                     .foregroundStyle(theme.secondaryText)
                 Spacer(minLength: 6)
@@ -3819,6 +3825,34 @@ enum SelfTest {
         return image
     }
 
+    private static func testAgentLocalization() -> Bool {
+        let english = L10n.effectiveLanguage == .en
+        let messages = [
+            AlarmMediaError.unsupportedType.localizedDescription,
+            AlarmMediaError.unreadable.localizedDescription,
+            AIError.responseTooLarge.localizedDescription,
+            WebSearchError.responseTooLarge.localizedDescription,
+            PluginScriptError.invalidJSON.localizedDescription,
+            PluginScriptError.unknownOp("demo%7").localizedDescription,
+            GitHubUpdateError.httpStatus(429).localizedDescription,
+            UpdateError.rollbackFailed("插件备份缺失，已中止回滚").localizedDescription,
+            AlarmWeekday.repeatText([2, 5]),
+            L10n.format("倒计时 %02d:%02d", 5, 9)
+        ]
+        let keys = [
+            "复制", "复制代码", "已提交粘贴", "无法打开系统设置", "重启失败",
+            "运行或暂停中不能改总时长，先重置", "内容为空，未保存", "仅 DeepSeek 官方地址支持联网搜索",
+            "快捷方式数据文件异常，已回退为默认站点；未找到可恢复的原文件。"
+        ]
+        let valid = keys.allSatisfy { (L10n.t($0) != $0) == english }
+            && messages.allSatisfy { ($0.range(of: #"\p{Han}"#, options: .regularExpression) == nil) == english }
+            && messages[5].contains("demo%7") && messages[6].contains("429")
+            && messages[8] == (english ? "Mon Thu" : "周一 周四")
+            && messages[9] == (english ? "Countdown 05:09" : "倒计时 05:09")
+        print("[selftest] agent localization \(L10n.effectiveLanguage.rawValue) -> \(valid ? "OK" : "FAILED")")
+        return valid
+    }
+
     private static func testTraceSwitch() -> Bool {
         let name = "local.toolbox.selftest." + UUID().uuidString
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(name)
@@ -3902,7 +3936,9 @@ enum SelfTest {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = AppLogStore(directoryURL: dir, maxMessageLength: 64)
-        for value in ["secret_key=SECRET", "privateKey=SECRET", "key=SECRET",
+        for value in ["accessKey=SECRET", "authKey=SECRET", "Access_Key: SECRET",
+                      #"{"auth-key":"SECRET"}"#, "AUTH KEY = SECRET", "access-key=SECRET",
+                      "secret_key=SECRET", "privateKey=SECRET", "key=SECRET",
                       #"{"private_key":"SECRET"}"#, "KEY : SECRET", "SECRET-KEY=SECRET", "API Key: SECRET", "X-API-Key=SECRET", "Authorization: Bearer SECRET",
                       "Cookie: sid=SECRET; other=SECRET", "set-cookie: SECRET", "token=SECRET",
                       #"{"access_token":"SECRET"}"#, "sk-proj-SECRET", "ghp_SECRET", "Bearer SECRET",

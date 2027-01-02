@@ -446,8 +446,8 @@ final class TimerCenter: ObservableObject {
         persistState()
 
         var alarm = Alarm(
-            title: "计时结束",
-            content: "\(countdownTotalText) 倒计时完成",
+            title: L10n.t("计时结束"),
+            content: L10n.format("%@ 倒计时完成", countdownTotalText),
             mode: .countdown,
             countdownSeconds: 1
         )

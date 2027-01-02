@@ -596,14 +596,14 @@ private struct CodeBlockView: View {
                     .background(Capsule().fill(theme.chipBackground.opacity(copied ? 1 : 0.6)))
                 }
                 .buttonStyle(.plain)
-                .help("复制代码")
+                .help(L10n.t("复制代码"))
             }
             .padding(.horizontal, 9)
             .padding(.top, 6)
             .padding(.bottom, 4)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                Text(content)
+                Text(verbatim: content)
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(theme.primaryText)
                     .textSelection(.enabled)

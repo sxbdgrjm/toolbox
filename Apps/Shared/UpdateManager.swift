@@ -249,7 +249,7 @@ final class UpdateManager {
             let code = errno
             if code == EINTR { continue }
             close(fd)
-            if code == EWOULDBLOCK { throw UpdateError.incompatible("更新或回滚正在进行，请稍后重试") }
+            if code == EWOULDBLOCK { throw UpdateError.incompatible(L10n.t("更新或回滚正在进行，请稍后重试")) }
             throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
         }
         return fd
@@ -258,7 +258,7 @@ final class UpdateManager {
     private func recoverBeforeWrite() throws {
         recoverPendingUpdateIfNeeded()
         guard !fileManager.fileExists(atPath: journalURL.path) else {
-            throw UpdateError.incompatible("上次更新尚未恢复，已保留备份和事务日志，请检查诊断日志")
+            throw UpdateError.incompatible(L10n.t("上次更新尚未恢复，已保留备份和事务日志，请检查诊断日志"))
         }
     }
 
@@ -308,16 +308,16 @@ final class UpdateManager {
             throw UpdateError.invalidManifest("version 必须是 x.y.z 或 x.y.z-beta.xx")
         }
         guard let currentSemver = SemVer(currentVersion) else {
-            throw UpdateError.incompatible("当前版本无法识别：\(currentVersion)")
+            throw UpdateError.incompatible(L10n.format("当前版本无法识别：%@", currentVersion))
         }
         guard newSemver > currentSemver else {
             if newSemver == currentSemver {
-                throw UpdateError.incompatible("已安装 v\(currentSemver)，无需重复更新")
+                throw UpdateError.incompatible(L10n.format("已安装 v%@，无需重复更新", currentSemver.description))
             }
-            throw UpdateError.incompatible("不能降级：当前 v\(currentSemver)，升级包 v\(newSemver)")
+            throw UpdateError.incompatible(L10n.format("不能降级：当前 v%@，升级包 v%@", currentSemver.description, newSemver.description))
         }
         if let min = manifest.minVersion, let minSemver = SemVer(min), currentSemver < minSemver {
-            throw UpdateError.incompatible("升级包需要 v\(minSemver) 或更高版本，当前 v\(currentSemver)")
+            throw UpdateError.incompatible(L10n.format("升级包需要 v%@ 或更高版本，当前 v%@", minSemver.description, currentSemver.description))
         }
         let isMajor = newSemver.major > currentSemver.major
         return UpdatePlan(
@@ -363,7 +363,7 @@ final class UpdateManager {
             }
         } catch {
             for package in pluginPackages { PluginPackage.cleanup(package) }
-            throw UpdateError.applyFailed("插件包准备失败：\(error.localizedDescription)")
+            throw UpdateError.applyFailed(L10n.format("插件包准备失败：%@", error.localizedDescription))
         }
         defer { for package in pluginPackages { PluginPackage.cleanup(package) } }
 
@@ -398,7 +398,7 @@ final class UpdateManager {
         } catch {
             // 快照尚未开始修改现网文件，可以直接清理。
             try? fileManager.removeItem(at: snapshot)
-            throw UpdateError.applyFailed("更新前备份失败：\(error.localizedDescription)")
+            throw UpdateError.applyFailed(L10n.format("更新前备份失败：%@", error.localizedDescription))
         }
 
         var recoveryRoot = snapshot
@@ -411,7 +411,7 @@ final class UpdateManager {
                 let spec = (manifest.plugins ?? [])[index]
                 let target = prepared.contentRoot.appendingPathComponent(spec.source)
                 guard fileManager.fileExists(atPath: target.path) else {
-                    throw UpdateError.applyFailed("插件源文件消失：\(spec.source)")
+                    throw UpdateError.applyFailed(L10n.format("插件源文件消失：%@", spec.source))
                 }
                 try onMain { try installPlugin(package) }
             }
@@ -442,7 +442,7 @@ final class UpdateManager {
                 if fileManager.fileExists(atPath: rollbackDirectory.path) {
                     let backup = updatesDirectory.appendingPathComponent(".rollback-old-\(UUID().uuidString)", isDirectory: true)
                     do { try fileManager.moveItem(at: rollbackDirectory, to: backup) }
-                    catch { throw UpdateError.applyFailed("备份旧回滚点失败：\(error.localizedDescription)") }
+                    catch { throw UpdateError.applyFailed(L10n.format("备份旧回滚点失败：%@", error.localizedDescription)) }
                     oldRollbackBackup = backup
                 }
                 try writeJournal(snapshot: snapshot, record: record, hadPlugins: hadPlugins, oldRollbackBackup: oldRollbackBackup, committed: false, major: isMajor)
@@ -497,7 +497,7 @@ final class UpdateManager {
                 let recoveryMessage = (recoveryError as? UpdateError)?.localizedDescription ?? recoveryError.localizedDescription
                 AppLog.error("Update", "升级失败且自动恢复未完成")
                 throw UpdateError.applyFailed(
-                    "更新失败，且自动恢复未完成。原始错误：\(originalMessage)；恢复错误：\(recoveryMessage)。备份保留在 \(recoveryRoot.path)"
+                    L10n.format("更新失败，且自动恢复未完成。原始错误：%@；恢复错误：%@。备份保留在 %@", originalMessage, recoveryMessage, recoveryRoot.path)
                 )
             }
 
@@ -531,7 +531,7 @@ final class UpdateManager {
             let target = appBundle.appendingPathComponent(spec.target).standardizedFileURL
             let root = appBundle.standardizedFileURL.path
             guard target.path.hasPrefix(root + "/") else {
-                throw UpdateError.applyFailed("目标越界：\(spec.target)")
+                throw UpdateError.applyFailed(L10n.format("目标越界：%@", spec.target))
             }
             let parent = target.deletingLastPathComponent()
             try fileManager.createDirectory(at: parent, withIntermediateDirectories: true)
@@ -544,7 +544,7 @@ final class UpdateManager {
             try fileManager.setAttributes([.posixPermissions: executable ? 0o755 : 0o644], ofItemAtPath: temp.path)
             var isDirectory: ObjCBool = false
             if fileManager.fileExists(atPath: target.path, isDirectory: &isDirectory) {
-                if isDirectory.boolValue { throw UpdateError.applyFailed("目标不是文件：\(spec.target)") }
+                if isDirectory.boolValue { throw UpdateError.applyFailed(L10n.format("目标不是文件：%@", spec.target)) }
                 // 原子替换：不再先删除旧文件再移动新文件，避免崩溃/断电时永久缺文件。
                 _ = try fileManager.replaceItemAt(target, withItemAt: temp, backupItemName: nil, options: [])
             } else {
@@ -563,7 +563,7 @@ final class UpdateManager {
         guard fileManager.fileExists(atPath: url.path) else { return }
         let data = try Data(contentsOf: url)
         guard var plist = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
-            throw UpdateError.applyFailed("Info.plist 无法解析：\(url.path)")
+            throw UpdateError.applyFailed(L10n.format("Info.plist 无法解析：%@", url.path))
         }
         plist["CFBundleShortVersionString"] = version
         plist["CFBundleVersion"] = buildString
@@ -597,11 +597,11 @@ final class UpdateManager {
 
     private func migrationFileURL(_ relative: String) throws -> URL {
         guard UpdatePackage.isSafeRelative(relative) else {
-            throw UpdateError.invalidManifest("迁移文件路径不安全：\(relative)")
+            throw UpdateError.invalidManifest(L10n.format("迁移文件路径不安全：%@", relative))
         }
         let url = supportDirectory.appendingPathComponent(relative).standardizedFileURL
         guard url.path.hasPrefix(supportDirectory.standardizedFileURL.path + "/") else {
-            throw UpdateError.invalidManifest("迁移文件路径越界：\(relative)")
+            throw UpdateError.invalidManifest(L10n.format("迁移文件路径越界：%@", relative))
         }
         return url
     }
@@ -672,17 +672,17 @@ final class UpdateManager {
                 throw UpdateError.invalidManifest("defaults set 缺少参数")
             }
             guard Self.isAllowedDefaultsKey(key) else {
-                throw UpdateError.invalidManifest("defaults 迁移不允许写该键：\(key)")
+                throw UpdateError.invalidManifest(L10n.format("defaults 迁移不允许写该键：%@", key))
             }
             let object = value.anyValue
             guard PropertyListSerialization.propertyList(object, isValidFor: .binary) else {
-                throw UpdateError.invalidManifest("defaults set 含有不支持的属性列表值")
+                throw UpdateError.invalidManifest(L10n.t("defaults set 含有不支持的属性列表值"))
             }
             defaults?.set(object, forKey: key)
         case .remove:
             guard let key = migration.key else { throw UpdateError.invalidManifest("defaults remove 缺少 key") }
             guard Self.isAllowedDefaultsKey(key) else {
-                throw UpdateError.invalidManifest("defaults 迁移不允许操作该键：\(key)")
+                throw UpdateError.invalidManifest(L10n.format("defaults 迁移不允许操作该键：%@", key))
             }
             defaults?.removeObject(forKey: key)
         case .rename:
@@ -690,10 +690,10 @@ final class UpdateManager {
                 throw UpdateError.invalidManifest("defaults rename 缺少参数")
             }
             guard Self.isAllowedDefaultsKey(from), Self.isAllowedDefaultsKey(to) else {
-                throw UpdateError.invalidManifest("defaults 迁移不允许操作安全相关键")
+                throw UpdateError.invalidManifest(L10n.t("defaults 迁移不允许操作安全相关键"))
             }
             guard from != to else {
-                throw UpdateError.invalidManifest("defaults rename 的源与目标不能相同：\(from)")
+                throw UpdateError.invalidManifest(L10n.format("defaults rename 的源与目标不能相同：%@", from))
             }
             if let value = defaults?.object(forKey: from) {
                 defaults?.set(value, forKey: to)
@@ -705,11 +705,11 @@ final class UpdateManager {
     /// C14-03：JSON 迁移路径必须是非空点分路径，不允许空段 / 空串导致“成功但无效果”。
     private static func jsonPathParts(_ raw: String?, field: String) throws -> [String] {
         guard let raw, !raw.isEmpty else {
-            throw UpdateError.invalidManifest("json \(field) 缺少 path")
+            throw UpdateError.invalidManifest(L10n.format("json %@ 缺少 path", field))
         }
         let parts = raw.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
         guard !parts.isEmpty, parts.allSatisfy({ !$0.isEmpty }) else {
-            throw UpdateError.invalidManifest("json \(field) 路径非法：\(raw)")
+            throw UpdateError.invalidManifest(L10n.format("json %@ 路径非法：%@", field, raw))
         }
         return parts
     }
@@ -721,11 +721,11 @@ final class UpdateManager {
         if fileManager.fileExists(atPath: url.path) {
             let data = try Data(contentsOf: url)
             guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                throw UpdateError.applyFailed("\(file) 不是 JSON 对象")
+                throw UpdateError.applyFailed(L10n.format("%@ 不是 JSON 对象", file))
             }
             root = object
         } else if migration.op != .set {
-            throw UpdateError.applyFailed("迁移文件不存在：\(file)")
+            throw UpdateError.applyFailed(L10n.format("迁移文件不存在：%@", file))
         }
 
         switch migration.op {
@@ -741,10 +741,10 @@ final class UpdateManager {
             let fromParts = try Self.jsonPathParts(migration.from, field: "rename.from")
             let toParts = try Self.jsonPathParts(to, field: "rename.to")
             guard !UpdatePackage.jsonPathsOverlap(fromParts, toParts) else {
-                throw UpdateError.invalidManifest("json rename 的源与目标路径重叠：\(fromParts.joined(separator: ".")) → \(toParts.joined(separator: "."))")
+                throw UpdateError.invalidManifest(L10n.format("json rename 的源与目标路径重叠：%@ → %@", fromParts.joined(separator: "."), toParts.joined(separator: ".")))
             }
             guard let value = Self.valueJSON(root, path: fromParts) else {
-                throw UpdateError.applyFailed("json rename 源路径不存在：\(fromParts.joined(separator: "."))")
+                throw UpdateError.applyFailed(L10n.format("json rename 源路径不存在：%@", fromParts.joined(separator: ".")))
             }
             root = try Self.setJSON(root, path: toParts, value: value)
             root = Self.removeJSON(root, path: fromParts)
@@ -772,7 +772,7 @@ final class UpdateManager {
             let child: [String: Any]
             if let existing = result[first] {
                 guard let object = existing as? [String: Any] else {
-                    throw UpdateError.applyFailed("JSON 迁移路径 \(path.joined(separator: ".")) 的中间节点 \(first) 不是对象")
+                    throw UpdateError.applyFailed(L10n.format("JSON 迁移路径 %@ 的中间节点 %@ 不是对象", path.joined(separator: "."), first))
                 }
                 child = object
             } else {
@@ -824,7 +824,7 @@ final class UpdateManager {
         do {
             undoDirectory = try captureRollbackUndo(record: record)
         } catch {
-            throw UpdateError.rollbackFailed("无法暂存回滚前状态，已中止回滚：\(error.localizedDescription)")
+            throw UpdateError.rollbackFailed(L10n.format("无法暂存回滚前状态，已中止回滚：%@", error.localizedDescription))
         }
 
         do {
@@ -871,7 +871,7 @@ final class UpdateManager {
                 undoFailure = error.localizedDescription
             }
             if undoFailure == nil { try? fileManager.removeItem(at: undoDirectory) }
-            let detail = undoFailure.map { "；撤销回滚前状态也失败：\($0)（暂存保留在 \(undoDirectory.path)）" } ?? "；已恢复回滚前状态，可重试"
+            let detail = undoFailure.map { L10n.format("；撤销回滚前状态也失败：%@（暂存保留在 %@）", $0, undoDirectory.path) } ?? L10n.t("；已恢复回滚前状态，可重试")
             throw UpdateError.rollbackFailed(error.localizedDescription + detail)
         }
     }
@@ -886,27 +886,27 @@ final class UpdateManager {
         guard let data = try? Data(contentsOf: url),
               let info = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
               let id = info["CFBundleIdentifier"] as? String, !id.isEmpty else {
-            throw UpdateError.rollbackFailed("无法读取 App 标识")
+            throw UpdateError.rollbackFailed(L10n.t("无法读取 App 标识"))
         }
         if let expectedVersion, info["CFBundleShortVersionString"] as? String != expectedVersion {
-            throw UpdateError.rollbackFailed("App 快照版本与回滚记录 v\(expectedVersion) 不一致")
+            throw UpdateError.rollbackFailed(L10n.format("App 快照版本与回滚记录 v%@ 不一致", expectedVersion))
         }
         let executable = info["CFBundleExecutable"] as? String
         if let executable {
             let binary = bundle.appendingPathComponent("Contents/MacOS").appendingPathComponent(executable)
             guard !executable.isEmpty, !executable.contains("/"), fileManager.isExecutableFile(atPath: binary.path),
                   (try? binary.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
-                throw UpdateError.rollbackFailed("App 可执行文件缺失或不可执行")
+                throw UpdateError.rollbackFailed(L10n.t("App 可执行文件缺失或不可执行"))
             }
         } else if id == "local.toolbox.main" {
-            throw UpdateError.rollbackFailed("App 缺少可执行文件声明")
+            throw UpdateError.rollbackFailed(L10n.t("App 缺少可执行文件声明"))
         }
         return RollbackIdentity(identifier: id, executable: executable)
     }
 
     private func verifyRollbackApp(_ bundle: URL, identity: RollbackIdentity, version: String) throws {
         guard try rollbackIdentity(at: bundle, expectedVersion: version) == identity else {
-            throw UpdateError.rollbackFailed("App 快照的标识或可执行文件不匹配")
+            throw UpdateError.rollbackFailed(L10n.t("App 快照的标识或可执行文件不匹配"))
         }
     }
 
@@ -915,20 +915,20 @@ final class UpdateManager {
         try verifyRollbackApp(snapshotApp, identity: identity, version: record.previousVersion)
         let pluginsSnapshot = rollbackDirectory.appendingPathComponent("plugins", isDirectory: true)
         if record.hadPluginsDirectory, !fileManager.fileExists(atPath: pluginsSnapshot.path) {
-            throw UpdateError.rollbackFailed("插件备份缺失，已中止回滚")
+            throw UpdateError.rollbackFailed(L10n.t("插件备份缺失，已中止回滚"))
         }
         if !record.defaultsKeys.isEmpty {
             let plistURL = rollbackDirectory.appendingPathComponent("migrations/defaults.plist")
             guard let data = try? Data(contentsOf: plistURL),
                   let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
                   plist["values"] is [String: Any] else {
-                throw UpdateError.rollbackFailed("迁移的 defaults 快照缺失，已中止回滚并保留现网数据")
+                throw UpdateError.rollbackFailed(L10n.t("迁移的 defaults 快照缺失，已中止回滚并保留现网数据"))
             }
         }
         for file in record.jsonFiles where record.existedFiles.contains(file) {
             let snapshot = rollbackDirectory.appendingPathComponent("migrations/files").appendingPathComponent(file)
             guard fileManager.fileExists(atPath: snapshot.path) else {
-                throw UpdateError.rollbackFailed("迁移文件快照缺失：\(file)，已中止回滚并保留现网数据")
+                throw UpdateError.rollbackFailed(L10n.format("迁移文件快照缺失：%@，已中止回滚并保留现网数据", file))
             }
         }
     }
@@ -985,17 +985,17 @@ final class UpdateManager {
         if fileManager.fileExists(atPath: undoApp.path) {
             do { try restoreAppBundle(from: undoApp) } catch { failures.append("App：\(error.localizedDescription)") }
         } else {
-            failures.append("App：撤销快照缺失")
+            failures.append(L10n.t("App：撤销快照缺失"))
         }
         let undoPlugins = dir.appendingPathComponent("plugins", isDirectory: true)
         if fileManager.fileExists(atPath: undoPlugins.path) {
-            do { try replaceDirectory(at: pluginsDirectory, with: undoPlugins) } catch { failures.append("插件：\(error.localizedDescription)") }
+            do { try replaceDirectory(at: pluginsDirectory, with: undoPlugins) } catch { failures.append(L10n.format("插件：%@", error.localizedDescription)) }
         } else if fileManager.fileExists(atPath: dir.appendingPathComponent("plugins-absent").path) {
             if fileManager.fileExists(atPath: pluginsDirectory.path) {
-                do { try fileManager.removeItem(at: pluginsDirectory) } catch { failures.append("插件清理：\(error.localizedDescription)") }
+                do { try fileManager.removeItem(at: pluginsDirectory) } catch { failures.append(L10n.format("插件清理：%@", error.localizedDescription)) }
             }
         } else {
-            failures.append("插件：撤销快照缺失")
+            failures.append(L10n.t("插件：撤销快照缺失"))
         }
         // defaults 恢复为回滚前值
         if let data = try? Data(contentsOf: dir.appendingPathComponent("defaults.plist")),
@@ -1007,7 +1007,7 @@ final class UpdateManager {
                 else { defaults?.removeObject(forKey: key) }
             }
         } else if !record.defaultsKeys.isEmpty {
-            failures.append("defaults：撤销快照缺失")
+            failures.append(L10n.t("defaults：撤销快照缺失"))
         }
         // JSON 恢复：撤销清单读不出来时必须中止该阶段，不能把“未知”当成“原本不存在”去删文件。
         if !record.jsonFiles.isEmpty {
@@ -1020,7 +1020,7 @@ final class UpdateManager {
                         if currentFiles.contains(file) {
                             let staged = dir.appendingPathComponent("json").appendingPathComponent(file)
                             guard fileManager.fileExists(atPath: staged.path) else {
-                                failures.append("\(file)：撤销快照缺失"); continue
+                                failures.append(L10n.format("%@：撤销快照缺失", file)); continue
                             }
                             try atomicReplaceCopy(staged: staged, target: target)
                         } else if fileManager.fileExists(atPath: target.path) {
@@ -1031,7 +1031,7 @@ final class UpdateManager {
                     }
                 }
             } catch {
-                failures.append("JSON：撤销清单缺失（\(error.localizedDescription)）")
+                failures.append(L10n.format("JSON：撤销清单缺失（%@）", error.localizedDescription))
             }
         }
         if !failures.isEmpty { throw UpdateError.rollbackFailed(failures.joined(separator: "；")) }
@@ -1140,7 +1140,7 @@ final class UpdateManager {
                 try? fileManager.moveItem(at: old, to: pluginsDirectory)
             }
             try? fileManager.removeItem(at: temp)
-            throw UpdateError.rollbackFailed("恢复插件目录失败：\(error.localizedDescription)")
+            throw UpdateError.rollbackFailed(L10n.format("恢复插件目录失败：%@", error.localizedDescription))
         }
         try? fileManager.removeItem(at: temp)
         if fileManager.fileExists(atPath: old.path) {
@@ -1154,7 +1154,7 @@ final class UpdateManager {
             let plistURL = snapshotRoot.appendingPathComponent("migrations/defaults.plist")
             guard let data = try? Data(contentsOf: plistURL),
                   let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
-                throw UpdateError.rollbackFailed("迁移的 defaults 快照缺失，已中止回滚并保留现网数据")
+                throw UpdateError.rollbackFailed(L10n.t("迁移的 defaults 快照缺失，已中止回滚并保留现网数据"))
             }
             let present = Set((plist["present"] as? [String]) ?? [])
             let values = (plist["values"] as? [String: Any]) ?? [:]
@@ -1172,7 +1172,7 @@ final class UpdateManager {
             if record.existedFiles.contains(file) {
                 // 原本存在但快照缺失：绝不能落到 else 删除现网 JSON（R3-03）。
                 guard fileManager.fileExists(atPath: snapshot.path) else {
-                    throw UpdateError.rollbackFailed("迁移文件快照缺失：\(file)，已中止回滚并保留现网数据")
+                    throw UpdateError.rollbackFailed(L10n.format("迁移文件快照缺失：%@，已中止回滚并保留现网数据", file))
                 }
                 // 01：从快照复制到目标同目录临时文件再原子替换；快照本体必须保留到整次回滚提交成功。
                 try atomicReplaceCopy(staged: snapshot, target: url)
@@ -1214,7 +1214,7 @@ final class UpdateManager {
             }
         }
         if let first = failures.first {
-            throw UpdateError.applyFailed("清理签名元数据失败（\(failures.count) 处）：\(first)")
+            throw UpdateError.applyFailed(L10n.format("清理签名元数据失败（%@ 处）：%@", String(failures.count), first))
         }
     }
 
@@ -1256,7 +1256,7 @@ final class UpdateManager {
         guard process.terminationStatus == 0 else {
             let target = arguments.last ?? ""
             let detail = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            throw UpdateError.applyFailed("codesign 失败（\(target)）：\(detail)")
+            throw UpdateError.applyFailed(L10n.format("codesign 失败（%@）：%@", target, detail))
         }
     }
 }

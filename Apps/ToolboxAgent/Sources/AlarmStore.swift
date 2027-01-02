@@ -50,17 +50,17 @@ final class AlarmStore: ObservableObject {
             do {
                 _ = try StoreFile.recoverCorrupt(fileURL, label: "AlarmStore")
                 alarms = []
-                loadError = "闹钟数据文件损坏，原文件已备份；已使用空列表"
+                loadError = L10n.t("闹钟数据文件损坏，原文件已备份；已使用空列表")
                 syncNotifications()
             } catch {
                 // 备份失败时保留原文件与当前内存，绝不继续 persist 覆盖。
-                loadError = "闹钟数据文件损坏且备份失败，原文件已保留"
+                loadError = L10n.t("闹钟数据文件损坏且备份失败，原文件已保留")
                 let ns = error as NSError
                 NSLog("AlarmStore: 备份损坏文件失败（domain=%@, code=%ld）", ns.domain, ns.code)
             }
         case .unsupportedVersion:
             // 更高版本写入的数据：保留原文件、不清空、不覆盖；本次不加载。
-            loadError = "闹钟数据由更高版本写入，请升级 App"
+            loadError = L10n.t("闹钟数据由更高版本写入，请升级 App")
             alarms = []
         }
     }
@@ -145,7 +145,7 @@ final class AlarmStore: ObservableObject {
             }
             if alarms[index].fireDate == nil {
                 alarms[index].isEnabled = false
-                loadError = "该闹钟时间已过期，无法启用；请先编辑时间。"
+                loadError = L10n.t("该闹钟时间已过期，无法启用；请先编辑时间。")
             }
         } else {
             alarms[index].fireDate = nil
@@ -231,8 +231,8 @@ final class AlarmStore: ObservableObject {
     /// 给测试 / 预览用的示例数据。
     func fillSamplesForPreview() {
         var countdown = Alarm(
-            title: "喝水提醒",
-            content: "起来活动一下，顺便接杯水。",
+            title: L10n.t("喝水提醒"),
+            content: L10n.t("起来活动一下，顺便接杯水。"),
             mode: .countdown,
             countdownSeconds: 300
         )
@@ -240,8 +240,8 @@ final class AlarmStore: ObservableObject {
         countdown.background = AlarmBackground(kind: .gradient, topHex: "FF9A7B", bottomHex: "F0568C")
 
         var scheduled = Alarm(
-            title: "站会",
-            content: "每日站会，同步进度。",
+            title: L10n.t("站会"),
+            content: L10n.t("每日站会，同步进度。"),
             mode: .scheduled,
             scheduledDate: Date().addingTimeInterval(3600),
             repeatWeekdays: [2, 3, 4, 5, 6]

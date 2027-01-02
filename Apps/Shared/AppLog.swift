@@ -271,7 +271,7 @@ enum AppLog {
 /// 固定字段之外的旧消息也需要过滤。先过滤再截断，避免截断后的密钥前缀泄露。
 private enum LogPrivacy {
     private static let patterns: [NSRegularExpression] = [
-        #"(?i)(?:authorization|(?:set-)?cookie|(?:x[-_])?api[-_ ]?key|(?:access|refresh|id|auth)?[-_ ]?token|password|(?:secret|private)[-_ ]?key|\bkey|secret|clipboard|prompt|command|cmd|剪贴板|命令)[\"']?[ \t]*[:=：][ \t]*[^\r\n]*"#,
+        #"(?i)(?:authorization|(?:set-)?cookie|(?:x[-_])?api[-_ ]?key|(?:access|refresh|id|auth)?[-_ ]?token|password|(?:secret|private|access|auth)[-_ ]?key|\bkey|secret|clipboard|prompt|command|cmd|剪贴板|命令)[\"']?[ \t]*[:=：][ \t]*[^\r\n]*"#,
         #"(?i)\b(?:bearer|basic|api[-_ ]?key|token)[ \t]+[^\s,;]+|\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-)[\w.-]+|\beyJ[\w-]+\.[\w-]+\.[\w-]+"#,
         #"(?i)(?:https?://|file://|/Users/|~/|/private/|/Volumes/|/var/folders/|/tmp/)[^\r\n]*"#
     ].map { try! NSRegularExpression(pattern: $0) }

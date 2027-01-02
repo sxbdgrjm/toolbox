@@ -177,7 +177,7 @@ struct AlarmPopupView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .top, spacing: 8) {
-                        Text(config.title)
+                        Text(verbatim: config.title)
                             .font(.system(size: 15.5, weight: .bold))
                             .foregroundStyle(primaryText)
                             .lineLimit(1)
@@ -186,7 +186,7 @@ struct AlarmPopupView: View {
                     }
 
                     if !config.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text(config.content)
+                        Text(verbatim: config.content)
                             .font(.system(size: 11.5))
                             .foregroundStyle(secondaryText)
                             .lineSpacing(2)
@@ -321,7 +321,7 @@ struct AlarmPopupView: View {
                         )
                 }
                 .buttonStyle(.plain)
-                .help("\(minutes) 分钟后再提醒一次")
+                .help(L10n.format("%@ 分钟后再提醒一次", String(minutes)))
             }
 
             Spacer(minLength: 0)

@@ -32,7 +32,7 @@ enum StoreFile {
         var errorDescription: String? {
             switch self {
             case .backupFailed(let source, let destination, let reason):
-                return "\(source) 解码失败，备份到 \(destination) 也失败（\(reason)）；为避免覆盖原文件，已停止加载"
+                return L10n.format("%@ 解码失败，备份到 %@ 也失败（%@）；为避免覆盖原文件，已停止加载", source, destination, reason)
             }
         }
     }
@@ -45,7 +45,7 @@ enum StoreFile {
         do {
             raw = try Data(contentsOf: url)
         } catch {
-            return .corrupt("读取失败：\(error.localizedDescription)")
+            return .corrupt(L10n.format("读取失败：%@", error.localizedDescription))
         }
         let decoder = JSONDecoder()
         if let probe = try? decoder.decode(EnvelopeProbe.self, from: raw) {
