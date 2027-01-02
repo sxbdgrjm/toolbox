@@ -27,7 +27,7 @@ Press `⌘⇧Space` to summon one panel with text snippets, quick launcher, calc
 - **Tech stack**: Swift / SwiftUI / AppKit · macOS 14+ · Apple Silicon (arm64) · two processes (settings host + `LSUIElement` Agent)
 - **License**: [MIT](LICENSE) · **Changelog (Chinese)**: [CHANGELOG.md](CHANGELOG.md)
 
-> **AI disclosure**: The source code, documentation, scripts and preview images are mainly generated or assisted by an AI coding assistant (DeepSeek), then reviewed, tested and released by the author. See [AI-DISCLOSURE.md](AI-DISCLOSURE.md). Third-party tools and assets are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+> **AI disclosure**: The source code, documentation, scripts and preview images are mainly generated or assisted by AI coding assistants (DeepSeek and GPT), then reviewed, tested and released by the author. See [AI-DISCLOSURE.md](AI-DISCLOSURE.md). Third-party tools and assets are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ---
 

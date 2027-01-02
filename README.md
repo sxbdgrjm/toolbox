@@ -22,7 +22,7 @@
 > 常驻桌面的模块化工具箱：文本模板 / 快速启动 / 计算器 / 计时器 / 闹钟 / AI 助手都在一个面板里。
 > 模板、启动项、计时器、闹钟和对话记录保存在本机；AI 对话与联网搜索只在你点「发送」时发送到你配置的服务商。
 
-> **AI 生成声明**：本项目代码、文档、脚本与预览图主要由 AI 编程助手（DeepSeek）生成/辅助编写，经作者审阅、测试与修改。详见 [AI-DISCLOSURE.md](AI-DISCLOSURE.md)；第三方组件与素材见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+> **AI 生成声明**：本项目代码、文档、脚本与预览图主要由 AI 编程助手（DeepSeek、GPT）生成/辅助编写，经作者审阅、测试与修改。详见 [AI-DISCLOSURE.md](AI-DISCLOSURE.md)；第三方组件与素材见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 - **当前版本**：**v4.2.0**（2027-01-02 正式版）
 - **版本通道**：正式版 `vx.y.z`；测试版 `vx.y.z-beta.xx`（`xx` 为 `01`–`99` 两位序号，如 `v4.3.0-beta.01`）
